@@ -1,0 +1,438 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<script src="js/theme-init.js"></script>
+<link rel="icon" type="image/svg+xml" href="favicon.svg">
+<title>Site Progress Report – The Site Office</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Barlow+Condensed:wght@600;700;800&family=Barlow:wght@400;500;600&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="css/app.css">
+<style>
+  /* v104: chart/grid pieces this report needs that app.css's shared
+     .doc/.badge/.table-wrap classes don't already cover — mirrors
+     snag-report.html's own stack-bar/legend convention, drawn as real
+     inline SVG (rects, not div segments) per this feature's own brief.
+     Everything else (doc-head, doc-facts, doc-section, print rules)
+     reuses the existing printable-report convention as-is. */
+  .stage-bar-row { display: flex; align-items: center; gap: 0.6rem; margin-bottom: 0.4rem; }
+  .stage-bar-label { width: 230px; flex: none; font-size: 0.78rem; color: var(--ink-soft); }
+  .stage-bar-svg { flex: 1; height: 14px; display: block; min-width: 0; }
+  .stage-bar-counts { width: 230px; flex: none; font-size: 0.74rem; color: var(--ink-soft); }
+  .stack-legend { display: flex; flex-wrap: wrap; gap: 0.9rem; font-size: 0.8rem; color: var(--ink-soft); margin: 0.5rem 0 1.2rem; }
+  .stack-legend .item { display: flex; align-items: center; gap: 0.35rem; }
+  .stack-legend .sw { width: 9px; height: 9px; border-radius: 2px; flex: none; display: inline-block; }
+  .grid-table { border-collapse: collapse; }
+  .grid-table th, .grid-table td { border: 1px solid var(--rule); }
+  .grid-table th.stage-col { writing-mode: vertical-rl; transform: rotate(180deg); font-size: 0.62rem; font-weight: 500; white-space: nowrap; padding: 0.3rem 0.15rem; max-width: 20px; }
+  .grid-table td.plot-name-col { white-space: nowrap; font-size: 0.78rem; font-weight: 600; padding: 0.15rem 0.5rem; }
+  .grid-table td.cell-status { width: 18px; height: 18px; min-width: 18px; padding: 0; text-align: center; font-size: 0.6rem; line-height: 18px; }
+  .grid-table tr.block-group-row td { background: var(--off); font-weight: 700; font-size: 0.8rem; }
+  .cell-complete { background: var(--green); color: #fff; }
+  .cell-in_progress { background: var(--blue); color: #fff; }
+  .cell-not_started { background: var(--white); }
+  .cell-na { background: var(--off); color: var(--ink-soft); font-size: 0.55rem; }
+  .cell-nodata { background: var(--off); }
+  svg.chart text { font-family: var(--font-body); fill: var(--ink-soft); }
+  @media print {
+    .grid-table th.stage-col { font-size: 0.55rem; }
+  }
+</style>
+</head>
+<body>
+<div id="site-header"></div>
+
+<div class="page">
+  <div class="doc-toolbar no-print">
+    <button class="btn btn-outline btn-sm" id="printBtn">Print / Save as PDF</button>
+  </div>
+  <div id="pageErrorBox" class="error-box no-print" style="display:none;"></div>
+
+  <div class="doc" id="doc">Loading…</div>
+</div>
+
+<script type="module">
+  import { supabase } from "./js/supabase-client.js";
+  import { requireAuth, renderHeader, getParam, escapeHtml, formatDate, todayISO, showError, clearError, comparePlotNumbers, PROGRESS_STAGES, PLOT_READINESS_LABEL, PLOT_READINESS_BADGE, STATUTORY_OUTCOME_BADGE, getProjectPlotReadiness, getActiveProgramme, listProgrammeActivities, computeProgrammeComplete } from "./js/app.js";
+
+  await requireAuth();
+  const projectId = getParam("id");
+  if (!projectId) { window.location.href = "dashboard.html"; }
+
+  const pageErrorBox = document.getElementById("pageErrorBox");
+  document.getElementById("printBtn").addEventListener("click", () => window.print());
+
+  // ─── Pure helpers — all operate on plain fetched rows, no Supabase ──
+
+  // Mirrors plot-detail.html's own milestoneStatusLabel()/
+  // milestoneStatusBadge() bucketing exactly (never a reimplementation
+  // that could silently drift from the per-plot page's own rule):
+  // not applicable -> excluded entirely; percent <= 0 -> not started;
+  // percent >= 100 -> complete; else in progress.
+  function milestoneBucket(m) {
+    if (m.applicable === false) return "na";
+    if (Number(m.percent) >= 100) return "complete";
+    if (Number(m.percent) > 0) return "in_progress";
+    return "not_started";
+  }
+
+  // One entry per PROGRESS_STAGES item (the same 33-stage list weekly
+  // reports and plot-detail.html already share), counted across EVERY
+  // plot/flat (internalRows, from internal_milestones) AND every block
+  // (blockRows, from block_milestones) that has a row for that stage.
+  // The two never overlap for the same stage: a block's 14 "shell"
+  // stages (Groundworks through Cladding, plus 1st Fix Gas and Solar
+  // PV — house_default_applicable and not flat_default_applicable, see
+  // seed_block_defaults() in sql/schema.sql) are tracked ONLY on the
+  // block itself, never on its own flats (whose internal_milestones
+  // rows for those same stages are seeded not-applicable); every other
+  // stage is tracked only per-plot/flat, never on a block. A pure
+  // block-based site (Red Dragon) would show every shell stage as an
+  // empty bar if block_milestones were left out here — this is
+  // exactly the gap that matters for this feature. A stage with zero
+  // applicable rows is still listed, just with every count at 0 — the
+  // bar renderer below is what decides whether that's worth a visible
+  // row.
+  function buildStageBars(internalRows, blockRows) {
+    const byStage = new Map(PROGRESS_STAGES.map((s) => [s.key, { complete: 0, in_progress: 0, not_started: 0 }]));
+    [...(internalRows || []), ...(blockRows || [])].forEach((m) => {
+      const bucket = milestoneBucket(m);
+      if (bucket === "na") return;
+      const counts = byStage.get(m.stage_key);
+      if (counts) counts[bucket]++;
+    });
+    return PROGRESS_STAGES.map((s) => {
+      const c = byStage.get(s.key);
+      return { key: s.key, name: s.name, ...c, total: c.complete + c.in_progress + c.not_started };
+    });
+  }
+
+  // Groups plots into standalone (no block_id) plus one group per
+  // block (its own flats, sorted) — plot-handovers.html's own
+  // buildOverallRows()/buildInternalRows() grouping, adapted for a
+  // stage-by-stage grid instead of an export sheet. Never returns an
+  // empty structure just because a site happens to use blocks: a
+  // block's own flats are real plots.plot_id rows with their own full
+  // milestone set, read exactly the same way a standalone house's are.
+  function buildPlotGroups(plots, blocks) {
+    const standalone = (plots || []).filter((p) => !p.block_id).sort((a, b) => comparePlotNumbers(a.plot_number, b.plot_number));
+    const blockGroups = [...(blocks || [])].sort((a, b) => comparePlotNumbers(a.block_name, b.block_name)).map((b) => ({
+      block: b,
+      flats: (plots || []).filter((p) => p.block_id === b.id).sort((a, c) => comparePlotNumbers(a.plot_number, c.plot_number)),
+    }));
+    return { standalone, blockGroups };
+  }
+
+  // One combined map, entity id (a plot's OR a block's own id — both
+  // just ".id") -> stage_key -> row, so the grid can render a plot's
+  // row and a block's own row through the exact same cell function.
+  function milestonesByEntityStage(internalRows, blockRows) {
+    const map = new Map();
+    const add = (id, stageKey, row) => {
+      if (!map.has(id)) map.set(id, new Map());
+      map.get(id).set(stageKey, row);
+    };
+    (internalRows || []).forEach((m) => add(m.plot_id, m.stage_key, m));
+    (blockRows || []).forEach((m) => add(m.block_id, m.stage_key, m));
+    return map;
+  }
+
+  // Quality gates, grouped by title (gate_key differs by house/flat/
+  // block scope, but each scope's own 4 gates have fixed, stable
+  // titles — see seed_plot_defaults()/seed_block_defaults() in
+  // sql/schema.sql) — not_applicable rows are excluded from the count
+  // entirely, matching project.html's own single aggregate gate figure.
+  function buildGateCounts(gates) {
+    const byTitle = new Map();
+    (gates || []).forEach((g) => {
+      if (!byTitle.has(g.title)) byTitle.set(g.title, { title: g.title, approved: 0, total: 0, sortOrder: g.sort_order ?? 99 });
+      const c = byTitle.get(g.title);
+      c.sortOrder = Math.min(c.sortOrder, g.sort_order ?? 99);
+      if (g.status === "not_applicable") return;
+      c.total++;
+      if (g.status === "approved") c.approved++;
+    });
+    return [...byTitle.values()].sort((a, b) => a.sortOrder - b.sortOrder || a.title.localeCompare(b.title));
+  }
+
+  function buildReadinessCounts(rows) {
+    const counts = {};
+    Object.keys(PLOT_READINESS_LABEL).forEach((k) => { counts[k] = 0; });
+    (rows || []).forEach((r) => { if (counts[r.readiness.status] != null) counts[r.readiness.status]++; });
+    return counts;
+  }
+
+  // Every weekly report's own statutory_milestones array, flattened
+  // into one project-wide list tagged with which report week it came
+  // from — there's no existing cross-report flatten helper to call,
+  // weekly-report-view.html only ever renders one report's own rows.
+  function flattenStatutoryMilestones(reports) {
+    return (reports || [])
+      .flatMap((r) => (Array.isArray(r.statutory_milestones) ? r.statutory_milestones : []).map((m) => ({ ...m, reportWeek: r.week_starting })))
+      .sort((a, b) => (b.date || "").localeCompare(a.date || "") || (b.reportWeek || "").localeCompare(a.reportWeek || ""));
+  }
+
+  // A milestone activity reads "late" once the best date actually
+  // known for it (its own actual finish; failing that, the current
+  // forecast; failing that, today, if today has already passed the
+  // planned date and it's still not done) sits after its planned
+  // date. A cancelled activity is never late — there's nothing left to
+  // be late against.
+  function isMilestoneLate(a, today) {
+    const planned = a.planned_finish || a.planned_start;
+    if (!planned || a.status === "cancelled") return false;
+    if (a.actual_finish) return a.actual_finish > planned;
+    const compareDate = a.forecast_finish || today;
+    return Boolean(compareDate && compareDate > planned);
+  }
+
+  // ─── Render ──────────────────────────────────────────────────────
+
+  function stageBarsHtml(bars) {
+    const shown = bars.filter((b) => b.total > 0);
+    if (!shown.length) return `<div class="empty"><p>No build-stage progress recorded for this site yet.</p></div>`;
+    return `
+      ${shown.map((b) => {
+        const completePct = (b.complete / b.total) * 100;
+        const inProgressPct = (b.in_progress / b.total) * 100;
+        const notStartedPct = (b.not_started / b.total) * 100;
+        return `
+          <div class="stage-bar-row" data-stage="${b.key}">
+            <div class="stage-bar-label">${escapeHtml(b.name)}</div>
+            <svg class="stage-bar-svg" viewBox="0 0 100 10" preserveAspectRatio="none" role="img" aria-label="${escapeHtml(b.name)}: ${b.complete} complete, ${b.in_progress} in progress, ${b.not_started} not started">
+              <rect x="0" y="0" width="${completePct}" height="10" fill="var(--green)"></rect>
+              <rect x="${completePct}" y="0" width="${inProgressPct}" height="10" fill="var(--blue)"></rect>
+              <rect x="${completePct + inProgressPct}" y="0" width="${notStartedPct}" height="10" fill="var(--rule)"></rect>
+            </svg>
+            <div class="stage-bar-counts" data-complete="${b.complete}" data-in-progress="${b.in_progress}" data-not-started="${b.not_started}" data-total="${b.total}">${b.complete} complete · ${b.in_progress} in progress · ${b.not_started} not started (of ${b.total})</div>
+          </div>
+        `;
+      }).join("")}
+      <div class="stack-legend">
+        <span class="item"><span class="sw" style="background:var(--green)"></span>Complete</span>
+        <span class="item"><span class="sw" style="background:var(--blue)"></span>In Progress</span>
+        <span class="item"><span class="sw" style="background:var(--rule)"></span>Not Started</span>
+      </div>
+    `;
+  }
+
+  // `entity` is a plot OR a block — both just need their own `.id` to
+  // look up the right stage cell; a block's own row uses its
+  // block_milestones rows (shell stages only) via the exact same
+  // combined map a plot's row reads its internal_milestones rows
+  // from, so there's one cell renderer for both, not two.
+  function gridCellHtml(entity, plainLabel, stage, byEntityStage) {
+    const m = byEntityStage.get(entity.id)?.get(stage.key);
+    if (!m) return `<td class="cell-status cell-nodata" data-plot="${escapeHtml(plainLabel)}" data-stage="${stage.key}" title="${escapeHtml(stage.name)}: no data"></td>`;
+    const bucket = milestoneBucket(m);
+    const symbol = { complete: "✓", in_progress: "•", not_started: "", na: "N/A" }[bucket];
+    const statusLabel = { complete: "Complete", in_progress: "In Progress", not_started: "Not Started", na: "N/A" }[bucket];
+    return `<td class="cell-status cell-${bucket}" data-plot="${escapeHtml(plainLabel)}" data-stage="${stage.key}" title="${escapeHtml(stage.name)}: ${statusLabel}">${symbol}</td>`;
+  }
+
+  function gridRowHtml(entity, displayHtml, plainLabel, byEntityStage, rowClass = "") {
+    return `<tr class="${rowClass}"><td class="plot-name-col">${displayHtml}</td>${PROGRESS_STAGES.map((s) => gridCellHtml(entity, plainLabel, s, byEntityStage)).join("")}</tr>`;
+  }
+
+  function plotGridHtml(standalone, blockGroups, byEntityStage) {
+    if (!standalone.length && !blockGroups.length) return `<div class="empty"><p>No plots or blocks recorded for this site yet.</p></div>`;
+    const headerCells = PROGRESS_STAGES.map((s) => `<th class="stage-col">${escapeHtml(s.name)}</th>`).join("");
+    const standaloneRows = standalone.map((p) => gridRowHtml(p, escapeHtml(p.plot_number), p.plot_number, byEntityStage)).join("");
+    const blockRows = blockGroups.map((g) => `
+      ${gridRowHtml(g.block, `${escapeHtml(g.block.block_name)} <span class="hint">(Block, ${g.block.progress_pct ?? 0}%)</span>`, g.block.block_name, byEntityStage, "block-group-row")}
+      ${g.flats.map((p) => gridRowHtml(p, escapeHtml(p.plot_number), p.plot_number, byEntityStage)).join("")}
+    `).join("");
+    return `
+      <div class="table-wrap">
+        <table class="grid-table">
+          <thead><tr><th></th>${headerCells}</tr></thead>
+          <tbody>${standaloneRows}${blockRows}</tbody>
+        </table>
+      </div>
+      <div class="stack-legend">
+        <span class="item"><span class="sw" style="background:var(--green)"></span>✓ Complete</span>
+        <span class="item"><span class="sw" style="background:var(--blue)"></span>• In Progress</span>
+        <span class="item"><span class="sw" style="background:var(--white); border:1px solid var(--rule);"></span>Not Started</span>
+        <span class="item"><span class="sw" style="background:var(--off);"></span>N/A — not tracked for this plot</span>
+      </div>
+      <p class="hint">A block's own row shows its 14 shared "shell" stages (Groundworks through Cladding, plus 1st Fix Gas and Solar PV); its other columns are N/A on the block itself — those are tracked per flat below it instead.</p>
+      <p class="hint">A block's own progress % is a single typed figure (see Plot Handovers) — it has no stage-by-stage breakdown of its own; its flats do, and are listed under it above.</p>
+    `;
+  }
+
+  function gatesHtml(gateCounts, isEditor, hasPlotsOrBlocks) {
+    if (!isEditor) return `<div class="empty"><p>Quality gate status is only visible to project editors (owners and collaborators).</p></div>`;
+    if (!gateCounts.length) return `<div class="empty"><p>${hasPlotsOrBlocks ? "No quality gates found." : "No plots or blocks recorded for this site yet."}</p></div>`;
+    return `
+      <div class="table-wrap"><table>
+        <thead><tr><th>Gate</th><th>Approved</th></tr></thead>
+        <tbody>${gateCounts.map((g) => `<tr><td>${escapeHtml(g.title)}</td><td>${g.approved} / ${g.total}</td></tr>`).join("")}</tbody>
+      </table></div>
+    `;
+  }
+
+  function readinessHtml(counts, isEditor, hasPlots) {
+    if (!isEditor) return `<div class="empty"><p>Handover readiness is only visible to project editors (owners and collaborators).</p></div>`;
+    if (!hasPlots) return `<div class="empty"><p>No plots recorded for this site yet.</p></div>`;
+    return `
+      <p class="hint" style="margin-bottom:0.6rem;">Readiness is tracked per plot/flat — a block's own aggregate readiness isn't calculated separately (see Plot Handovers).</p>
+      <div class="table-wrap"><table>
+        <thead><tr>${Object.keys(PLOT_READINESS_LABEL).map((k) => `<th>${PLOT_READINESS_LABEL[k]}</th>`).join("")}</tr></thead>
+        <tbody><tr>${Object.keys(PLOT_READINESS_LABEL).map((k) => `<td><span class="badge ${PLOT_READINESS_BADGE[k]}">${counts[k] || 0}</span></td>`).join("")}</tr></tbody>
+      </table></div>
+    `;
+  }
+
+  function statutoryHtml(rows, isEditor) {
+    if (!isEditor) return `<div class="empty"><p>Statutory &amp; testing milestones are only visible to project editors (owners and collaborators).</p></div>`;
+    if (!rows.length) return `<div class="empty"><p>No statutory or testing milestones logged yet.</p></div>`;
+    return `
+      <div class="table-wrap"><table>
+        <thead><tr><th>Type</th><th>Plot / Area</th><th>Date</th><th>Outcome</th><th>Notes</th></tr></thead>
+        <tbody>${rows.map((r) => `
+          <tr>
+            <td>${escapeHtml(r.type) || "—"}</td>
+            <td>${escapeHtml(r.plot_area) || "—"}</td>
+            <td>${r.date ? formatDate(r.date) : "—"}</td>
+            <td>${r.outcome ? `<span class="badge ${STATUTORY_OUTCOME_BADGE[r.outcome] || "badge-grey"}">${escapeHtml(r.outcome)}</span>` : "—"}</td>
+            <td>${escapeHtml(r.notes) || "—"}</td>
+          </tr>
+        `).join("")}</tbody>
+      </table></div>
+    `;
+  }
+
+  function programmeMilestonesHtml(activities, isEditor, today) {
+    if (!isEditor) return `<div class="empty"><p>Programme milestones are only visible to project editors (owners and collaborators).</p></div>`;
+    const milestones = (activities || []).filter((a) => a.is_milestone);
+    if (!milestones.length) return `<div class="empty"><p>No key programme milestones found — either there's no active programme, or none of its activities are flagged as a milestone.</p></div>`;
+    return `
+      <div class="table-wrap"><table>
+        <thead><tr><th>Milestone</th><th>Planned</th><th>Forecast / Actual</th><th>Status</th><th></th></tr></thead>
+        <tbody>${milestones.map((a) => {
+          const planned = a.planned_finish || a.planned_start;
+          const actualOrForecast = a.actual_finish || a.forecast_finish || a.forecast_start;
+          const late = isMilestoneLate(a, today);
+          return `
+            <tr>
+              <td>${escapeHtml(a.title)}</td>
+              <td>${planned ? formatDate(planned) : "—"}</td>
+              <td>${actualOrForecast ? formatDate(actualOrForecast) : "—"}</td>
+              <td>${escapeHtml(a.status)}</td>
+              <td>${late ? `<span class="badge badge-red">Late</span>` : ""}</td>
+            </tr>
+          `;
+        }).join("")}</tbody>
+      </table></div>
+    `;
+  }
+
+  async function load() {
+    clearError(pageErrorBox);
+    const { data: project, error: projectErr } = await supabase.from("projects").select("*").eq("id", projectId).single();
+    if (projectErr) { showError(pageErrorBox, projectErr); document.getElementById("doc").innerHTML = ""; return; }
+
+    renderHeader([
+      { label: "Dashboard", href: "dashboard.html" },
+      { label: project?.name || "Project", href: `project.html?id=${projectId}` },
+      { label: "Site Progress Report" },
+    ]);
+
+    const [{ data: role }, { data: plots }, { data: blocks }, { data: milestones }, { data: blockMilestones }, { data: gates }, { data: reports }] = await Promise.all([
+      supabase.rpc("get_my_role", { p_project_id: projectId }),
+      supabase.from("plots").select("*").eq("project_id", projectId),
+      supabase.from("blocks").select("*").eq("project_id", projectId),
+      supabase.from("internal_milestones").select("plot_id, stage_key, percent, applicable").eq("project_id", projectId).not("stage_key", "is", null).is("retired_at", null),
+      supabase.from("block_milestones").select("block_id, stage_key, percent, applicable").eq("project_id", projectId).is("retired_at", null),
+      supabase.from("quality_gates").select("plot_id, block_id, title, status, sort_order").eq("project_id", projectId),
+      supabase.from("weekly_reports").select("week_starting, statutory_milestones").eq("project_id", projectId),
+    ]);
+    const isEditor = role === "owner" || role === "collaborator";
+
+    // Each of these is its own, independently-failing supplementary
+    // section — a problem with one (e.g. no active programme) must
+    // never blank out the rest of the report.
+    let readinessRows = [];
+    try { readinessRows = await getProjectPlotReadiness(projectId); } catch { /* readiness section shows its own empty state */ }
+    let programmeActivities = [];
+    try {
+      const programme = await getActiveProgramme(projectId);
+      if (programme) programmeActivities = await listProgrammeActivities(programme.id);
+    } catch { /* programme milestones section shows its own empty state */ }
+    let programmeCompletePct = null;
+    try { programmeCompletePct = computeProgrammeComplete(programmeActivities); } catch { /* supplementary figure only */ }
+
+    const plotList = plots || [];
+    const blockList = blocks || [];
+    const hasPlotsOrBlocks = Boolean(plotList.length || blockList.length);
+    const { standalone, blockGroups } = buildPlotGroups(plotList, blockList);
+    const byEntityStage = milestonesByEntityStage(milestones, blockMilestones);
+    const stageBars = buildStageBars(milestones, blockMilestones);
+    const gateCounts = buildGateCounts(gates);
+    const readinessCounts = buildReadinessCounts(readinessRows);
+    const statutoryRows = flattenStatutoryMilestones(reports);
+    const today = todayISO();
+
+    // A non-editor gets real plot data (plots is member-readable) but
+    // genuinely nothing from internal_milestones/block_milestones
+    // (both editor-only RLS — see tracker/README.md) — the stage
+    // bars/plot grid must say so plainly rather than quietly implying
+    // no progress has been recorded at all.
+    const stagesBlockedForViewer = !isEditor && hasPlotsOrBlocks && !(milestones || []).length && !(blockMilestones || []).length;
+
+    document.getElementById("doc").innerHTML = `
+      <div class="doc-head">
+        <div>
+          <h1>Site Progress Report</h1>
+          <div style="color:var(--ink-soft); font-size:0.9rem; margin-top:0.2rem;">${escapeHtml(project.name)}</div>
+        </div>
+        <div class="doc-meta">
+          ${project.contract_ref ? "Ref: " + escapeHtml(project.contract_ref) + "<br>" : ""}
+          Generated ${formatDate(today)}
+        </div>
+      </div>
+
+      <dl class="doc-facts">
+        <div><dt>Actual Progress</dt><dd>${project.actual_progress_pct != null ? project.actual_progress_pct + "%" : "—"}</dd></div>
+        <div><dt>Programme Complete</dt><dd>${programmeCompletePct != null ? programmeCompletePct.toFixed(0) + "%" : "—"}</dd></div>
+        <div><dt>Plots</dt><dd>${plotList.filter((p) => !p.block_id).length}</dd></div>
+        <div><dt>Blocks</dt><dd>${blockList.length}</dd></div>
+      </dl>
+
+      <div class="doc-section">
+        <h3>Build Stages</h3>
+        ${stagesBlockedForViewer ? `<div class="empty"><p>Detailed stage progress is only visible to project editors (owners and collaborators).</p></div>` : stageBarsHtml(stageBars)}
+      </div>
+
+      <div class="doc-section">
+        <h3>Plot / Block Grid</h3>
+        ${stagesBlockedForViewer ? `<div class="empty"><p>Detailed stage progress is only visible to project editors (owners and collaborators).</p></div>` : plotGridHtml(standalone, blockGroups, byEntityStage)}
+      </div>
+
+      <div class="doc-section">
+        <h3>Quality Gates</h3>
+        ${gatesHtml(gateCounts, isEditor, hasPlotsOrBlocks)}
+      </div>
+
+      <div class="doc-section">
+        <h3>Handover Readiness</h3>
+        ${readinessHtml(readinessCounts, isEditor, plotList.filter((p) => !p.block_id).length > 0)}
+      </div>
+
+      <div class="doc-section">
+        <h3>Statutory &amp; Testing Milestones</h3>
+        ${statutoryHtml(statutoryRows, isEditor)}
+      </div>
+
+      <div class="doc-section">
+        <h3>Key Programme Milestones</h3>
+        ${programmeMilestonesHtml(programmeActivities, isEditor, today)}
+      </div>
+    `;
+  }
+
+  load().catch((err) => { showError(pageErrorBox, err); });
+</script>
+</body>
+</html>

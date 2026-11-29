@@ -291,6 +291,24 @@ test("Site Details: the progress-source control is hidden for a non-editor (snag
   assert.equal(document.getElementById("progressSourceWrap").style.display, "none");
 });
 
+// v104: the Site Progress Report tile is editor-only, same as Plot
+// Handovers/Commercials/Programme/etc. — most of what it shows
+// (internal_milestones, quality_gates, block_milestones, weekly_reports,
+// programme_activities) is itself editor-only RLS, so a snagging-only
+// member would land on a mostly-empty report; hiding the tile avoids
+// that rather than widening any RLS (which would need a migration).
+test("Site Details: the Site Progress Report tile is shown for an editor, with the project id in its href", async () => {
+  const { document } = await runSiteDetails(PROJECT_BASE);
+  const tile = document.getElementById("siteProgressReportTile");
+  assert.notEqual(tile.style.display, "none");
+  assert.match(tile.href, /site-progress-report\.html\?id=p1$/);
+});
+
+test("Site Details: the Site Progress Report tile is hidden for a snagging-only member, same as the other editor-only tiles", async () => {
+  const { document } = await runSiteDetails(PROJECT_BASE, { rpc: { get_my_role: { data: "snagging", error: null } } });
+  assert.equal(document.getElementById("siteProgressReportTile").style.display, "none");
+});
+
 test("Site Details: changing the progress-source select updates the project via supabase and re-renders", async () => {
   const sb = mockSupabase({
     singles: { projects: { ...PROJECT_BASE, progress_source: "plots" } },
