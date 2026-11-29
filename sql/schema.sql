@@ -19617,9 +19617,19 @@ create index if not exists progress_snapshots_project_week_idx on public.progres
 alter table public.progress_snapshots enable row level security;
 revoke all on table public.progress_snapshots from anon;
 revoke insert, update, delete, truncate, references, trigger on table public.progress_snapshots from authenticated;
+-- SELECT matches internal_milestones' own read rule exactly (same two
+-- permissive policies, OR'd together by Postgres): a project editor,
+-- or a party with 'programme_read' or 'programme_write' capability on
+-- this project — not every project member. A snagging-only member (no
+-- programme capability) or a party scoped to this project under some
+-- OTHER capability must read zero rows, same as for internal_milestones.
 drop policy if exists "members read progress_snapshots" on public.progress_snapshots;
-create policy "members read progress_snapshots" on public.progress_snapshots for select to authenticated
-  using (public.is_project_member(project_id));
+drop policy if exists "editors read progress_snapshots" on public.progress_snapshots;
+create policy "editors read progress_snapshots" on public.progress_snapshots for select to authenticated
+  using (public.is_project_editor(project_id));
+drop policy if exists "v105 parties read progress_snapshots" on public.progress_snapshots;
+create policy "v105 parties read progress_snapshots" on public.progress_snapshots for select to authenticated
+  using (project_id in (select public.party_cap_projects('programme_read')) or project_id in (select public.party_cap_projects('programme_write')));
 
 -- capture_progress_snapshot(): reads the report's own project and
 -- week, the project's CURRENT stored actual_progress_pct, and

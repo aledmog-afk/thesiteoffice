@@ -1350,7 +1350,7 @@ test("v105: progress_snapshots table, its RLS, trigger and capture function are 
     assert.equal(trg.rows[0].n, 1, "the trigger on weekly_reports must be attached exactly once");
 
     const policies = await client.query("select count(*)::int as n from pg_policies where tablename = 'progress_snapshots'");
-    assert.equal(policies.rows[0].n, 1, "exactly one policy — the members-read SELECT policy");
+    assert.equal(policies.rows[0].n, 2, "exactly two policies — editors + v105-parties SELECT, mirroring internal_milestones' own two-policy read rule, not duplicated across the 3 re-applications");
 
     const grants = await client.query(`
       select has_table_privilege('authenticated', 'public.progress_snapshots', 'insert') as can_insert,

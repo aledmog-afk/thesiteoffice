@@ -331,11 +331,17 @@ test("site-progress-report.html: a single snapshot still renders a real chart (o
   assert.deepEqual(chartPoints(document), [{ week: "2026-02-02", actual: 8, programme: 3 }]);
 });
 
-test("site-progress-report.html: Progress Over Time shows even for a snagging-only (non-editor) viewer — progress_snapshots is member-readable, unlike every other section", async () => {
+test("site-progress-report.html: Progress Over Time has no client-side role gate of its own — it renders whatever rows the query returns, with real access controlled entirely by progress_snapshots' own RLS (editor or programme party; a snagging-only member's real query now returns none)", async () => {
   const snapshots = [snapshot("2026-03-01", 15, 12)];
   const { document } = await runReportPage({ snapshots, plots: [plot("pl1", "Plot 1")], milestones: [], role: "snagging" });
   await wait(30);
   const section = progressOverTimeSection(document);
-  assert.ok(section.querySelector("svg.chart"), "a snagging-only viewer must still see the real chart here, unlike the editor-gated sections");
+  // This mock stands in for the Supabase client, so it returns rows
+  // regardless of role — proving the PAGE applies no separate
+  // "editors only" message of its own here (unlike the editor-gated
+  // sections). The real-world case where this role actually has no
+  // programme capability is covered by RLS, not by this page's JS —
+  // see tests/database/v105_progress_snapshots.test.mjs's own RLS test.
+  assert.ok(section.querySelector("svg.chart"));
   assert.doesNotMatch(section.textContent, /only visible to project editors/);
 });

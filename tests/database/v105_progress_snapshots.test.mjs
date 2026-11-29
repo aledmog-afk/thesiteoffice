@@ -16,8 +16,30 @@ import { createTestDatabase, dropTestDatabase, setupSchema, adminClient, userCli
 
 const DB = "tracker_test_v105_progress_snapshots";
 const U = (n) => `a1050000-0000-0000-0000-0000000000${String(n).padStart(2, "0")}`;
-const OWNER = U(1), SNAGGER = U(2);
-const EMAIL = { [OWNER]: "owner105@x.test", [SNAGGER]: "snagger105@x.test" };
+const OWNER = U(1), SNAGGER = U(2), CLIENT = U(4), SUBCONTRACTOR = U(5);
+const EMAIL = {
+  [OWNER]: "owner105@x.test", [SNAGGER]: "snagger105@x.test",
+  [CLIENT]: "client105@x.test", [SUBCONTRACTOR]: "subcontractor105@x.test",
+};
+
+// Same create_party_invite()/accept_party_invite() flow
+// tests/database/v100_programme_import_runs.test.mjs's own helper
+// uses. 'client' grants exactly programme_read (never programme_write)
+// per party_role_capabilities — a real "programme party" that holds no
+// ordinary project_members row at all. 'subcontractor' grants only
+// snags_write/rfis_own/actions_own — no programme capability — the
+// real "unrelated party" case: present on this very project, just not
+// through a capability that reaches progress_snapshots.
+async function joinAsParty(projectId, user, role, orgName) {
+  // subcontractor requires a non-null trade (a real check constraint on
+  // project_party_invites); other roles don't use it.
+  const trade = role === "subcontractor" ? "Groundworks" : null;
+  const inv = await as(OWNER, (c) => one(c, "select * from public.create_party_invite($1,$2,$3,$4,null)", [projectId, EMAIL[user], role, trade]));
+  await as(user, async (c) => {
+    const org = await one(c, "select public.create_organisation($1, 'developer_client') as id", [orgName]);
+    await c.query("select public.accept_party_invite($1,$2)", [inv.token, org.id]);
+  });
+}
 
 const fx = {};
 
@@ -147,17 +169,28 @@ test("v105: no backfill — a report issued before this trigger ever ran (simula
   assert.equal(await snapshotCount(rep.id), 0, "re-affirming the same status (no real transition) still captures nothing");
 });
 
-test("v105: RLS — members (including a snagging-only one) can read; nobody, not even the owner, can write a row directly", async () => {
+test("v105: RLS — SELECT matches internal_milestones exactly: an editor and a programme party (programme_read) can read; a snagging-only member and an unrelated party (no programme capability) read zero rows; nobody, not even the owner, can write a row directly", async () => {
   const rep = await createReport({ week_starting: "2026-03-23", week_ending: "2026-03-27" });
   await issue(rep.id);
+
+  await joinAsParty(fx.projectId, CLIENT, "client", "Fake Client Co v105");
+  await joinAsParty(fx.projectId, SUBCONTRACTOR, "subcontractor", "Fake Sub Co v105");
 
   await as(OWNER, async (c) => {
     const r = await c.query("select 1 from public.progress_snapshots where weekly_report_id=$1", [rep.id]);
     assert.equal(r.rowCount, 1, "the owner (an editor) can read it");
   });
+  await as(CLIENT, async (c) => {
+    const r = await c.query("select 1 from public.progress_snapshots where weekly_report_id=$1", [rep.id]);
+    assert.equal(r.rowCount, 1, "a programme party (client, holds programme_read, no ordinary project_members row at all) can read it");
+  });
   await as(SNAGGER, async (c) => {
     const r = await c.query("select 1 from public.progress_snapshots where weekly_report_id=$1", [rep.id]);
-    assert.equal(r.rowCount, 1, "a snagging-only member can read it too — members read, full stop");
+    assert.equal(r.rowCount, 0, "a snagging-only member (project_members role, but not owner/collaborator, and no party capability) must read zero rows now — not every project member, same boundary as internal_milestones");
+  });
+  await as(SUBCONTRACTOR, async (c) => {
+    const r = await c.query("select 1 from public.progress_snapshots where weekly_report_id=$1", [rep.id]);
+    assert.equal(r.rowCount, 0, "an unrelated party — present on this very project, but holding no programme_read/programme_write capability — must read zero rows");
   });
 
   // Direct writes are rejected for every client, even the owner/editor.
