@@ -66,6 +66,29 @@
     </div>
   </div>
 
+  <div class="card" id="inviteStaffCard" style="display:none; margin-bottom:1.5rem;">
+    <div id="inviteStaffErrorBox" class="error-box"></div>
+    <h3 class="card-heading" style="margin-bottom:0.4rem;">Invite Staff</h3>
+    <p class="hint" style="margin-bottom:0.8rem;">Invite someone straight into this organisation by email — no approval step needed, since you're the one sending it. You'll get a link to send them yourself too (WhatsApp, text or email); it works only for that email address and expires after 14 days.</p>
+    <form id="inviteStaffForm">
+      <div class="field"><label for="inviteStaffEmail">Email</label><input type="email" id="inviteStaffEmail" required></div>
+      <button type="submit" class="btn btn-amber">Create Invite Link</button>
+    </form>
+    <div id="newStaffLinkRow" class="btn-row" style="display:none; margin-top:0.8rem;">
+      <input type="text" id="newStaffLinkInput" readonly style="flex:1; min-width:220px;">
+      <button type="button" class="btn btn-outline btn-sm" id="copyNewStaffLinkBtn">Copy Link</button>
+    </div>
+    <p class="hint" id="newStaffLinkHint" style="display:none; margin-top:0.4rem;"></p>
+
+    <div class="table-wrap" style="margin-top:1.2rem;">
+      <table>
+        <thead><tr><th>Email</th><th>Expires</th><th></th></tr></thead>
+        <tbody id="staffInviteRows"></tbody>
+      </table>
+    </div>
+    <p class="hint" id="noStaffInvites" style="display:none;">No pending staff invites.</p>
+  </div>
+
   <div class="card" id="pendingRequestsCard" style="display:none;">
     <div id="requestsErrorBox" class="error-box"></div>
     <h3 class="card-heading" style="margin-bottom:0.4rem;">Pending Requests</h3>
@@ -82,7 +105,7 @@
 
 <script type="module">
   import { supabase } from "./js/supabase-client.js";
-  import { requireAuth, renderHeader, showError, clearError, escapeHtml, formatDate, uploadPhoto, getPrimaryOrganisation, getOrganisationMembers, getOrganisationMembershipRequests, approveOrganisationMembership, rejectOrganisationMembership, THEME_OPTIONS, getTheme, setTheme } from "./js/app.js";
+  import { requireAuth, renderHeader, showError, clearError, escapeHtml, formatDate, uploadPhoto, getPrimaryOrganisation, getOrganisationMembers, getOrganisationMembershipRequests, approveOrganisationMembership, rejectOrganisationMembership, createStaffInvite, resendStaffInvite, cancelStaffInvite, getPendingStaffInvites, staffInviteLink, sendStaffInviteAccountEmail, THEME_OPTIONS, getTheme, setTheme } from "./js/app.js";
 
   const currentUser = await requireAuth();
   renderHeader([{ label: "Settings" }]);
@@ -189,6 +212,8 @@
   const membersErrorBox = document.getElementById("membersErrorBox");
   const requestsErrorBox = document.getElementById("requestsErrorBox");
   const pendingRequestsCard = document.getElementById("pendingRequestsCard");
+  const inviteStaffCard = document.getElementById("inviteStaffCard");
+  const inviteStaffErrorBox = document.getElementById("inviteStaffErrorBox");
 
   function renderMembers(members) {
     document.getElementById("memberRows").innerHTML = members.map((m) => `
@@ -259,11 +284,107 @@
       renderMembers(members);
       const isAdmin = members.some((m) => m.user_id === currentUser.id && m.role === "admin");
       pendingRequestsCard.style.display = isAdmin ? "block" : "none";
+      inviteStaffCard.style.display = isAdmin ? "block" : "none";
       if (isAdmin) loadPendingRequests();
+      if (isAdmin) loadPendingStaffInvites();
     } catch (err) {
       showError(membersErrorBox, err);
     }
   }
+
+  // ─── v106: Invite Staff ────────────────────────────────────────────
+  async function copyText(text) {
+    try { await navigator.clipboard.writeText(text); } catch { window.prompt("Copy this link:", text); }
+  }
+  function showNewStaffLink(token) {
+    document.getElementById("newStaffLinkInput").value = staffInviteLink(token);
+    document.getElementById("newStaffLinkRow").style.display = "flex";
+  }
+  document.getElementById("copyNewStaffLinkBtn").addEventListener("click", () => copyText(document.getElementById("newStaffLinkInput").value));
+
+  // Fires the real account-invite email alongside the manually-shared
+  // link above (sign-up is off, so a brand-new recipient has no other
+  // way to get an account) — same non-fatal convention as
+  // companies.html's own sendInviteEmail().
+  async function sendStaffInviteEmail(inviteId, token, hintEl) {
+    hintEl.style.display = "block";
+    try {
+      const result = await sendStaffInviteAccountEmail(inviteId, token);
+      hintEl.textContent = result && result.sent === false
+        ? "They already have an account on The Site Office — the link above signs them straight in."
+        : "We've also emailed them a link to set up their account.";
+    } catch {
+      hintEl.textContent = "Couldn't send the account-setup email automatically — share the link above yourself.";
+    }
+  }
+
+  function renderStaffInvites(invites) {
+    const rows = document.getElementById("staffInviteRows");
+    document.getElementById("noStaffInvites").style.display = invites.length ? "none" : "block";
+    rows.innerHTML = invites.map((i) => {
+      const expired = new Date(i.expires_at) < new Date();
+      return `<tr>
+        <td>${escapeHtml(i.invited_email)}</td>
+        <td>${expired ? `<span class="badge badge-red">Expired</span>` : escapeHtml(formatDate(i.expires_at.slice(0, 10)))}</td>
+        <td class="btn-row"><button type="button" class="btn btn-outline btn-sm" data-resend-staff="${i.id}">Resend (new link)</button> <button type="button" class="btn btn-outline btn-sm" data-cancel-staff="${i.id}">Cancel</button></td>
+      </tr>`;
+    }).join("");
+    rows.querySelectorAll("button[data-resend-staff]").forEach((btn) => {
+      btn.addEventListener("click", () => resendStaffInviteAction(btn.dataset.resendStaff));
+    });
+    rows.querySelectorAll("button[data-cancel-staff]").forEach((btn) => {
+      btn.addEventListener("click", () => cancelStaffInviteAction(btn.dataset.cancelStaff));
+    });
+  }
+
+  async function loadPendingStaffInvites() {
+    clearError(inviteStaffErrorBox);
+    try {
+      const invites = await getPendingStaffInvites(orgId);
+      renderStaffInvites(invites);
+    } catch (err) {
+      showError(inviteStaffErrorBox, err);
+    }
+  }
+
+  async function resendStaffInviteAction(inviteId) {
+    clearError(inviteStaffErrorBox);
+    try {
+      const inv = await resendStaffInvite(inviteId);
+      showNewStaffLink(inv.token);
+      document.getElementById("newStaffLinkHint").style.display = "none";
+      sendStaffInviteEmail(inv.invite_id, inv.token, document.getElementById("newStaffLinkHint"));
+      await loadPendingStaffInvites();
+    } catch (err) {
+      showError(inviteStaffErrorBox, err);
+    }
+  }
+
+  async function cancelStaffInviteAction(inviteId) {
+    clearError(inviteStaffErrorBox);
+    try {
+      await cancelStaffInvite(inviteId);
+      await loadPendingStaffInvites();
+    } catch (err) {
+      showError(inviteStaffErrorBox, err);
+    }
+  }
+
+  document.getElementById("inviteStaffForm").addEventListener("submit", async (e) => {
+    e.preventDefault();
+    clearError(inviteStaffErrorBox);
+    const email = document.getElementById("inviteStaffEmail").value.trim();
+    try {
+      const inv = await createStaffInvite(orgId, email);
+      document.getElementById("inviteStaffForm").reset();
+      showNewStaffLink(inv.token);
+      document.getElementById("newStaffLinkHint").style.display = "none";
+      sendStaffInviteEmail(inv.invite_id, inv.token, document.getElementById("newStaffLinkHint"));
+      await loadPendingStaffInvites();
+    } catch (err) {
+      showError(inviteStaffErrorBox, err);
+    }
+  });
 
   loadOrg();
   load();

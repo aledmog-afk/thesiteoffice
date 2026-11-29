@@ -1,0 +1,92 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<script src="js/theme-init.js"></script>
+<link rel="icon" type="image/svg+xml" href="favicon.svg">
+<title>Organisation invite – The Site Office</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Barlow+Condensed:wght@600;700;800&family=Barlow:wght@400;500;600&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="css/app.css">
+</head>
+<body>
+<div id="site-header"></div>
+
+<div class="page page-640">
+  <div class="page-head"><div><div class="page-title">Organisation invite</div></div></div>
+  <div id="errorBox" class="error-box"></div>
+  <div class="card" id="statusCard"><p id="statusText">Checking your invite…</p>
+    <div class="btn-row" id="dashRow" style="display:none; margin-top:1rem;"><a class="btn btn-outline" href="dashboard.html">Go to Dashboard</a></div>
+  </div>
+
+  <div class="card" id="inviteView" style="display:none;">
+    <p id="inviteSummary" style="font-size:1.05rem;"></p>
+    <p class="hint" id="inviteExpiry"></p>
+    <button type="button" class="btn btn-amber" id="acceptBtn" style="margin-top:0.8rem;">Join This Organisation</button>
+  </div>
+</div>
+
+<script type="module">
+  import { supabase } from "./js/supabase-client.js";
+  import { requireAuth, renderHeader, escapeHtml, formatDate, showError, clearError, getStaffInvite, acceptStaffInvite, isMissingRpcError } from "./js/app.js";
+
+  // The token arrives in the URL fragment (#t=...). Keep it in this
+  // tab's sessionStorage so it survives the sign-in round trip — same
+  // convention invite.html's own partyInviteToken already uses.
+  const fragToken = new URL(window.location.href).hash.match(/[#&]t=([0-9a-f]{64})/)?.[1] || null;
+  if (fragToken) window.sessionStorage.setItem("staffInviteToken", fragToken);
+  const token = fragToken || window.sessionStorage.getItem("staffInviteToken");
+
+  const statusText = document.getElementById("statusText");
+  const errorBox = document.getElementById("errorBox");
+  const dashRow = document.getElementById("dashRow");
+  function stop(msg) { statusText.textContent = msg; dashRow.style.display = "flex"; }
+
+  if (!token) {
+    stop("This invite link is incomplete. Ask the sender to copy it again.");
+  } else {
+    // Not signed in yet: sign in / sign up first, then come straight
+    // back here (login.html honours next=staff-invite.html).
+    const { data: { session } } = await supabase.auth.getSession();
+    if (!session) {
+      window.location.href = "login.html?next=staff-invite.html";
+      await new Promise(() => {});
+    }
+    await requireAuth();
+    renderHeader([{ label: "Organisation invite" }]);
+    await start();
+  }
+
+  async function start() {
+    let inv;
+    try { inv = await getStaffInvite(token); }
+    catch (err) {
+      if (isMissingRpcError(err)) { stop("This invite couldn't be loaded. Refresh the page, and if it keeps happening, ask the person who sent it for a new link."); return; }
+      showError(errorBox, err); stop("Something went wrong opening this invite."); return;
+    }
+    if (!inv) { stop("This invite link isn't valid."); return; }
+    if (inv.status === "accepted") { stop("This invite has already been accepted."); return; }
+    if (inv.status === "cancelled") { stop("This invite was cancelled. Ask the sender for a new one."); return; }
+    if (inv.status === "expired") { stop("This invite has expired. Ask the sender to resend it."); return; }
+    if (!inv.email_matches) { stop("This invite was sent to a different email address. Sign out and sign in with the address it was sent to."); return; }
+
+    document.getElementById("statusCard").style.display = "none";
+    document.getElementById("inviteView").style.display = "block";
+    document.getElementById("inviteSummary").textContent = `You've been invited to join ${inv.org_name}.`;
+    document.getElementById("inviteExpiry").textContent = `This invite expires on ${formatDate(String(inv.expires_at).slice(0, 10))}.`;
+
+    document.getElementById("acceptBtn").addEventListener("click", async () => {
+      clearError(errorBox);
+      try {
+        await acceptStaffInvite(token);
+        window.sessionStorage.removeItem("staffInviteToken");
+        window.location.href = "dashboard.html";
+      } catch (err) {
+        showError(errorBox, err);
+      }
+    });
+  }
+</script>
+</body>
+</html>

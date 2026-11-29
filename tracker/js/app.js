@@ -775,6 +775,47 @@ export async function rejectOrganisationMembership(requestId, reason = null) {
   if (error) throw error;
 }
 
+// ─── v106: invite your own staff to your organisation by email ────
+// Admin-initiated, the OTHER direction from requestOrganisationMembership()
+// above (staff asks, admin approves) — here the admin invites directly,
+// no request half of the round trip. Same create/resend/cancel/get/accept
+// shape as the project-party-invite functions just below createPartyInvite().
+export async function createStaffInvite(orgId, email) {
+  const rows = await rpcOrThrow("create_staff_invite", { p_org_id: orgId, p_email: email });
+  return Array.isArray(rows) ? rows[0] : rows;
+}
+export async function resendStaffInvite(inviteId) {
+  const rows = await rpcOrThrow("resend_staff_invite", { p_invite_id: inviteId });
+  return Array.isArray(rows) ? rows[0] : rows;
+}
+export const cancelStaffInvite = (inviteId) => rpcOrThrow("cancel_staff_invite", { p_invite_id: inviteId });
+export async function getStaffInvite(token) {
+  const rows = await rpcOrThrow("get_staff_invite", { p_token: token });
+  return (Array.isArray(rows) ? rows[0] : rows) || null;
+}
+export const acceptStaffInvite = (token) => rpcOrThrow("accept_staff_invite", { p_token: token });
+// Fires the real Supabase account-invite email for a staff-invite
+// recipient who may not have an account yet (see
+// supabase/functions/invite-org-staff/ for the why and the
+// authorization it re-checks server-side). Deliberately non-fatal by
+// design from the caller's side, same convention as
+// sendPartyInviteAccountEmail() above.
+export async function sendStaffInviteAccountEmail(inviteId, token) {
+  const { data, error } = await supabase.functions.invoke("invite-org-staff", { body: { invite_id: inviteId, token } });
+  if (error) throw error;
+  return data;
+}
+export async function getPendingStaffInvites(orgId) {
+  const { data, error } = await supabase.from("organisation_staff_invites")
+    .select("id, invited_email, status, expires_at, sent_count")
+    .eq("org_id", orgId).eq("status", "pending").order("created_at", { ascending: true });
+  if (error) throw error;
+  return data || [];
+}
+export function staffInviteLink(token) {
+  return new URL(`staff-invite.html#t=${token}`, window.location.href).href;
+}
+
 // ─── Companies on a project (v61, organisation tiers stage 2) ─────
 // See the v61 section of sql/schema.sql. Every check is server-side;
 // these only wrap the RPCs so pages share one call shape.

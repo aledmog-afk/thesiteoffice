@@ -26,7 +26,7 @@ function makeSupabase() {
   };
 }
 
-function makeContext({ members, requests, currentUserId = "admin-1" } = {}) {
+function makeContext({ members, requests, currentUserId = "admin-1", staffInvites = [] } = {}) {
   const calls = [];
   const ctx = {
     __url: "https://example.com/settings.html",
@@ -43,6 +43,13 @@ function makeContext({ members, requests, currentUserId = "admin-1" } = {}) {
     getOrganisationMembershipRequests: async () => { calls.push({ fn: "getOrganisationMembershipRequests" }); return requests; },
     approveOrganisationMembership: async (id) => { calls.push({ fn: "approveOrganisationMembership", id }); },
     rejectOrganisationMembership: async (id, reason) => { calls.push({ fn: "rejectOrganisationMembership", id, reason }); },
+    // v106: Invite Staff
+    createStaffInvite: async (orgId, email) => { calls.push({ fn: "createStaffInvite", orgId, email }); return { invite_id: "si-new", token: "tok-new", expires_at: "2026-02-01T00:00:00Z" }; },
+    resendStaffInvite: async (id) => { calls.push({ fn: "resendStaffInvite", id }); return { invite_id: id, token: "tok-resent", expires_at: "2026-02-15T00:00:00Z" }; },
+    cancelStaffInvite: async (id) => { calls.push({ fn: "cancelStaffInvite", id }); },
+    getPendingStaffInvites: async () => { calls.push({ fn: "getPendingStaffInvites" }); return staffInvites; },
+    staffInviteLink: (token) => `https://example.com/staff-invite.html#t=${token}`,
+    sendStaffInviteAccountEmail: async (inviteId, token) => { calls.push({ fn: "sendStaffInviteAccountEmail", inviteId, token }); return { sent: true }; },
     THEME_OPTIONS: [{ value: "default", label: "Site Office", swatch: "#e8a020" }],
     getTheme: () => "default",
     setTheme: () => {},
@@ -138,4 +145,110 @@ test("Settings: an approve failure (e.g. server refuses because caller isn't act
   await wait(30);
 
   assert.ok(document.getElementById("requestsErrorBox").textContent.includes("Only an organisation admin"));
+});
+
+// ─── v106: Invite Staff ─────────────────────────────────────────────
+
+test("Settings: an organisation admin sees the Invite Staff card; an ordinary member never does", async () => {
+  const admin = makeContext({ members: ADMIN_MEMBERS, requests: [], currentUserId: "admin-1" });
+  const { document: adminDoc } = await run(admin);
+  await wait(30);
+  assert.equal(adminDoc.getElementById("inviteStaffCard").style.display, "block");
+
+  const member = makeContext({ members: ADMIN_MEMBERS, requests: [], currentUserId: "member-1" });
+  const { document: memberDoc } = await run(member);
+  await wait(30);
+  assert.equal(memberDoc.getElementById("inviteStaffCard").style.display, "none");
+  assert.equal(member.__calls.filter((c) => c.fn === "getPendingStaffInvites").length, 0, "a non-admin's page must not even ask for the admin-only invite list");
+});
+
+test("Settings: submitting the Invite Staff form calls createStaffInvite with the org id and email, shows the shareable link, and fires the account-setup email", async () => {
+  const ctx = makeContext({ members: ADMIN_MEMBERS, requests: [], currentUserId: "admin-1" });
+  const { document } = await run(ctx);
+  await wait(30);
+
+  document.getElementById("inviteStaffEmail").value = "newstaff@example.com";
+  fireEvent(document.getElementById("inviteStaffForm"), "submit");
+  await wait(30);
+
+  const createCall = ctx.__calls.find((c) => c.fn === "createStaffInvite");
+  assert.ok(createCall, "createStaffInvite() must have been called");
+  assert.equal(createCall.orgId, "org-1");
+  assert.equal(createCall.email, "newstaff@example.com");
+
+  assert.equal(document.getElementById("newStaffLinkRow").style.display, "flex");
+  assert.equal(document.getElementById("newStaffLinkInput").value, "https://example.com/staff-invite.html#t=tok-new");
+  assert.equal(document.getElementById("inviteStaffEmail").value, "", "the form must reset after a successful invite");
+
+  const emailCall = ctx.__calls.find((c) => c.fn === "sendStaffInviteAccountEmail");
+  assert.ok(emailCall, "the real account-invite email must be fired alongside the manually-shared link");
+  assert.equal(emailCall.inviteId, "si-new");
+  assert.equal(emailCall.token, "tok-new");
+});
+
+test("Settings: a createStaffInvite failure (e.g. that person is already a member) is shown as an error, with no link shown and no email sent", async () => {
+  const ctx = makeContext({ members: ADMIN_MEMBERS, requests: [], currentUserId: "admin-1" });
+  ctx.createStaffInvite = async () => { throw new Error("That person is already a member of this organisation"); };
+  const { document } = await run(ctx);
+  await wait(30);
+
+  document.getElementById("inviteStaffEmail").value = "member@example.com";
+  fireEvent(document.getElementById("inviteStaffForm"), "submit");
+  await wait(30);
+
+  assert.ok(document.getElementById("inviteStaffErrorBox").textContent.includes("already a member"));
+  assert.equal(document.getElementById("newStaffLinkRow").style.display, "none");
+  assert.equal(ctx.__calls.filter((c) => c.fn === "sendStaffInviteAccountEmail").length, 0);
+});
+
+const ONE_PENDING_STAFF_INVITE = [
+  { id: "si-1", invited_email: "pending@example.com", status: "pending", expires_at: "2026-03-01T00:00:00Z", sent_count: 1 },
+];
+
+test("Settings: the pending staff invites list shows the invited email, with Resend and Cancel controls", async () => {
+  const ctx = makeContext({ members: ADMIN_MEMBERS, requests: [], currentUserId: "admin-1", staffInvites: ONE_PENDING_STAFF_INVITE });
+  const { document } = await run(ctx);
+  await wait(30);
+
+  assert.equal(document.getElementById("noStaffInvites").style.display, "none");
+  const html = document.getElementById("staffInviteRows").innerHTML;
+  assert.ok(html.includes("pending@example.com"));
+  assert.ok(document.querySelector("button[data-resend-staff='si-1']"));
+  assert.ok(document.querySelector("button[data-cancel-staff='si-1']"));
+});
+
+test("Settings: with no pending staff invites at all, the empty state shows instead of an empty table", async () => {
+  const ctx = makeContext({ members: ADMIN_MEMBERS, requests: [], currentUserId: "admin-1", staffInvites: [] });
+  const { document } = await run(ctx);
+  await wait(30);
+  assert.equal(document.getElementById("noStaffInvites").style.display, "block");
+});
+
+test("Settings: clicking Resend on a pending staff invite calls resendStaffInvite, shows the new link, and refreshes the list", async () => {
+  const ctx = makeContext({ members: ADMIN_MEMBERS, requests: [], currentUserId: "admin-1", staffInvites: ONE_PENDING_STAFF_INVITE });
+  const { document } = await run(ctx);
+  await wait(30);
+
+  fireEvent(document.querySelector("button[data-resend-staff='si-1']"), "click");
+  await wait(30);
+
+  const call = ctx.__calls.find((c) => c.fn === "resendStaffInvite");
+  assert.ok(call, "resendStaffInvite() must have been called");
+  assert.equal(call.id, "si-1");
+  assert.equal(document.getElementById("newStaffLinkInput").value, "https://example.com/staff-invite.html#t=tok-resent");
+  assert.ok(ctx.__calls.filter((c) => c.fn === "getPendingStaffInvites").length >= 2, "the list must be re-fetched after resending");
+});
+
+test("Settings: clicking Cancel on a pending staff invite calls cancelStaffInvite and refreshes the list", async () => {
+  const ctx = makeContext({ members: ADMIN_MEMBERS, requests: [], currentUserId: "admin-1", staffInvites: ONE_PENDING_STAFF_INVITE });
+  const { document } = await run(ctx);
+  await wait(30);
+
+  fireEvent(document.querySelector("button[data-cancel-staff='si-1']"), "click");
+  await wait(30);
+
+  const call = ctx.__calls.find((c) => c.fn === "cancelStaffInvite");
+  assert.ok(call, "cancelStaffInvite() must have been called");
+  assert.equal(call.id, "si-1");
+  assert.ok(ctx.__calls.filter((c) => c.fn === "getPendingStaffInvites").length >= 2, "the list must be re-fetched after cancelling");
 });
