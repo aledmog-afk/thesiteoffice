@@ -104,7 +104,14 @@
   }
   function inRange(s) {
     if (rangeDays === "all") return true;
-    const days = Math.round((new Date() - new Date(s.raised_date)) / 86400000);
+    // Calendar days from todayISO() — the same injectable "today" every
+    // other date check on this page already uses (overdue, title,
+    // generated-on). A plain new Date() here would count against the
+    // real wall-clock moment including its time-of-day, not the
+    // calendar day: a snag raised at 23:50 today, checked at 00:10
+    // tomorrow, would read as "1 day ago" by elapsed milliseconds even
+    // though it's still today's date by any date field on this page.
+    const days = Math.round((new Date(todayISO()) - new Date(s.raised_date)) / 86400000);
     return days <= rangeDays;
   }
   function inScope(s) {
