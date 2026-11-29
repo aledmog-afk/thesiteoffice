@@ -1315,6 +1315,56 @@ test("v101: programme_activities.is_summary, programme_import_runs.percent_raise
   }
 });
 
+test("v105: progress_snapshots table, its RLS, trigger and capture function are idempotent across repeated re-application", async () => {
+  const db = "tracker_test_v105_idempotent";
+  await createTestDatabase(db);
+  try {
+    const client = adminClient(db);
+    await client.connect();
+    await runSqlFile(client, MOCK_SETUP);
+    for (let i = 0; i < 3; i++) {
+      await runSqlFile(client, CURRENT_SCHEMA);
+    }
+
+    const tbl = await client.query(`
+      select count(*)::int as n from information_schema.tables
+      where table_schema = 'public' and table_name = 'progress_snapshots'
+    `);
+    assert.equal(tbl.rows[0].n, 1, "progress_snapshots must exist exactly once after repeated re-application");
+
+    const uniq = await client.query(`
+      select count(*)::int as n from pg_constraint
+      where conrelid = 'public.progress_snapshots'::regclass and contype = 'u'
+    `);
+    assert.equal(uniq.rows[0].n, 1, "exactly one UNIQUE constraint — on weekly_report_id, not duplicated");
+
+    const fn1 = await client.query("select count(*)::int as n from information_schema.routines where routine_schema = 'public' and routine_name = 'capture_progress_snapshot'");
+    assert.equal(fn1.rows[0].n, 1, "capture_progress_snapshot must still exist exactly once (create or replace, not a duplicate)");
+
+    const fn2 = await client.query("select count(*)::int as n from information_schema.routines where routine_schema = 'public' and routine_name = 'weekly_reports_v105_progress_snapshot'");
+    assert.equal(fn2.rows[0].n, 1, "the trigger function must still exist exactly once");
+
+    const trg = await client.query("select count(*)::int as n from pg_trigger where tgrelid = 'public.weekly_reports'::regclass and tgname = 'trg_weekly_reports_v105_progress_snapshot'");
+    assert.equal(trg.rows[0].n, 1, "the trigger on weekly_reports must be attached exactly once");
+
+    const policies = await client.query("select count(*)::int as n from pg_policies where tablename = 'progress_snapshots'");
+    assert.equal(policies.rows[0].n, 1, "exactly one policy — the members-read SELECT policy");
+
+    const grants = await client.query(`
+      select has_table_privilege('authenticated', 'public.progress_snapshots', 'insert') as can_insert,
+             has_table_privilege('authenticated', 'public.progress_snapshots', 'select') as can_select,
+             has_table_privilege('anon', 'public.progress_snapshots', 'select') as anon_can_select
+    `);
+    assert.equal(grants.rows[0].can_insert, false, "authenticated must never have insert on progress_snapshots — only the trigger writes");
+    assert.equal(grants.rows[0].can_select, true, "authenticated keeps select — RLS does the real filtering");
+    assert.equal(grants.rows[0].anon_can_select, false, "anon has nothing here at all");
+
+    await client.end();
+  } finally {
+    await dropTestDatabase(db);
+  }
+});
+
 test("v91: a fresh install has zero platform_admins — nobody is a platform admin by default", async () => {
   const db = "tracker_test_v91_no_backfill";
   await createTestDatabase(db);
