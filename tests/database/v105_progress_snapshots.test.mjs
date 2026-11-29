@@ -129,11 +129,11 @@ test("v105: no backfill — a report issued before this trigger ever ran (simula
   const rep = await createReport({ week_starting: "2026-03-16", week_ending: "2026-03-20" });
   // Simulate "this report was issued back when v105 didn't exist yet":
   // disable the v105 trigger specifically, issue the report, re-enable.
-  await sql("alter table public.weekly_reports disable trigger trg_weekly_reports_v105_progress_snapshot");
+  await sql("alter table public.weekly_reports disable trigger trg_weekly_reports_zz_v105_progress_snapshot");
   try {
     await issue(rep.id);
   } finally {
-    await sql("alter table public.weekly_reports enable trigger trg_weekly_reports_v105_progress_snapshot");
+    await sql("alter table public.weekly_reports enable trigger trg_weekly_reports_zz_v105_progress_snapshot");
   }
   assert.equal(await snapshotCount(rep.id), 0, "no row was fabricated for a report that was already issued before the trigger existed");
 
@@ -190,6 +190,74 @@ test("v105: capture_progress_snapshot() is not directly callable by any client �
     /permission denied/
   );
   assert.equal(await snapshotCount(rep.id), 0);
+});
+
+// ─── Trigger order ──────────────────────────────────────────────────
+// Postgres fires same-timing/same-event triggers on one table in
+// ALPHABETICAL order by trigger name. trg_weekly_reports_v69_progress
+// (which raises internal_milestones/block_milestones, recalculates
+// projects.actual_progress_pct, and can also raise a tagged
+// programme_activities row) and this feature's own capture trigger
+// both fire AFTER on the same status update — so the capture trigger
+// MUST be named to sort after v69's, or it would snapshot the stale,
+// pre-raise figures from the moment just before the raise. These two
+// tests issue a report whose OWN progress_items raise something in
+// the SAME transaction, and check the snapshot holds the NEW value.
+
+test("v105: trigger order — a report that raises a plot's own stage (and so projects.actual_progress_pct) in the SAME issue must have the snapshot hold the NEW raised figure, not the stale pre-issue one", async () => {
+  const job = await as(OWNER, (c) => one(c, "insert into public.projects (name, org_id, created_by) values ('Trigger Order Site A', $1, $2) returning id", [fx.orgId, OWNER])).then((r) => r.id);
+  await as(OWNER, (c) => c.query("insert into public.plots (project_id, plot_number) values ($1,'Plot 1')", [job]));
+  const plot = (await sql("select id from public.plots where project_id=$1", [job])).rows[0];
+
+  const beforeActual = num((await sql("select actual_progress_pct::float a from public.projects where id=$1", [job])).rows[0].a);
+  assert.equal(beforeActual, 0, "sanity check: a brand-new site starts at 0%");
+
+  const rep = await as(OWNER, (c) => one(c, `
+    insert into public.weekly_reports (project_id, week_starting, week_ending, progress_items)
+    values ($1,'2026-05-04','2026-05-08',$2::jsonb) returning id
+  `, [job, JSON.stringify([{ plot: "Plot 1", milestone: "Groundworks", percent: 100 }])])).then((r) => r.id);
+
+  for (const st of ["reviewed", "approved", "issued"]) {
+    await as(OWNER, (c) => c.query("update public.weekly_reports set status=$2 where id=$1", [rep, st]));
+  }
+
+  const afterActual = num((await sql("select actual_progress_pct::float a from public.projects where id=$1", [job])).rows[0].a);
+  assert.ok(afterActual > beforeActual, "sanity check: issuing this report really did raise the site's own figure, in the same transaction as the status update");
+
+  const snap = (await sql("select actual_progress_pct::float a from public.progress_snapshots where weekly_report_id=$1", [rep])).rows[0];
+  assert.equal(num(snap.a), afterActual, "the snapshot must hold the NEW, just-raised figure");
+  assert.notEqual(num(snap.a), beforeActual, "and specifically must NOT be the stale pre-raise figure — proves the capture trigger fired AFTER v69's raise, not before it");
+
+  assert.equal((await sql("select tgname from pg_trigger where tgrelid='public.weekly_reports'::regclass and tgname='trg_weekly_reports_v105_progress_snapshot'")).rowCount, 0,
+    "the old, mis-ordered trigger name must not exist at all");
+});
+
+test("v105: trigger order — a report that raises a TAGGED PROGRAMME ACTIVITY (and so compute_programme_complete_pct()) in the SAME issue must have the snapshot hold the NEW raised figure", async () => {
+  const job = await as(OWNER, (c) => one(c, "insert into public.projects (name, org_id, created_by) values ('Trigger Order Site B', $1, $2) returning id", [fx.orgId, OWNER])).then((r) => r.id);
+  const programme = await as(OWNER, (c) => one(c, "insert into public.programmes (project_id, org_id, name, status, created_by) values ($1,$2,'Programme','active',$3) returning id", [job, fx.orgId, OWNER])).then((r) => r.id);
+  const activity = await as(OWNER, (c) => one(c, `
+    insert into public.programme_activities (programme_id, title, is_milestone, percent_complete, status)
+    values ($1,'Frame Erect',false,0,'not_started') returning id
+  `, [programme])).then((r) => r.id);
+
+  const beforePct = (await sql("select public.compute_programme_complete_pct($1) as p", [job])).rows[0].p;
+  assert.equal(num(beforePct), 0, "sanity check: a single not-started activity starts the figure at 0%");
+
+  const rep = await as(OWNER, (c) => one(c, `
+    insert into public.weekly_reports (project_id, week_starting, week_ending, progress_items)
+    values ($1,'2026-05-11','2026-05-15',$2::jsonb) returning id
+  `, [job, JSON.stringify([{ plot: "Plot 1", milestone: "Other", percent: 65, programme_activity_id: activity }])])).then((r) => r.id);
+
+  for (const st of ["reviewed", "approved", "issued"]) {
+    await as(OWNER, (c) => c.query("update public.weekly_reports set status=$2 where id=$1", [rep, st]));
+  }
+
+  const afterPct = num((await sql("select public.compute_programme_complete_pct($1) as p", [job])).rows[0].p);
+  assert.equal(afterPct, 65, "sanity check: the tagged activity really was raised to 65%, in the same transaction as the status update");
+
+  const snap = (await sql("select programme_complete_pct::float p from public.progress_snapshots where weekly_report_id=$1", [rep])).rows[0];
+  assert.equal(num(snap.p), afterPct, "the snapshot must hold the NEW, just-raised programme-complete figure");
+  assert.notEqual(num(snap.p), num(beforePct), "and specifically must NOT be the stale pre-raise 0% — proves the capture trigger fired AFTER the programme activity was raised, not before it");
 });
 
 test("v105: an outsider (no membership on this project) reads zero rows", async () => {

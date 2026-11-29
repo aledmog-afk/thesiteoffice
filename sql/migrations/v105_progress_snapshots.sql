@@ -84,6 +84,20 @@ revoke all on function public.capture_progress_snapshot(uuid) from public, anon,
 -- progress already uses. A draft/reviewed/approved save never
 -- captures anything; re-issuing (draft -> issued again) captures
 -- again, updating the same row via the ON CONFLICT above.
+--
+-- Named trg_weekly_reports_ZZ_v105_... (not plain v105) deliberately:
+-- Postgres fires same-timing/same-event triggers on one table in
+-- ALPHABETICAL order by trigger name, and this one must run AFTER
+-- trg_weekly_reports_v69_progress — the trigger that actually raises
+-- internal_milestones/block_milestones and recalculates
+-- projects.actual_progress_pct, and (via apply_weekly_report_progress's
+-- own raise_programme_activity_from_report call) can also raise a
+-- tagged programme_activities row, which compute_programme_complete_pct()
+-- reads live — on the SAME issue transition. A plain "v105" name sorts
+-- BEFORE "v69" (the character '1' sorts before '6'), which would
+-- capture both figures' stale, pre-raise values. "zz" sorts after any
+-- "v<digits>"-named trigger this table is ever likely to get.
+drop trigger if exists trg_weekly_reports_v105_progress_snapshot on public.weekly_reports;
 create or replace function public.weekly_reports_v105_progress_snapshot()
 returns trigger
 language plpgsql security definer set search_path = public as $$
@@ -98,6 +112,6 @@ begin
 end;
 $$;
 revoke all on function public.weekly_reports_v105_progress_snapshot() from public, anon, authenticated;
-drop trigger if exists trg_weekly_reports_v105_progress_snapshot on public.weekly_reports;
-create trigger trg_weekly_reports_v105_progress_snapshot after insert or update of status on public.weekly_reports
+drop trigger if exists trg_weekly_reports_zz_v105_progress_snapshot on public.weekly_reports;
+create trigger trg_weekly_reports_zz_v105_progress_snapshot after insert or update of status on public.weekly_reports
   for each row execute function public.weekly_reports_v105_progress_snapshot();

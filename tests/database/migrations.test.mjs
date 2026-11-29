@@ -539,7 +539,7 @@ test("Weekly Reporting: new columns, indexes, trigger, and inspection_findings.r
     assert.equal(indexes.rows[0].n, 2, "exactly 2 new named indexes on weekly_reports, never duplicated");
 
     const triggers = await client.query("select count(*)::int as n from pg_trigger where tgrelid = 'public.weekly_reports'::regclass and tgname like 'trg_%'");
-    assert.equal(triggers.rows[0].n, 4, "exactly 4 triggers on weekly_reports (pre-existing audit + the new before-write trigger + v62 commercial-notes divert + v69 stage raise), never duplicated");
+    assert.equal(triggers.rows[0].n, 5, "exactly 5 triggers on weekly_reports (pre-existing audit + the new before-write trigger + v62 commercial-notes divert + v69 stage raise + v105 progress-snapshot capture), never duplicated");
 
     const fn = await client.query("select count(*)::int as n from information_schema.routines where routine_schema = 'public' and routine_name = 'valid_weekly_report_status_transition'");
     assert.equal(fn.rows[0].n, 1);
@@ -1094,8 +1094,10 @@ test("v98: weekly_reports.early_warning_notes is idempotent across repeated re-a
     // RLS/trigger counts on weekly_reports are deliberately UNCHANGED by
     // v98 — a plain column needs no policy or trigger of its own; both
     // already cover any new column via the existing whole-row checks.
+    // (The count itself has since grown from 4 to 5 — v105 added its own
+    // progress-snapshot trigger to this table — but v98 still adds none.)
     const triggers = await client.query("select count(*)::int as n from pg_trigger where tgrelid = 'public.weekly_reports'::regclass and tgname like 'trg_%'");
-    assert.equal(triggers.rows[0].n, 4, "v98 adds zero triggers to weekly_reports — same 4 as before (pre-existing audit + before-write + v62 commercial-notes divert + v69 stage raise)");
+    assert.equal(triggers.rows[0].n, 5, "v98 adds zero triggers to weekly_reports — same 5 as before (pre-existing audit + before-write + v62 commercial-notes divert + v69 stage raise + v105 progress-snapshot capture)");
 
     const policies = await client.query("select count(*)::int as n from pg_policies where tablename = 'weekly_reports'");
     assert.equal(policies.rows[0].n, 7, "v98 adds zero RLS policies to weekly_reports — same 7 as before");
@@ -1344,7 +1346,7 @@ test("v105: progress_snapshots table, its RLS, trigger and capture function are 
     const fn2 = await client.query("select count(*)::int as n from information_schema.routines where routine_schema = 'public' and routine_name = 'weekly_reports_v105_progress_snapshot'");
     assert.equal(fn2.rows[0].n, 1, "the trigger function must still exist exactly once");
 
-    const trg = await client.query("select count(*)::int as n from pg_trigger where tgrelid = 'public.weekly_reports'::regclass and tgname = 'trg_weekly_reports_v105_progress_snapshot'");
+    const trg = await client.query("select count(*)::int as n from pg_trigger where tgrelid = 'public.weekly_reports'::regclass and tgname = 'trg_weekly_reports_zz_v105_progress_snapshot'");
     assert.equal(trg.rows[0].n, 1, "the trigger on weekly_reports must be attached exactly once");
 
     const policies = await client.query("select count(*)::int as n from pg_policies where tablename = 'progress_snapshots'");
