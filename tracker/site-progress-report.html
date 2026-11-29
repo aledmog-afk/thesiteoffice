@@ -54,7 +54,7 @@
 
 <script type="module">
   import { supabase } from "./js/supabase-client.js";
-  import { requireAuth, renderHeader, getParam, escapeHtml, formatDate, todayISO, showError, clearError, comparePlotNumbers, PROGRESS_STAGES, PLOT_READINESS_LABEL, PLOT_READINESS_BADGE, STATUTORY_OUTCOME_BADGE, getProjectPlotReadiness, getActiveProgramme, listProgrammeActivities, computeProgrammeComplete } from "./js/app.js";
+  import { requireAuth, renderHeader, getParam, escapeHtml, formatDate, todayISO, showError, clearError, comparePlotNumbers, fetchAllRows, PROGRESS_STAGES, PLOT_READINESS_LABEL, PLOT_READINESS_BADGE, STATUTORY_OUTCOME_BADGE, getProjectPlotReadiness, getActiveProgramme, listProgrammeActivities, computeProgrammeComplete } from "./js/app.js";
 
   await requireAuth();
   const projectId = getParam("id");
@@ -394,15 +394,23 @@
       { label: "Site Progress Report" },
     ]);
 
-    const [{ data: role }, { data: plots }, { data: blocks }, { data: milestones }, { data: blockMilestones }, { data: gates }, { data: reports }, { data: snapshots }] = await Promise.all([
+    // internal_milestones/block_milestones/quality_gates/weekly_reports/
+    // progress_snapshots are each paged (see fetchAllRows in app.js) —
+    // PostgREST caps a single response at 1,000 rows, and a real
+    // site's own internal_milestones alone can already exceed that
+    // (Heol Crwys: 39 plots x 33 stages = 1,287). Ordered by "id"
+    // purely so paging is deterministic; display order doesn't depend
+    // on fetch order for any of these (grouped/bucketed, or re-sorted
+    // by week, afterwards).
+    const [{ data: role }, { data: plots }, { data: blocks }, milestones, blockMilestones, gates, reports, snapshots] = await Promise.all([
       supabase.rpc("get_my_role", { p_project_id: projectId }),
       supabase.from("plots").select("*").eq("project_id", projectId),
       supabase.from("blocks").select("*").eq("project_id", projectId),
-      supabase.from("internal_milestones").select("plot_id, stage_key, percent, applicable").eq("project_id", projectId).not("stage_key", "is", null).is("retired_at", null),
-      supabase.from("block_milestones").select("block_id, stage_key, percent, applicable").eq("project_id", projectId).is("retired_at", null),
-      supabase.from("quality_gates").select("plot_id, block_id, title, status, sort_order").eq("project_id", projectId),
-      supabase.from("weekly_reports").select("week_starting, statutory_milestones").eq("project_id", projectId),
-      supabase.from("progress_snapshots").select("week_starting, actual_progress_pct, programme_complete_pct").eq("project_id", projectId).order("week_starting", { ascending: true }),
+      fetchAllRows(() => supabase.from("internal_milestones").select("plot_id, stage_key, percent, applicable").eq("project_id", projectId).not("stage_key", "is", null).is("retired_at", null).order("id", { ascending: true })),
+      fetchAllRows(() => supabase.from("block_milestones").select("block_id, stage_key, percent, applicable").eq("project_id", projectId).is("retired_at", null).order("id", { ascending: true })),
+      fetchAllRows(() => supabase.from("quality_gates").select("plot_id, block_id, title, status, sort_order").eq("project_id", projectId).order("id", { ascending: true })),
+      fetchAllRows(() => supabase.from("weekly_reports").select("week_starting, statutory_milestones").eq("project_id", projectId).order("id", { ascending: true })),
+      fetchAllRows(() => supabase.from("progress_snapshots").select("week_starting, actual_progress_pct, programme_complete_pct").eq("project_id", projectId).order("week_starting", { ascending: true }).order("id", { ascending: true })),
     ]);
     const isEditor = role === "owner" || role === "collaborator";
 
