@@ -1,5 +1,28 @@
 import { supabase } from "./supabase-client.js";
 
+// ─── Pagination ─────────────────────────────────────────────────
+// PostgREST (Supabase's own query layer) caps a single response at
+// 1,000 rows by default — a query against a genuinely large site
+// (Heol Crwys' own internal_milestones is already past that) silently
+// comes back short rather than erroring, so this has to be paged
+// explicitly rather than trusted to "just work" for one plain select().
+// `buildQuery` must return a FRESH, not-yet-awaited query builder each
+// time it's called (a postgrest builder is single-use once awaited) —
+// ordered by a stable, tie-free column, since .range() pages by
+// position under whatever ORDER BY is currently in effect.
+export async function fetchAllRows(buildQuery, pageSize = 1000) {
+  const rows = [];
+  let offset = 0;
+  for (;;) {
+    const { data, error } = await buildQuery().range(offset, offset + pageSize - 1);
+    if (error) throw error;
+    rows.push(...(data || []));
+    if (!data || data.length < pageSize) break;
+    offset += pageSize;
+  }
+  return rows;
+}
+
 // ─── Auth guard ─────────────────────────────────────────────────
 // Call at the top of every protected page. Redirects to login if no
 // session, and returns the signed-in user.
@@ -5090,11 +5113,17 @@ export async function updateProgramme(programmeId, fields) {
 }
 
 export async function listProgrammeActivities(programmeId, { status } = {}) {
-  let query = supabase.from("programme_activities").select("*, plots(plot_number)").eq("programme_id", programmeId);
-  if (status) query = query.eq("status", status);
-  const { data, error } = await query.order("forecast_finish", { ascending: true, nullsFirst: false });
-  if (error) throw error;
-  return data || [];
+  // Paged (see fetchAllRows above) — a large imported programme can
+  // exceed PostgREST's 1,000-row cap. forecast_finish stays the
+  // primary, caller-facing sort; id is only a tiebreaker so paging
+  // itself is deterministic (ties on forecast_finish, nulls included,
+  // would otherwise risk a row landing on the wrong side of a page
+  // boundary).
+  return fetchAllRows(() => {
+    let query = supabase.from("programme_activities").select("*, plots(plot_number)").eq("programme_id", programmeId);
+    if (status) query = query.eq("status", status);
+    return query.order("forecast_finish", { ascending: true, nullsFirst: false }).order("id", { ascending: true });
+  });
 }
 
 // "Programme complete" (v93) — a duration-weighted view of progress

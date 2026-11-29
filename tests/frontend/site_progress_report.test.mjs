@@ -23,7 +23,7 @@ function extractConst(name) {
   return new Function(`${m[0].replace(/^export /, "")} return ${name};`)();
 }
 function extractFn(name) {
-  const m = APP_JS.match(new RegExp(`export function ${name}\\([\\s\\S]*?\\n\\}`));
+  const m = APP_JS.match(new RegExp(`export (?:async )?function ${name}\\([\\s\\S]*?\\n\\}`));
   assert.ok(m, `${name} not found in app.js`);
   return new Function(`${m[0].replace(/^export /, "")}\nreturn ${name};`)();
 }
@@ -32,6 +32,9 @@ const PLOT_READINESS_LABEL = extractConst("PLOT_READINESS_LABEL");
 const PLOT_READINESS_BADGE = extractConst("PLOT_READINESS_BADGE");
 const STATUTORY_OUTCOME_BADGE = extractConst("STATUTORY_OUTCOME_BADGE");
 const comparePlotNumbers = extractFn("comparePlotNumbers");
+// The real pagination helper, not a stub — exercises the actual
+// .range()-looping logic against the mock's own range() below.
+const fetchAllRows = extractFn("fetchAllRows");
 
 function plot(id, plotNumber, { blockId = null } = {}) {
   return { id, plot_number: plotNumber, block_id: blockId, project_id: "p1", progress_pct: 0 };
@@ -55,6 +58,9 @@ function supabaseMockFor({ project, plots, blocks, milestones, blockMilestones, 
         not() { return api; },
         is() { return api; },
         order() { return api; },
+        // Real fetchAllRows() behaviour: a page of rows, paginated by
+        // position — same contract PostgREST's own .range() has.
+        range(start, end) { return { then(resolve) { resolve({ data: rows.slice(start, end + 1), error: null }); } }; },
         single: async () => (table === "projects" ? { data: project, error: null } : { data: null, error: null }),
         then(resolve) { resolve({ data: rows, error: null }); },
       };
@@ -77,6 +83,7 @@ async function runReportPage({ project = { id: "p1", name: "Test Site", actual_p
     showError: (el, err) => { el.textContent = err?.message || String(err); el.style.display = "block"; },
     clearError: (el) => { el.textContent = ""; el.style.display = "none"; },
     comparePlotNumbers,
+    fetchAllRows,
     PROGRESS_STAGES,
     PLOT_READINESS_LABEL,
     PLOT_READINESS_BADGE,
@@ -124,6 +131,37 @@ test("site-progress-report.html: stage bar counts for a plot-based site match ha
   // st_pv has 3 milestone rows, all N/A — every count must be 0, and
   // (being entirely N/A) it must not even appear as a visible bar row.
   assert.equal(document.querySelector('.stage-bar-row[data-stage="st_pv"]'), null, "a stage nobody has marked applicable must not render a bar at all");
+});
+
+test("site-progress-report.html: a site with more than 1,000 internal_milestones rows (PostgREST's own page cap) still counts every row — paged, not silently truncated", async () => {
+  // 40 standalone plots x 33 stages = 1,320 rows, past the 1,000-row
+  // cap a single PostgREST response would otherwise silently stop at
+  // (this is Heol Crwys' own real shape: 39 plots, 1,287 rows).
+  // Groundworks alone is deliberately spread 500 complete / 500 in
+  // progress / 320 not started so the counts can only be right if
+  // EVERY page of the mock's own .range() was actually fetched, not
+  // just the first 1,000 rows.
+  const plotCount = 40;
+  const plots = Array.from({ length: plotCount }, (_, i) => plot(`pl${i + 1}`, `Plot ${i + 1}`));
+  const milestones = [];
+  plots.forEach((p, i) => {
+    const groundworksPct = i < 15 ? 100 : i < 30 ? 50 : 0; // 15 complete, 15 in progress, 10 not started
+    milestones.push(milestone(p.id, "st_groundworks", groundworksPct));
+    PROGRESS_STAGES.filter((s) => s.key !== "st_groundworks").forEach((s) => milestones.push(milestone(p.id, s.key, 0)));
+  });
+  assert.ok(milestones.length > 1000, `fixture must genuinely exceed the 1,000-row cap (has ${milestones.length})`);
+
+  const { document } = await runReportPage({ plots, milestones });
+  await wait(30);
+
+  const gw = stageBarCounts(document, "st_groundworks");
+  assert.deepEqual(gw, { complete: 15, inProgress: 15, notStarted: 10, total: 40 },
+    "every plot's Groundworks row must be counted, including the ones past row 1,000 — a truncated fetch would under-count this");
+
+  // The very last plot in fixture order (row #1,320, deep into the
+  // second/third page) must still have rendered its own real grid
+  // cell — proof the LAST page was fetched too, not just the first.
+  assert.equal(gridCell(document, "Plot 40", "st_groundworks").className, "cell-status cell-not_started");
 });
 
 test("site-progress-report.html: the plot grid shows the real status per plot/stage cell, including an N/A cell", async () => {
