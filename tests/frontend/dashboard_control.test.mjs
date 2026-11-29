@@ -63,7 +63,8 @@ function emptySupabase() {
     rpc: async () => ({ data: null, error: null }),
     from() {
       const api = {
-        select() { return api; }, eq() { return api; }, order() { return api; },
+        select() { return api; }, eq() { return api; }, order() { return api; }, in() { return api; },
+        range(start, end) { return { then(resolve) { resolve({ data: [].slice(start, end + 1), error: null }); } }; },
         single: async () => ({ data: null, error: null }),
         then(resolve) { resolve({ data: [], error: null }); },
       };
@@ -534,8 +535,8 @@ test("dashboard.html: Projects Requiring Attention includes a completed site mad
 // week_ending), excluding complete-status (v96) projects entirely and
 // any report whose system_position has no earlyWarnings key at all
 // ("not calculated" must never render, or count, as 0).
-function tableSupabase({ projects = [], snags = [], reports = [], programmes = [] } = {}) {
-  const tables = { projects, snag_items: snags, weekly_reports: reports, programmes };
+function tableSupabase({ projects = [], snags = [], reports = [], programmes = [], programmeActivities = [] } = {}) {
+  const tables = { projects, snag_items: snags, weekly_reports: reports, programmes, programme_activities: programmeActivities };
   return {
     auth: { getUser: async () => ({ data: { user: { id: "u1" } } }) },
     rpc: async () => ({ data: null, error: null }),
@@ -543,6 +544,9 @@ function tableSupabase({ projects = [], snags = [], reports = [], programmes = [
       const rows = tables[table] || [];
       const api = {
         select() { return api; }, eq() { return api; }, order() { return api; }, in() { return api; },
+        // Real fetchAllRows() behaviour: a page of rows, paginated by
+        // position — same contract PostgREST's own .range() has.
+        range(start, end) { return { then(resolve) { resolve({ data: rows.slice(start, end + 1), error: null }); } }; },
         single: async () => ({ data: rows[0] || null, error: null }),
         then(resolve) { resolve({ data: rows, error: null }); },
       };

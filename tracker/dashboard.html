@@ -223,7 +223,7 @@
 
 <script type="module">
   import { supabase } from "./js/supabase-client.js";
-  import { requireAuth, renderHeader, escapeHtml, formatDate, showError, clearError, RAG_LABEL, renderProgressBlock, ensureOrganisation, getPortfolioControlSummary, getAttentionActions, getMemberEmailMap, CONTROL_LEVEL_BADGE, ACTION_PRIORITIES, ACTION_PRIORITY_LABEL, ACTION_PRIORITY_BADGE, ACTION_STATUS_LABEL, ACTION_STATUS_BADGE, ACTION_DUE_LABEL, ACTION_DUE_BADGE, createAction, isPlatformAdmin, isSnagOutstanding, externalWorksStale, externalWorksShareSet, EXTERNAL_WORKS_STALE_DAYS, computeProgrammeComplete, categoriseProgrammeActivity, isWeeklyReportEarlyWarningsCalculated } from "./js/app.js";
+  import { requireAuth, renderHeader, escapeHtml, formatDate, showError, clearError, RAG_LABEL, renderProgressBlock, ensureOrganisation, fetchAllRows, getPortfolioControlSummary, getAttentionActions, getMemberEmailMap, CONTROL_LEVEL_BADGE, ACTION_PRIORITIES, ACTION_PRIORITY_LABEL, ACTION_PRIORITY_BADGE, ACTION_STATUS_LABEL, ACTION_STATUS_BADGE, ACTION_DUE_LABEL, ACTION_DUE_BADGE, createAction, isPlatformAdmin, isSnagOutstanding, externalWorksStale, externalWorksShareSet, EXTERNAL_WORKS_STALE_DAYS, computeProgrammeComplete, categoriseProgrammeActivity, isWeeklyReportEarlyWarningsCalculated } from "./js/app.js";
 
   const me = await requireAuth();
   renderHeader([{ label: "Dashboard" }]);
@@ -610,15 +610,20 @@
     }
     emptyState.style.display = "none";
 
-    const [{ data: snags }, { data: reports }, { data: activeProgrammes }] = await Promise.all([
-      supabase.from("snag_items").select("project_id, status"),
+    // snag_items/weekly_reports are each portfolio-wide (every project,
+    // unfiltered) — paged (see fetchAllRows in app.js) since a large
+    // enough portfolio can push either past PostgREST's 1,000-row cap.
+    // programmes stays a plain query: bounded by how many sites exist,
+    // not by any per-site row count, so it's never realistically at risk.
+    const [snags, reports, { data: activeProgrammes }] = await Promise.all([
+      fetchAllRows(() => supabase.from("snag_items").select("project_id, status").order("id", { ascending: true })),
       // v97: id/week_starting/system_position just ride along on this
       // same existing select (no new query) — needed to find each
       // project's own LATEST report in full, not just its date, for
       // the "Early Warnings" tile below.
       // v98: early_warning_notes rides along too, for the Early
       // Warnings drill-down's own reason line below.
-      supabase.from("weekly_reports").select("id, project_id, week_starting, week_ending, system_position, early_warning_notes"),
+      fetchAllRows(() => supabase.from("weekly_reports").select("id, project_id, week_starting, week_ending, system_position, early_warning_notes").order("id", { ascending: true })),
       supabase.from("programmes").select("id, project_id").eq("status", "active"),
     ]);
 
@@ -634,11 +639,15 @@
       // v99/v101: exclude_from_progress and is_summary ride along too —
       // computeProgrammeComplete() needs both to exclude header/
       // summary rows the same way it excludes a cancelled one.
-      const { data: progActivities } = await supabase
+      // Paged (see fetchAllRows in app.js) — every active programme's
+      // activities, portfolio-wide, can easily pass PostgREST's
+      // 1,000-row cap for a large enough portfolio.
+      const progActivities = await fetchAllRows(() => supabase
         .from("programme_activities")
         .select("programme_id, is_milestone, status, planned_start, planned_finish, forecast_start, forecast_finish, percent_complete, exclude_from_progress, is_summary")
-        .in("programme_id", activeProgrammeIds);
-      (progActivities || []).forEach((a) => {
+        .in("programme_id", activeProgrammeIds)
+        .order("id", { ascending: true }));
+      progActivities.forEach((a) => {
         const pid = programmeProjectId[a.programme_id];
         (activitiesByProject[pid] || (activitiesByProject[pid] = [])).push(a);
       });

@@ -61,13 +61,12 @@ function makeSupabase({ memberRpcError = null } = {}) {
       return Promise.resolve({ data: null, error: null });
     },
     from(table) {
+      const rows = table === "projects" ? PROJECTS : [];
       const api = {
-        select() { return api; }, eq() { return api; }, order() { return api; },
+        select() { return api; }, eq() { return api; }, order() { return api; }, in() { return api; },
+        range(start, end) { return { then(resolve) { resolve({ data: rows.slice(start, end + 1), error: null }); } }; },
         single: async () => ({ data: null, error: null }),
-        then(resolve) {
-          if (table === "projects") return resolve({ data: PROJECTS, error: null });
-          resolve({ data: [], error: null });
-        },
+        then(resolve) { resolve({ data: rows, error: null }); },
       };
       return api;
     },

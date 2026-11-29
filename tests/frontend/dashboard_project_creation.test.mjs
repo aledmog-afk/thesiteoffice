@@ -21,24 +21,26 @@ function makeSupabase({ ensureOrgId = "org-1", projects = [], programmes = [], p
       return Promise.resolve({ data: null, error: null });
     },
     from(table) {
+      const rows = table === "projects" ? projects
+        : table === "programmes" ? programmes
+        : table === "programme_activities" ? programmeActivities
+        : table === "snag_items" ? snags
+        : table === "weekly_reports" ? reports
+        : [];
       const api = {
         select() { return api; },
         eq() { return api; },
         in() { return api; }, // v93: dashboard's bulk programme_activities lookup for the "Programme complete" tile figure
         order() { return api; },
+        // Real fetchAllRows() behaviour: a page of rows, paginated by
+        // position — same contract PostgREST's own .range() has.
+        range(start, end) { return { then(resolve) { resolve({ data: rows.slice(start, end + 1), error: null }); } }; },
         single: async () => ({ data: { id: "new-project-id" }, error: null }),
         insert(payload) {
           calls.push({ table, op: "insert", payload });
           return { select: () => ({ single: async () => ({ data: { id: "new-project-id", ...payload }, error: null }) }) };
         },
-        then(resolve) {
-          if (table === "projects") resolve({ data: projects, error: null });
-          else if (table === "programmes") resolve({ data: programmes, error: null });
-          else if (table === "programme_activities") resolve({ data: programmeActivities, error: null });
-          else if (table === "snag_items") resolve({ data: snags, error: null });
-          else if (table === "weekly_reports") resolve({ data: reports, error: null });
-          else resolve({ data: [], error: null });
-        },
+        then(resolve) { resolve({ data: rows, error: null }); },
       };
       return api;
     },
@@ -114,6 +116,43 @@ test("dashboard.html: a site with no active programme shows no 'Programme comple
   const { document } = await run(makeSupabase({ projects: [project] }));
   await wait(20);
   assert.ok(!document.getElementById("grid").innerHTML.includes("Programme complete"));
+});
+
+// PostgREST caps a single response at 1,000 rows — dashboard.html's own
+// bulk programme_activities/snag_items queries page past that with
+// fetchAllRows() (see app.js). Both fixtures below deliberately put
+// their "interesting" rows PAST row 1,000 in fetch order, so a
+// regression back to one plain, unpaged select would silently come
+// back truncated and produce a visibly wrong (not just slightly off)
+// figure — not a subtle rounding difference that could be missed.
+test("dashboard.html: more than 1,000 programme_activities and snag_items rows are ALL fetched — the Programme complete figure and the open-snags tile count include every one, not just the first 1,000", async () => {
+  const project = { id: "p1", name: "Elm Grove", main_contractor_name: "Acme Ltd", rag_status: "green", status: "active", baseline_progress_pct: 10, actual_progress_pct: 12 };
+  const programmes = [{ id: "prog1", project_id: "p1", status: "active" }];
+  // 1,000 not-started activities (rows 1-1000), then 200 complete ones
+  // (rows 1001-1200) — a single, un-paged 1,000-row fetch would see
+  // ONLY the first 1,000 (all not-started) and report 0%; paged
+  // correctly, the real average across all 1,200 is 200*100/1200 ≈ 16.7%.
+  const programmeActivities = [
+    ...Array.from({ length: 1000 }, () => ({ programme_id: "prog1", status: "not_started", percent_complete: 0, is_milestone: false })),
+    ...Array.from({ length: 200 }, () => ({ programme_id: "prog1", status: "complete", percent_complete: 100, is_milestone: false })),
+  ];
+  assert.ok(programmeActivities.length > 1000, "fixture must genuinely exceed the 1,000-row cap");
+  // Same shape for snags: 1,000 closed (rows 1-1000), then 200 open
+  // (rows 1001-1200) — a truncated fetch would see zero open snags.
+  const snags = [
+    ...Array.from({ length: 1000 }, () => ({ project_id: "p1", status: "closed" })),
+    ...Array.from({ length: 200 }, () => ({ project_id: "p1", status: "open" })),
+  ];
+  assert.ok(snags.length > 1000, "fixture must genuinely exceed the 1,000-row cap");
+
+  const { document } = await run(makeSupabase({ projects: [project], programmes, programmeActivities, snags }));
+  await wait(20);
+
+  const html = document.getElementById("grid").innerHTML;
+  assert.match(html, /Programme complete: 17% \(200 of 1200 counted activities\)/,
+    "every one of the 1,200 activities must be counted — a 1,000-row cap would report 0% (0 of 1000)");
+  assert.match(html, /<strong>200<\/strong>\s*open snags/,
+    "every one of the 200 open snags (rows 1001-1200) must be counted — a 1,000-row cap would report 0");
 });
 
 // ─── "Completed sites" section (v96) ─────────────────────────────
