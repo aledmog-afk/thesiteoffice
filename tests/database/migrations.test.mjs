@@ -1367,6 +1367,61 @@ test("v105: progress_snapshots table, its RLS, trigger and capture function are 
   }
 });
 
+// v108: live schema drift clean-up — the drift reproduction and the
+// access rules themselves are proven in
+// tests/database/v108_live_drift_cleanup.test.mjs. Here: idempotency, and
+// that re-running schema.sql never brings back the original-schema
+// policies or the "editors delete drawings" policy v74 retired.
+test("v108: the live-drift clean-up block is idempotent across repeated re-application", async () => {
+  const db = "tracker_test_v108_idempotent";
+  await createTestDatabase(db);
+  try {
+    const client = adminClient(db);
+    await client.connect();
+    await runSqlFile(client, MOCK_SETUP);
+    for (let i = 0; i < 3; i++) {
+      await runSqlFile(client, CURRENT_SCHEMA);
+    }
+    await runSqlFile(client, path.join(__dirname, "../../sql/migrations/v108_live_drift_cleanup.sql"));
+    await runSqlFile(client, path.join(__dirname, "../../sql/migrations/v108_live_drift_cleanup.sql"));
+
+    const legacy = await client.query(`
+      select policyname from pg_policies where schemaname = 'public' and policyname = any($1::text[])
+    `, [[
+      "members read weekly_reports", "members insert weekly_reports", "members update weekly_reports", "members delete weekly_reports",
+      "members read commercial_items", "members insert commercial_items", "members update commercial_items", "members delete commercial_items",
+      "members read blocks", "members insert blocks", "members update blocks", "members delete blocks",
+      "members read quality_gates", "members insert quality_gates", "members update quality_gates", "members delete quality_gates",
+      "members read handover_documents", "members insert handover_documents", "members update handover_documents", "members delete handover_documents",
+      "members read monthly_reports", "members insert monthly_reports", "members delete monthly_reports",
+      "members insert plots", "members update plots", "members delete plots",
+      "members insert snag_lists", "members update snag_lists", "members delete snag_lists",
+      "members update projects", "members read project_members", "authenticated insert projects",
+    ]]);
+    assert.deepEqual(legacy.rows, [], "none of the 32 original-schema policies survive repeated re-application");
+
+    const drawingsDelete = await client.query("select count(*)::int as n from pg_policies where schemaname = 'public' and tablename = 'drawings' and cmd = 'DELETE'");
+    assert.equal(drawingsDelete.rows[0].n, 0, "drawings stay archive-only (v74) even after schema.sql re-runs");
+
+    const snagPolicies = await client.query("select count(*)::int as n from pg_policies where tablename = 'snag_items' and policyname like 'members % snag_items'");
+    assert.equal(snagPolicies.rows[0].n, 4, "exactly the four members snag_items policies, not duplicated");
+
+    const fns = await client.query(`
+      select bool_or(has_function_privilege(r, f, 'EXECUTE')) as any_role
+      from unnest(array['anon', 'authenticated', 'public']) r,
+           unnest(array['public.join_project_by_invite(text)', 'public.regenerate_invite_code(uuid)', 'public.revoke_invite_code(uuid)']) f
+    `);
+    assert.equal(fns.rows[0].any_role, false, "the retired invite functions stay closed to every client role");
+
+    const member = await client.query("select prosrc from pg_proc where oid = 'public.is_project_member(uuid)'::regprocedure");
+    assert.match(member.rows[0].prosrc, /organisation_members/, "is_project_member keeps the company-membership check");
+
+    await client.end();
+  } finally {
+    await dropTestDatabase(db);
+  }
+});
+
 test("v91: a fresh install has zero platform_admins — nobody is a platform admin by default", async () => {
   const db = "tracker_test_v91_no_backfill";
   await createTestDatabase(db);
