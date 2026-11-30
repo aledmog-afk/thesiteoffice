@@ -111,6 +111,11 @@
       <div class="tile-name">Site Progress Report</div>
       <div class="tile-stats"><div>Printable stage &amp; milestone summary</div></div>
     </a>
+    <a class="tile" href="weather-report.html?id=" id="weatherReportTile">
+      <div class="tile-icon">🌦️</div>
+      <div class="tile-name">Weather Report</div>
+      <div class="tile-stats"><div>Lost time by condition, over a period</div></div>
+    </a>
     <a class="tile" href="hs-audits.html?project=" id="hsAuditsTile">
       <div class="tile-icon">🦺</div>
       <div class="tile-name">H&amp;S Audits</div>
@@ -345,6 +350,7 @@
   document.getElementById("snaggingTile").href = `snagging.html?project=${projectId}`;
   document.getElementById("plotHandoversTile").href = `plot-handovers.html?project=${projectId}`;
   document.getElementById("siteProgressReportTile").href = `site-progress-report.html?id=${projectId}`;
+  document.getElementById("weatherReportTile").href = `weather-report.html?id=${projectId}`;
   document.getElementById("hsAuditsTile").href = `hs-audits.html?project=${projectId}`;
   document.getElementById("commercialsTile").href = `commercials.html?project=${projectId}`;
   document.getElementById("commercialModuleTile").href = `commercial-dashboard.html?project=${projectId}`;
@@ -1059,7 +1065,7 @@
     document.getElementById("controlCard").style.display = "none";
     document.getElementById("detailsCard").style.display = "none";
     document.getElementById("collaboratorsCard").style.display = "none";
-    ["reportsTile", "monthlyReportsTile", "plotHandoversTile", "siteProgressReportTile", "hsAuditsTile", "commercialsTile", "commercialModuleTile", "toolboxTalksTile", "drawingsTile", "actionsTile", "inspectionsTile", "rfisTile", "queriesTile", "programmeTile", "companiesTile"].forEach((id) => {
+    ["reportsTile", "monthlyReportsTile", "plotHandoversTile", "siteProgressReportTile", "weatherReportTile", "hsAuditsTile", "commercialsTile", "commercialModuleTile", "toolboxTalksTile", "drawingsTile", "actionsTile", "inspectionsTile", "rfisTile", "queriesTile", "programmeTile", "companiesTile"].forEach((id) => {
       document.getElementById(id).style.display = "none";
     });
   }

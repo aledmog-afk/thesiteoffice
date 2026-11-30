@@ -309,6 +309,26 @@ test("Site Details: the Site Progress Report tile is hidden for a snagging-only 
   assert.equal(document.getElementById("siteProgressReportTile").style.display, "none");
 });
 
+// v107: the Weather Report tile is wired and hidden exactly the same
+// way — a UX convenience, not the real boundary. Its own page relies
+// entirely on weekly_reports' existing RLS (editor, or a party holding
+// weekly_reports_read/weekly_reports_write — see tracker/README.md),
+// not a fresh editor-only check of its own; hiding it for a
+// snagging-only MEMBER mirrors reportsTile/siteProgressReportTile's
+// own treatment because that role genuinely can't read weekly_reports
+// any more either, not because this feature invents a new rule.
+test("Site Details: the Weather Report tile is shown for an editor, with the project id in its href", async () => {
+  const { document } = await runSiteDetails(PROJECT_BASE);
+  const tile = document.getElementById("weatherReportTile");
+  assert.notEqual(tile.style.display, "none");
+  assert.match(tile.href, /weather-report\.html\?id=p1$/);
+});
+
+test("Site Details: the Weather Report tile is hidden for a snagging-only member, same as the other tiles that need weekly_reports access", async () => {
+  const { document } = await runSiteDetails(PROJECT_BASE, { rpc: { get_my_role: { data: "snagging", error: null } } });
+  assert.equal(document.getElementById("weatherReportTile").style.display, "none");
+});
+
 test("Site Details: changing the progress-source select updates the project via supabase and re-renders", async () => {
   const sb = mockSupabase({
     singles: { projects: { ...PROJECT_BASE, progress_source: "plots" } },
