@@ -1,0 +1,320 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<script src="js/theme-init.js"></script>
+<link rel="icon" type="image/svg+xml" href="favicon.svg">
+<title>Weather Report – The Site Office</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Barlow+Condensed:wght@600;700;800&family=Barlow:wght@400;500;600&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="css/app.css">
+</head>
+<body>
+<div id="site-header"></div>
+
+<div class="page">
+  <div class="doc-toolbar no-print">
+    <label class="flex-row hint-text" style="gap:0.5rem;">
+      Period
+      <select id="periodSelect">
+        <option value="week">Last week</option>
+        <option value="month" selected>Last month</option>
+        <option value="3months">Last 3 months</option>
+        <option value="year">Last year</option>
+        <option value="custom">Custom date range</option>
+      </select>
+    </label>
+    <span class="flex-row" id="customRangeRow" style="display:none; gap:0.4rem;">
+      <input type="date" id="customStart">
+      <span class="hint-text">to</span>
+      <input type="date" id="customEnd">
+      <button type="button" class="btn btn-outline btn-sm" id="applyCustomBtn">Apply</button>
+    </span>
+    <button type="button" class="btn btn-outline btn-sm" id="printBtn">Print / Save as PDF</button>
+  </div>
+  <div id="pageErrorBox" class="error-box no-print" style="display:none;"></div>
+
+  <div class="doc" id="doc">Loading…</div>
+</div>
+
+<script type="module">
+  import { supabase } from "./js/supabase-client.js";
+  import { requireAuth, renderHeader, getParam, escapeHtml, formatDate, todayISO, toLocalISODate, showError, clearError, fetchAllRows, WEATHER_CONDITIONS } from "./js/app.js";
+
+  await requireAuth();
+  const projectId = getParam("id");
+  if (!projectId) { window.location.href = "dashboard.html"; }
+
+  const pageErrorBox = document.getElementById("pageErrorBox");
+  document.getElementById("printBtn").addEventListener("click", () => window.print());
+
+  // A plain working day's length, used only to turn a hours-lost total
+  // into an "equivalent days lost" figure for this report — there's no
+  // existing hours-per-day constant anywhere else in this app to reuse.
+  const WORKING_DAY_HOURS = 8;
+
+  // ─── Pure helpers — all operate on plain dates/rows, no Supabase ────
+
+  // Rolling "last N" windows run back from TODAY (inclusive) to a date
+  // N days/months/years earlier; "last month"/"last 3 months"/"last
+  // year" subtract calendar months/years from today's own date, using
+  // the same plain Date#setMonth/#setFullYear arithmetic the rest of
+  // this app's date math already relies on (toLocalISODate below
+  // converts back to a local-calendar ISO string, not a UTC one).
+  function periodRange(period, todayStr, customStart, customEnd) {
+    const today = new Date(todayStr + "T00:00:00");
+    function back(unit, amount) {
+      const d = new Date(today);
+      if (unit === "days") d.setDate(d.getDate() - amount);
+      else if (unit === "months") d.setMonth(d.getMonth() - amount);
+      else if (unit === "years") d.setFullYear(d.getFullYear() - amount);
+      return toLocalISODate(d);
+    }
+    if (period === "week") return { start: back("days", 6), end: todayStr };
+    if (period === "3months") return { start: back("months", 3), end: todayStr };
+    if (period === "year") return { start: back("years", 1), end: todayStr };
+    if (period === "custom") return { start: customStart, end: customEnd };
+    return { start: back("months", 1), end: todayStr }; // "month", and the default
+  }
+
+  // Every WEEKDAY (Mon-Fri) date, as an ISO string, from start to end
+  // inclusive. Saturday/Sunday are never produced here — this is the
+  // one place "weekdays only" is enforced for the totals/period-length
+  // side of this report (buildWeatherByDate below enforces the same
+  // rule for the recorded-data side).
+  function listWeekdaysInRange(start, end) {
+    const dates = [];
+    const d = new Date(start + "T00:00:00");
+    const endD = new Date(end + "T00:00:00");
+    for (; d <= endD; d.setDate(d.getDate() + 1)) {
+      const dow = d.getDay();
+      if (dow >= 1 && dow <= 5) dates.push(toLocalISODate(d));
+    }
+    return dates;
+  }
+
+  // date -> weather_days entry, built from every ISSUED report's own
+  // weather_days array. Saturday/Sunday rows are ignored entirely, even
+  // one that happens to carry real data (e.g. a hand-typed note on a
+  // weekend) — this report only ever concerns weekdays. The schema has
+  // no unique constraint stopping two issued reports' week ranges from
+  // overlapping, so the SAME date can genuinely appear in more than
+  // one report's weather_days; when that happens, the entry from the
+  // report with the LATEST created_at wins (weekly_reports has no
+  // updated_at column, so created_at — the most recently created row
+  // touching that date — is the only ordering signal available; this
+  // only matters for the rare case of genuinely overlapping report
+  // date ranges).
+  function buildWeatherByDate(reports) {
+    const byDate = new Map();
+    (reports || []).forEach((r) => {
+      (Array.isArray(r.weather_days) ? r.weather_days : []).forEach((d) => {
+        if (!d || !d.date) return;
+        const dow = new Date(d.date + "T00:00:00").getDay();
+        if (dow === 0 || dow === 6) return;
+        const existing = byDate.get(d.date);
+        if (existing && existing._createdAt >= r.created_at) return;
+        byDate.set(d.date, { date: d.date, condition: d.condition || "", lost_hours: Number(d.lost_hours) || 0, notes: d.notes || "", _createdAt: r.created_at });
+      });
+    });
+    return byDate;
+  }
+
+  // Overall totals for a set of weekday dates: one bucket per
+  // WEATHER_CONDITIONS value, plus "Not recorded" for a weekday with no
+  // entry at all OR an entry whose condition is still blank (every
+  // weekly report's weather tracker always has a row for every day of
+  // its week, condition blank by default — a blank condition is NOT a
+  // Dry day, it's simply unrecorded). Lost hours/the days-with-lost-
+  // time list are tracked separately, by lost_hours alone, regardless
+  // of whether a condition was ever set.
+  function computeWeatherSummary(weekdayDates, byDate) {
+    const totals = Object.fromEntries(WEATHER_CONDITIONS.map((c) => [c, 0]));
+    totals["Not recorded"] = 0;
+    let totalLostHours = 0;
+    const lostDays = [];
+    weekdayDates.forEach((date) => {
+      const rec = byDate.get(date);
+      if (rec && rec.condition && totals[rec.condition] != null) totals[rec.condition]++;
+      else totals["Not recorded"]++;
+      if (rec && rec.lost_hours > 0) {
+        totalLostHours += rec.lost_hours;
+        lostDays.push(rec);
+      }
+    });
+    lostDays.sort((a, b) => a.date.localeCompare(b.date));
+    return { totals, totalLostHours, equivalentDaysLost: totalLostHours / WORKING_DAY_HOURS, lostDays };
+  }
+
+  function monthKey(dateStr) { return dateStr.slice(0, 7); } // "YYYY-MM"
+
+  // One summary per calendar month actually covered by weekdayDates —
+  // only built (and only ever shown) when the period spans more than
+  // one calendar month.
+  function buildMonthlyBreakdown(weekdayDates, byDate) {
+    const byMonth = new Map();
+    weekdayDates.forEach((date) => {
+      const key = monthKey(date);
+      if (!byMonth.has(key)) byMonth.set(key, []);
+      byMonth.get(key).push(date);
+    });
+    return [...byMonth.keys()].sort().map((month) => ({ month, ...computeWeatherSummary(byMonth.get(month), byDate) }));
+  }
+
+  // ─── Render ──────────────────────────────────────────────────────
+
+  function totalsHtml(totals) {
+    const rows = WEATHER_CONDITIONS
+      .filter((c) => c !== "Snow / Ice" || totals["Snow / Ice"] > 0) // Snow / Ice only shown if any was recorded
+      .map((c) => ({ label: c, n: totals[c] }));
+    rows.push({ label: "Not recorded", n: totals["Not recorded"] });
+    return `
+      <dl class="doc-facts">
+        ${rows.map((r) => `<div><dt>${escapeHtml(r.label)}</dt><dd>${r.n}</dd></div>`).join("")}
+      </dl>
+    `;
+  }
+
+  function lostTimeHtml(lostDays, totalLostHours, equivalentDaysLost) {
+    return `
+      <p class="hint" style="margin-bottom:0.6rem;">Total lost time: <strong>${totalLostHours}</strong> hours (<strong>${equivalentDaysLost.toFixed(1)}</strong> equivalent working day${equivalentDaysLost === 1 ? "" : "s"} at ${WORKING_DAY_HOURS}hrs/day).</p>
+      ${!lostDays.length ? `<div class="empty"><p>No lost time recorded in this period.</p></div>` : `
+        <div class="table-wrap"><table>
+          <thead><tr><th>Date</th><th>Condition</th><th>Lost (hrs)</th><th>Notes</th></tr></thead>
+          <tbody>${lostDays.map((d) => `
+            <tr>
+              <td>${formatDate(d.date)}</td>
+              <td>${escapeHtml(d.condition) || "—"}</td>
+              <td>${d.lost_hours}</td>
+              <td>${escapeHtml(d.notes) || "—"}</td>
+            </tr>
+          `).join("")}</tbody>
+        </table></div>
+      `}
+    `;
+  }
+
+  function monthlyBreakdownHtml(breakdown) {
+    if (breakdown.length <= 1) return "";
+    return `
+      <div class="doc-section" id="monthlyBreakdownSection">
+        <h3>Month-by-Month Breakdown</h3>
+        <div class="table-wrap"><table>
+          <thead><tr><th>Month</th>${WEATHER_CONDITIONS.map((c) => `<th>${escapeHtml(c)}</th>`).join("")}<th>Not recorded</th><th>Lost (hrs)</th></tr></thead>
+          <tbody>${breakdown.map((m) => {
+            const monthLabel = new Date(`${m.month}-01T00:00:00`).toLocaleDateString("en-GB", { month: "long", year: "numeric" });
+            return `
+              <tr data-month="${m.month}">
+                <td>${escapeHtml(monthLabel)}</td>
+                ${WEATHER_CONDITIONS.map((c) => `<td>${m.totals[c]}</td>`).join("")}
+                <td>${m.totals["Not recorded"]}</td>
+                <td>${m.totalLostHours}</td>
+              </tr>
+            `;
+          }).join("")}</tbody>
+        </table></div>
+      </div>
+    `;
+  }
+
+  function periodLabel(start, end) {
+    return `${formatDate(start)} – ${formatDate(end)}`;
+  }
+
+  async function loadWeatherDays() {
+    // ISSUED reports only (drafts/reviewed/approved never count), paged
+    // past PostgREST's 1,000-row cap — a long-running site's own
+    // weekly_reports can exceed that just like every other
+    // fetchAllRows() caller in this app. created_at is fetched purely
+    // for buildWeatherByDate()'s own "latest report wins" tiebreak.
+    return fetchAllRows(() =>
+      supabase.from("weekly_reports").select("weather_days, created_at").eq("project_id", projectId).eq("status", "issued").order("id", { ascending: true })
+    );
+  }
+
+  function render(project, reports, range) {
+    const byDate = buildWeatherByDate(reports);
+    const weekdayDates = listWeekdaysInRange(range.start, range.end);
+    const summary = computeWeatherSummary(weekdayDates, byDate);
+    const breakdown = buildMonthlyBreakdown(weekdayDates, byDate);
+
+    document.getElementById("doc").innerHTML = `
+      <div class="doc-head">
+        <div>
+          <h1>Weather Report</h1>
+          <div style="color:var(--ink-soft); font-size:0.9rem; margin-top:0.2rem;">${escapeHtml(project.name)}</div>
+        </div>
+        <div class="doc-meta">
+          ${project.contract_ref ? "Ref: " + escapeHtml(project.contract_ref) + "<br>" : ""}
+          ${escapeHtml(periodLabel(range.start, range.end))}<br>
+          Generated ${formatDate(todayISO())}
+        </div>
+      </div>
+
+      <div class="doc-section">
+        <h3>Overall Totals</h3>
+        ${totalsHtml(summary.totals)}
+        <p class="hint" id="weekdayCountHint">${weekdayDates.length} weekday${weekdayDates.length === 1 ? "" : "s"} in this period (weekends are not counted).</p>
+      </div>
+
+      <div class="doc-section">
+        <h3>Lost Time</h3>
+        ${lostTimeHtml(summary.lostDays, summary.totalLostHours, summary.equivalentDaysLost)}
+      </div>
+
+      ${monthlyBreakdownHtml(breakdown)}
+    `;
+  }
+
+  function currentCustomRange() {
+    return { start: document.getElementById("customStart").value, end: document.getElementById("customEnd").value };
+  }
+
+  let project = null;
+  let allReports = [];
+
+  async function refresh() {
+    clearError(pageErrorBox);
+    const period = document.getElementById("periodSelect").value;
+    let range;
+    if (period === "custom") {
+      const { start, end } = currentCustomRange();
+      if (!start || !end || start > end) {
+        showError(pageErrorBox, new Error("Pick a custom start date on or before the end date."));
+        return;
+      }
+      range = { start, end };
+    } else {
+      range = periodRange(period, todayISO());
+    }
+    render(project, allReports, range);
+  }
+
+  document.getElementById("periodSelect").addEventListener("change", () => {
+    const isCustom = document.getElementById("periodSelect").value === "custom";
+    document.getElementById("customRangeRow").style.display = isCustom ? "flex" : "none";
+    if (!isCustom) refresh();
+  });
+  document.getElementById("applyCustomBtn").addEventListener("click", () => refresh());
+
+  async function load() {
+    clearError(pageErrorBox);
+    const { data: proj, error: projErr } = await supabase.from("projects").select("*").eq("id", projectId).single();
+    if (projErr) { showError(pageErrorBox, projErr); document.getElementById("doc").innerHTML = ""; return; }
+    project = proj;
+
+    renderHeader([
+      { label: "Dashboard", href: "dashboard.html" },
+      { label: project?.name || "Project", href: `project.html?id=${projectId}` },
+      { label: "Weather Report" },
+    ]);
+
+    allReports = await loadWeatherDays();
+    await refresh();
+  }
+
+  load().catch((err) => { showError(pageErrorBox, err); });
+</script>
+</body>
+</html>
