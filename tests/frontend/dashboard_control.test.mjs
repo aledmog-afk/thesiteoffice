@@ -319,6 +319,12 @@ test("dashboard.html: clicking the Overdue Programme tile opens a list whose len
   assert.ok(!document.getElementById("tileDrilldownRows").textContent.includes("Roof Covering"), "a forecast-late (not overdue) activity must not appear under Overdue");
   const link = rows[0].querySelector("a");
   assert.equal(link.getAttribute("href"), "programme.html?project=p1#activity-pa1");
+  const heads = Array.from(document.querySelectorAll("#tileDrilldownHead th")).map((th) => th.textContent);
+  assert.deepEqual(heads, ["Activity", "Project", "Planned Start", "Planned Finish", "Forecast Finish"]);
+  const cells = Array.from(rows[0].querySelectorAll("td"));
+  assert.equal(cells[2].textContent.trim(), "2026-04-01", "planned start must appear in the same format as the finish dates");
+  assert.equal(cells[3].textContent.trim(), "2026-05-01");
+  assert.equal(cells[4].textContent.trim(), "2026-05-01");
 });
 
 test("dashboard.html: clicking the Programme Forecast Late tile lists only the material task delay and the late milestone, excluding the routine 3-day decoy and the on-plan activity", async () => {
@@ -336,6 +342,41 @@ test("dashboard.html: clicking the Programme Forecast Late tile lists only the m
   assert.match(text, /Practical Completion/);
   assert.ok(!text.includes("Snagging Walk"), "a 3-day (routine, non-material) delay must be excluded");
   assert.ok(!text.includes("Landscaping"), "an on-plan activity must never appear here");
+  const heads = Array.from(document.querySelectorAll("#tileDrilldownHead th")).map((th) => th.textContent);
+  assert.deepEqual(heads, ["Activity", "Project", "Planned Start", "Planned Finish", "Forecast Finish"]);
+  const roof = Array.from(rows).find((r) => r.textContent.includes("Roof Covering"));
+  const roofCells = Array.from(roof.querySelectorAll("td"));
+  assert.equal(roofCells[2].textContent.trim(), "2026-07-01");
+  assert.equal(roofCells[3].textContent.trim(), "2026-07-01");
+  assert.equal(roofCells[4].textContent.trim(), "2026-07-10");
+  const milestone = Array.from(rows).find((r) => r.textContent.includes("Practical Completion"));
+  const milestoneCells = Array.from(milestone.querySelectorAll("td"));
+  assert.equal(milestoneCells[2].textContent.trim(), "2026-08-01");
+  assert.equal(milestoneCells[3].textContent.trim(), "2026-08-01");
+  assert.equal(milestoneCells[4].textContent.trim(), "2026-08-03");
+});
+
+test("dashboard.html: a programme activity with no planned start still shows Planned Start in the pop-up, as an em dash, without dropping the finish dates", async () => {
+  const summary = makeDrilldownSummary();
+  const originalGet = summary.get.bind(summary);
+  summary.get = async function get() {
+    const data = await originalGet();
+    return {
+      ...data,
+      activeProgrammeActivities: data.activeProgrammeActivities.map((a) => a.id === "pa1" ? { ...a, planned_start: null } : a),
+    };
+  };
+  const { document } = await run({ summary, attentionActions: DRILLDOWN_ATTENTION_ACTIONS });
+  await wait(30);
+
+  fireEvent(tileButton(document, "Overdue Programme"), "click");
+  const heads = Array.from(document.querySelectorAll("#tileDrilldownHead th")).map((th) => th.textContent);
+  assert.deepEqual(heads, ["Activity", "Project", "Planned Start", "Planned Finish", "Forecast Finish"]);
+  const cells = Array.from(document.querySelectorAll("#tileDrilldownRows tr")[0].querySelectorAll("td"));
+  assert.match(cells[0].textContent, /Groundworks/);
+  assert.equal(cells[2].textContent.trim(), "—");
+  assert.equal(cells[3].textContent.trim(), "2026-05-01");
+  assert.equal(cells[4].textContent.trim(), "2026-05-01");
 });
 
 test("dashboard.html: clicking the Overdue action tile lists exactly the overdue actions, each linking to that project's Actions page", async () => {
