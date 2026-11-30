@@ -64,6 +64,9 @@ export async function runPage(htmlPath, scriptSrc, context = {}) {
     computeProgrammeComplete: DEFAULT_COMPUTE_PROGRAMME_COMPLETE,
     // v94: dashboard.html's own tile drill-down needs this directly.
     categoriseProgrammeActivity: DEFAULT_CATEGORISE_PROGRAMME_ACTIVITY,
+    // v104/v105: any page that pages a query past PostgREST's 1,000-row
+    // cap needs this directly (dashboard.html, site-progress-report.html).
+    fetchAllRows: DEFAULT_FETCH_ALL_ROWS,
     // v97: weekly-report-form.html/weekly-report-view.html need this
     // directly whenever they render any system position.
     isWeeklyReportEarlyWarningsCalculated: DEFAULT_IS_EARLY_WARNINGS_CALCULATED,
@@ -127,6 +130,28 @@ function loadComputeProgrammeComplete() {
   `)();
 }
 const DEFAULT_COMPUTE_PROGRAMME_COMPLETE = loadComputeProgrammeComplete();
+
+// The real fetchAllRows() (v104/v105 pagination helper) — extracted the
+// same way, no private dependencies. Used as runPage()'s default
+// binding below so every pre-existing test of a page that now imports
+// it (dashboard.html, site-progress-report.html) keeps working against
+// its REAL paging loop (against whatever mock supabase client the test
+// itself provides, which must support .range() the same way a real
+// PostgREST response does) without every such test having to know
+// about this helper at all — the same reasoning the v93/v94 defaults
+// above already established. A test that wants to stub it directly
+// still can, the same override pattern every other default here
+// supports.
+function loadFetchAllRows() {
+  const src = fs.readFileSync(new URL("../../tracker/js/app.js", import.meta.url), "utf8");
+  const mainFn = src.match(/export async function fetchAllRows\([\s\S]*?\n\}/);
+  if (!mainFn) return async (buildQuery) => { const { data } = await buildQuery(); return data || []; };
+  return new Function(`
+    ${mainFn[0].replace(/^export /, "")}
+    return fetchAllRows;
+  `)();
+}
+const DEFAULT_FETCH_ALL_ROWS = loadFetchAllRows();
 
 // The real categoriseProgrammeActivity() (v94 dashboard tile drill-down
 // needs it directly, not just via countProgrammeSignals()) — extracted

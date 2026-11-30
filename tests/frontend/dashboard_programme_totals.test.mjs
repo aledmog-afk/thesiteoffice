@@ -15,6 +15,8 @@ function permissiveFrom() {
     select() { return api; },
     eq() { return api; },
     order() { return api; },
+    in() { return api; },
+    range(start, end) { return { then(resolve) { resolve({ data: [].slice(start, end + 1), error: null }); } }; },
     single: async () => ({ data: { name: "Test Site" }, error: null }),
     then(resolve) { resolve({ data: [], error: null }); },
   };

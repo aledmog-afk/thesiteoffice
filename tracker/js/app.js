@@ -1904,19 +1904,17 @@ async function getProjectsWithRole() {
 // not project count, and is the same shape dashboard.html already used
 // for snag_items/weekly_reports before Actions existed.
 export async function getPortfolioControlSummary() {
-  const [projects, { data: actions, error: actErr }, { data: hsItems, error: hsErr }, { data: findings, error: findErr }, { data: snags, error: snagErr }, { data: progActivities, error: progErr }] = await Promise.all([
+  // Each of these is portfolio-wide (every project the caller can see,
+  // unfiltered) — paged (see fetchAllRows above) since a large enough
+  // portfolio can push any one of them past PostgREST's 1,000-row cap.
+  const [projects, actions, hsItems, findings, snags, progActivities] = await Promise.all([
     getProjectsWithRole(),
-    supabase.from("actions").select("id, project_id, title, status, priority, due_date, projects(name)"),
-    supabase.from("hs_audit_items").select("project_id, status, severity"),
-    supabase.from("inspection_findings").select("id, project_id, severity, status, action_id"),
-    supabase.from("snag_items").select("project_id, status, priority, due_date"),
-    supabase.from("programme_activities").select("id, project_id, title, is_milestone, status, planned_start, planned_finish, forecast_start, forecast_finish, actual_finish, programmes(status), projects(name)"),
+    fetchAllRows(() => supabase.from("actions").select("id, project_id, title, status, priority, due_date, projects(name)").order("id", { ascending: true })),
+    fetchAllRows(() => supabase.from("hs_audit_items").select("project_id, status, severity").order("id", { ascending: true })),
+    fetchAllRows(() => supabase.from("inspection_findings").select("id, project_id, severity, status, action_id").order("id", { ascending: true })),
+    fetchAllRows(() => supabase.from("snag_items").select("project_id, status, priority, due_date").order("id", { ascending: true })),
+    fetchAllRows(() => supabase.from("programme_activities").select("id, project_id, title, is_milestone, status, planned_start, planned_finish, forecast_start, forecast_finish, actual_finish, programmes(status), projects(name)").order("id", { ascending: true })),
   ]);
-  if (actErr) throw actErr;
-  if (hsErr) throw hsErr;
-  if (findErr) throw findErr;
-  if (snagErr) throw snagErr;
-  if (progErr) throw progErr;
 
   const todayStr = todayISO();
   const actionsByProject = new Map();
@@ -2063,10 +2061,14 @@ export async function getProjectSupportingSignals(projectId) {
 // the real actions.project_id -> projects FK relationship PostgREST
 // already exposes elsewhere in this app (e.g. weekly-report-view.html).
 export async function getAttentionActions({ projectId } = {}) {
-  let query = supabase.from("actions").select("id, project_id, title, status, priority, assigned_to, due_date, projects(name)");
-  if (projectId) query = query.eq("project_id", projectId);
-  const { data, error } = await query;
-  if (error) throw error;
+  // Portfolio-wide (every project) when no projectId is given — paged
+  // (see fetchAllRows above) for the same 1,000-row-cap reason as
+  // getPortfolioControlSummary()'s own actions query just above.
+  const data = await fetchAllRows(() => {
+    let query = supabase.from("actions").select("id, project_id, title, status, priority, assigned_to, due_date, projects(name)");
+    if (projectId) query = query.eq("project_id", projectId);
+    return query.order("id", { ascending: true });
+  });
   const todayStr = todayISO();
   const rank = (x) => (x.categories.overdue ? 0 : x.categories.dueToday ? 1 : x.categories.blocked ? 2 : x.categories.dueSoon ? 3 : 4);
   return (data || [])

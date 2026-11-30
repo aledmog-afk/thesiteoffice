@@ -73,12 +73,11 @@ test("dashboard.html: a malicious site name and contractor name render as inert 
   const supabase = {
     auth: { getUser: async () => ({ data: { user: { id: "u1" } } }) },
     from(table) {
+      const rows = table === "projects" ? [project] : [];
       const api = {
-        select() { return api; }, eq() { return api; }, order() { return api; },
-        then(resolve) {
-          if (table === "projects") resolve({ data: [project], error: null });
-          else resolve({ data: [], error: null });
-        },
+        select() { return api; }, eq() { return api; }, order() { return api; }, in() { return api; },
+        range(start, end) { return { then(resolve) { resolve({ data: rows.slice(start, end + 1), error: null }); } }; },
+        then(resolve) { resolve({ data: rows, error: null }); },
       };
       return api;
     },
