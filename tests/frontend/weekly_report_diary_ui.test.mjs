@@ -9,6 +9,7 @@
 // picker rather than erroring the whole page.
 import { test } from "node:test";
 import assert from "node:assert/strict";
+import fs from "node:fs";
 import { extractScript, runPage, fireEvent, wait } from "../lib/jsdom-harness.mjs";
 
 const FORM_HTML = new URL("../../tracker/weekly-report-form.html", import.meta.url).pathname;
@@ -161,6 +162,55 @@ test("weekly-report-form.html: an owner-side/client caller (getUnattachedDiaryEn
   assert.equal(document.getElementById("diaryPickerRow").style.display, "none");
   assert.equal(document.getElementById("errorBox").textContent, "", "an owner-side caller losing the picker must not show as a page error");
   assert.match(document.getElementById("diaryAttachedList").textContent, /Already attached/);
+});
+
+// v107: the page driven through app.js's REAL getUnattachedDiaryEntries()
+// against a mocked supabase.rpc — the 42804 error the live RPC returned
+// before v107 hid the picker; a successful RPC shows it.
+const APP_JS = fs.readFileSync(new URL("../../tracker/js/app.js", import.meta.url).pathname, "utf8");
+function realGetUnattachedDiaryEntries(rpcResult, calls) {
+  const m = APP_JS.match(/export async function getUnattachedDiaryEntries\([\s\S]*?\n\}/);
+  assert.ok(m, "getUnattachedDiaryEntries not found in app.js");
+  const supabase = { rpc: async (name, args) => { calls.push({ name, args }); return rpcResult; } };
+  return new Function("supabase", `${m[0].replace(/^export /, "")} return getUnattachedDiaryEntries;`)(supabase);
+}
+
+test("weekly-report-form.html (v107): when the get_unattached_diary_entries RPC succeeds, the diary-entries picker shows its rows", async () => {
+  const calls = [];
+  const { document } = await runForm({
+    reportId: "r1",
+    existingReport: LOCKED_REPORT,
+    getUnattachedDiaryEntries: realGetUnattachedDiaryEntries({
+      data: [{ diary_entry_id: "d1", entry_date: "2026-09-08", author_email: "mc@main.test", body: "Roof trusses delivered" }],
+      error: null,
+    }, calls),
+    getWeeklyReportDiaryEntries: async () => [],
+  });
+  await wait(40);
+  assert.deepEqual(calls, [{ name: "get_unattached_diary_entries", args: { p_project_id: "p1", p_week_starting: "2026-09-07", p_week_ending: "2026-09-11" } }]);
+  assert.equal(document.getElementById("diaryPickerRow").style.display, "flex");
+  const options = [...document.getElementById("diaryPicker").options];
+  assert.equal(options.length, 1);
+  assert.match(options[0].textContent, /mc@main\.test — Roof trusses delivered/);
+  assert.equal(JSON.parse(options[0].value).diary_entry_id, "d1");
+  assert.equal(document.getElementById("errorBox").textContent, "");
+});
+
+test("weekly-report-form.html (v107): the pre-v107 42804 RPC error hides the picker without a page error", async () => {
+  const calls = [];
+  const { document } = await runForm({
+    reportId: "r1",
+    existingReport: LOCKED_REPORT,
+    getUnattachedDiaryEntries: realGetUnattachedDiaryEntries({
+      data: null,
+      error: { code: "42804", message: "structure of query does not match function result type" },
+    }, calls),
+    getWeeklyReportDiaryEntries: async () => [],
+  });
+  await wait(40);
+  assert.equal(calls.length, 1);
+  assert.equal(document.getElementById("diaryPickerRow").style.display, "none");
+  assert.equal(document.getElementById("errorBox").textContent, "");
 });
 
 // ─── weekly-report-view.html ────────────────────────────────────────

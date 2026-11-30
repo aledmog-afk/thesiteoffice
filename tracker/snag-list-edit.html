@@ -173,7 +173,7 @@
 
 <script type="module">
   import { supabase } from "./js/supabase-client.js";
-  import { requireAuth, renderHeader, getParam, escapeHtml, formatDate, showError, clearError, uploadImage, todayISO, comparePlotNumbers, SNAG_PRIORITIES, SNAG_PRIORITY_LABEL, SNAG_PRIORITY_BADGE, SNAG_STATUS_LABEL, SNAG_STATUS_BADGE, SNAG_ROOMS, SNAG_TRADES, getOrgCustomTrades, addOrgCustomTrade, getOrgCustomSnagDescriptions, addOrgCustomSnagDescription, categoriseSnag, assignSnag, verifySnag, unverifySnag, completeSnagWithPhoto, closeSnagWithEvidence, submitSnagForReview, approveSnagReview, rejectSnagReview, getSnagPhotos, addSnagPhoto, deleteSnagPhoto, getSnagCompletionPhotoCounts, createActionFromSnag, ACTION_STATUS_LABEL, ACTION_STATUS_BADGE, saveFileToDevice, deviceSavePhotoFilename, deviceSaveStatusLabel, moveSnagItemsToPlot, getProjectDrawings, getSnagDrawingPin, getDrawing, createDrawingPin, DRAWING_STOREYS } from "./js/app.js";
+  import { requireAuth, renderHeader, getParam, escapeHtml, formatDate, showError, clearError, uploadImage, todayISO, comparePlotNumbers, SNAG_PRIORITIES, SNAG_PRIORITY_LABEL, SNAG_PRIORITY_BADGE, SNAG_STATUS_LABEL, SNAG_STATUS_BADGE, SNAG_ROOMS, SNAG_TRADES, getOrgCustomTrades, addOrgCustomTrade, getOrgCustomSnagDescriptions, addOrgCustomSnagDescription, categoriseSnag, assignSnag, verifySnag, unverifySnag, completeSnagWithPhoto, closeSnagWithEvidence, submitSnagForReview, approveSnagReview, rejectSnagReview, getSnagPhotos, addSnagPhoto, deleteSnagPhoto, getSnagCompletionPhotoCounts, createActionFromSnag, ACTION_STATUS_LABEL, ACTION_STATUS_BADGE, saveFileToDevice, deviceSavePhotoFilename, deviceSaveStatusLabel, moveSnagItemsToPlot, getProjectDrawings, getSnagDrawingPin, getDrawing, createDrawingPin, DRAWING_STOREYS, getSitePhotoUrl } from "./js/app.js";
 
   await requireAuth();
   const listId = getParam("id");
@@ -400,13 +400,18 @@
     return `${d.title} — ${storeyLabel}`;
   }
 
-  function renderPinCanvas() {
+  async function renderPinCanvas() {
     const img = document.getElementById("pinCanvasImg");
     const canvas = document.getElementById("pinCanvas");
     canvas.querySelectorAll(".pin").forEach((el) => el.remove());
     pendingPinCoords = null;
     document.getElementById("savePinBtn").disabled = true;
-    img.src = selectedPinDrawing?.current_page?.image_url || "";
+    img.removeAttribute("src");
+    const drawing = selectedPinDrawing;
+    const ref = drawing?.current_page?.image_url;
+    if (!ref) return;
+    const src = await getSitePhotoUrl(ref).catch(() => null);
+    if (src && selectedPinDrawing === drawing) img.src = src;
   }
 
   function selectPinDrawing(drawingId) {
@@ -467,11 +472,14 @@
     noDrawingsHint.style.display = "none";
 
     const select = document.getElementById("pinDrawingSelect");
+    const plotHasNoDrawings = Boolean(plotId) && !preferred.length;
     select.innerHTML =
+      (plotHasNoDrawings ? `<option value="">No drawings for this plot</option>` : "") +
       (preferred.length ? `<optgroup label="This plot">${preferred.map((d) => `<option value="${d.id}">${escapeHtml(drawingLabel(d))}</option>`).join("")}</optgroup>` : "") +
       (rest.length ? `<optgroup label="Other drawings">${rest.map((d) => `<option value="${d.id}">${escapeHtml(drawingLabel(d))}</option>`).join("")}</optgroup>` : "");
-    select.value = pinDrawingOptions[0].id;
-    selectPinDrawing(pinDrawingOptions[0].id);
+    const initialId = plotHasNoDrawings ? "" : pinDrawingOptions[0].id;
+    select.value = initialId;
+    selectPinDrawing(initialId);
     document.getElementById("savePinBtn").style.display = showSaveButton ? "" : "none";
     document.getElementById("pinTapHint").textContent = showSaveButton
       ? "Tap the drawing to drop a pin, then Save Pin."

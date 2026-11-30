@@ -19846,3 +19846,44 @@ end;
 $$;
 revoke all on function public.accept_staff_invite(text) from public, anon;
 grant execute on function public.accept_staff_invite(text) to authenticated;
+
+-- ============================================================
+-- v107 ADDITIONS — Weekly report diary picker: fix the 42804 error.
+--
+-- Replaces v85's get_unattached_diary_entries() with u.email cast to
+-- text: real Supabase's auth.users.email is varchar(255), which
+-- doesn't match the declared author_email text column, so RETURN
+-- QUERY failed with 42804. Nothing else changes. See
+-- sql/migrations/v107_diary_picker_author_email_text.sql for the same
+-- block as a standalone, reviewable file — byte-identical here.
+-- ============================================================
+
+create or replace function public.get_unattached_diary_entries(p_project_id uuid, p_week_starting date, p_week_ending date)
+returns table (
+  diary_entry_id uuid, entry_date date, author_email text, body text, weather text,
+  labour_count integer, visitors text, delay_flag boolean, delay_reason text
+)
+language plpgsql
+stable
+security definer
+set search_path = public
+as $$
+begin
+  if not public.is_contractor_side_editor(p_project_id) then
+    raise exception 'Only a contractor-side project editor can pull in diary entries' using errcode = '42501';
+  end if;
+  return query
+    select d.id, d.entry_date, u.email::text, d.body, d.weather, d.labour_count, d.visitors, d.delay_flag, d.delay_reason
+    from public.personal_diary_entries d
+    join auth.users u on u.id = d.user_id
+    where d.project_id = p_project_id
+      and d.entry_date between p_week_starting and p_week_ending
+      and not exists (
+        select 1 from public.weekly_report_diary_entries e
+        where e.project_id = p_project_id and e.diary_entry_id = d.id
+      )
+    order by d.entry_date, d.created_at;
+end;
+$$;
+revoke all on function public.get_unattached_diary_entries(uuid, date, date) from public, anon;
+grant execute on function public.get_unattached_diary_entries(uuid, date, date) to authenticated;
