@@ -539,7 +539,7 @@ test("Weekly Reporting: new columns, indexes, trigger, and inspection_findings.r
     assert.equal(indexes.rows[0].n, 2, "exactly 2 new named indexes on weekly_reports, never duplicated");
 
     const triggers = await client.query("select count(*)::int as n from pg_trigger where tgrelid = 'public.weekly_reports'::regclass and tgname like 'trg_%'");
-    assert.equal(triggers.rows[0].n, 4, "exactly 4 triggers on weekly_reports (pre-existing audit + the new before-write trigger + v62 commercial-notes divert + v69 stage raise), never duplicated");
+    assert.equal(triggers.rows[0].n, 5, "exactly 5 triggers on weekly_reports (pre-existing audit + the new before-write trigger + v62 commercial-notes divert + v69 stage raise + v105 progress-snapshot capture), never duplicated");
 
     const fn = await client.query("select count(*)::int as n from information_schema.routines where routine_schema = 'public' and routine_name = 'valid_weekly_report_status_transition'");
     assert.equal(fn.rows[0].n, 1);
@@ -1094,8 +1094,10 @@ test("v98: weekly_reports.early_warning_notes is idempotent across repeated re-a
     // RLS/trigger counts on weekly_reports are deliberately UNCHANGED by
     // v98 — a plain column needs no policy or trigger of its own; both
     // already cover any new column via the existing whole-row checks.
+    // (The count itself has since grown from 4 to 5 — v105 added its own
+    // progress-snapshot trigger to this table — but v98 still adds none.)
     const triggers = await client.query("select count(*)::int as n from pg_trigger where tgrelid = 'public.weekly_reports'::regclass and tgname like 'trg_%'");
-    assert.equal(triggers.rows[0].n, 4, "v98 adds zero triggers to weekly_reports — same 4 as before (pre-existing audit + before-write + v62 commercial-notes divert + v69 stage raise)");
+    assert.equal(triggers.rows[0].n, 5, "v98 adds zero triggers to weekly_reports — same 5 as before (pre-existing audit + before-write + v62 commercial-notes divert + v69 stage raise + v105 progress-snapshot capture)");
 
     const policies = await client.query("select count(*)::int as n from pg_policies where tablename = 'weekly_reports'");
     assert.equal(policies.rows[0].n, 7, "v98 adds zero RLS policies to weekly_reports — same 7 as before");
@@ -1308,6 +1310,56 @@ test("v101: programme_activities.is_summary, programme_import_runs.percent_raise
 
     const runPolicies = await client.query("select count(*)::int as n from pg_policies where tablename = 'programme_import_runs'");
     assert.equal(runPolicies.rows[0].n, 1, "v101 adds zero policies to programme_import_runs — still just the one SELECT policy");
+
+    await client.end();
+  } finally {
+    await dropTestDatabase(db);
+  }
+});
+
+test("v105: progress_snapshots table, its RLS, trigger and capture function are idempotent across repeated re-application", async () => {
+  const db = "tracker_test_v105_idempotent";
+  await createTestDatabase(db);
+  try {
+    const client = adminClient(db);
+    await client.connect();
+    await runSqlFile(client, MOCK_SETUP);
+    for (let i = 0; i < 3; i++) {
+      await runSqlFile(client, CURRENT_SCHEMA);
+    }
+
+    const tbl = await client.query(`
+      select count(*)::int as n from information_schema.tables
+      where table_schema = 'public' and table_name = 'progress_snapshots'
+    `);
+    assert.equal(tbl.rows[0].n, 1, "progress_snapshots must exist exactly once after repeated re-application");
+
+    const uniq = await client.query(`
+      select count(*)::int as n from pg_constraint
+      where conrelid = 'public.progress_snapshots'::regclass and contype = 'u'
+    `);
+    assert.equal(uniq.rows[0].n, 1, "exactly one UNIQUE constraint — on weekly_report_id, not duplicated");
+
+    const fn1 = await client.query("select count(*)::int as n from information_schema.routines where routine_schema = 'public' and routine_name = 'capture_progress_snapshot'");
+    assert.equal(fn1.rows[0].n, 1, "capture_progress_snapshot must still exist exactly once (create or replace, not a duplicate)");
+
+    const fn2 = await client.query("select count(*)::int as n from information_schema.routines where routine_schema = 'public' and routine_name = 'weekly_reports_v105_progress_snapshot'");
+    assert.equal(fn2.rows[0].n, 1, "the trigger function must still exist exactly once");
+
+    const trg = await client.query("select count(*)::int as n from pg_trigger where tgrelid = 'public.weekly_reports'::regclass and tgname = 'trg_weekly_reports_zz_v105_progress_snapshot'");
+    assert.equal(trg.rows[0].n, 1, "the trigger on weekly_reports must be attached exactly once");
+
+    const policies = await client.query("select count(*)::int as n from pg_policies where tablename = 'progress_snapshots'");
+    assert.equal(policies.rows[0].n, 2, "exactly two policies — editors + v105-parties SELECT, mirroring internal_milestones' own two-policy read rule, not duplicated across the 3 re-applications");
+
+    const grants = await client.query(`
+      select has_table_privilege('authenticated', 'public.progress_snapshots', 'insert') as can_insert,
+             has_table_privilege('authenticated', 'public.progress_snapshots', 'select') as can_select,
+             has_table_privilege('anon', 'public.progress_snapshots', 'select') as anon_can_select
+    `);
+    assert.equal(grants.rows[0].can_insert, false, "authenticated must never have insert on progress_snapshots — only the trigger writes");
+    assert.equal(grants.rows[0].can_select, true, "authenticated keeps select — RLS does the real filtering");
+    assert.equal(grants.rows[0].anon_can_select, false, "anon has nothing here at all");
 
     await client.end();
   } finally {

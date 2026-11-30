@@ -303,6 +303,61 @@
     `;
   }
 
+  // One point per issued weekly report (progress_snapshots — v105), in
+  // week order. Unlike every other section on this page,
+  // progress_snapshots is MEMBER-readable, not editor-only (see its
+  // own RLS policy) — this chart shows for every member, including a
+  // snagging-only one who navigates here directly. A null
+  // programme_complete_pct (no active programme at that moment) breaks
+  // that one line rather than drawing a dishonest drop to zero. A
+  // hidden .chart-data block carries the real per-point figures as
+  // data attributes so tests can check them directly, without parsing
+  // SVG path coordinates.
+  function progressOverTimeHtml(snapshots) {
+    const rows = snapshots || [];
+    if (!rows.length) {
+      return `<div class="empty"><p>No progress history yet — this chart builds up from the next issued weekly report.</p></div>`;
+    }
+    const w = 900, h = 190, padL = 30, padR = 8, padT = 10, padB = 20;
+    const n = rows.length;
+    const x = (i) => padL + (n <= 1 ? (w - padL - padR) / 2 : (i / (n - 1)) * (w - padL - padR));
+    const y = (v) => padT + (1 - v / 100) * (h - padT - padB);
+    const linePath = (key) => {
+      let d = ""; let move = true;
+      rows.forEach((s, i) => {
+        const v = s[key];
+        if (v == null) { move = true; return; }
+        d += `${move ? "M" : "L"}${x(i).toFixed(1)},${y(v).toFixed(1)} `;
+        move = false;
+      });
+      return d.trim();
+    };
+    const dots = (key, color) => rows.map((s, i) => s[key] == null ? "" : `<circle cx="${x(i).toFixed(1)}" cy="${y(s[key]).toFixed(1)}" r="2.5" fill="${color}"/>`).join("");
+    const gridLines = [0, 50, 100].map((v) => {
+      const gy = y(v);
+      return `<line x1="${padL}" x2="${w - padR}" y1="${gy}" y2="${gy}" stroke="var(--rule)" stroke-width="1"/><text x="${padL - 6}" y="${gy + 3}" font-size="9" text-anchor="end">${v}%</text>`;
+    }).join("");
+    const labelEvery = Math.max(1, Math.ceil(n / 8));
+    const xLabels = rows.map((s, i) => (i % labelEvery === 0 || i === n - 1)
+      ? `<text x="${x(i).toFixed(1)}" y="${h - 4}" font-size="9" text-anchor="middle">${escapeHtml(formatDate(s.week_starting))}</text>` : "").join("");
+    const chartData = rows.map((s) => `<span data-week="${escapeHtml(s.week_starting)}" data-actual="${s.actual_progress_pct ?? ""}" data-programme="${s.programme_complete_pct ?? ""}"></span>`).join("");
+    return `
+      <svg class="chart" viewBox="0 0 ${w} ${h}" width="100%" style="display:block; height:auto;">
+        ${gridLines}
+        <path d="${linePath("actual_progress_pct")}" fill="none" stroke="var(--green)" stroke-width="2"/>
+        <path d="${linePath("programme_complete_pct")}" fill="none" stroke="var(--blue)" stroke-width="2"/>
+        ${dots("actual_progress_pct", "var(--green)")}
+        ${dots("programme_complete_pct", "var(--blue)")}
+        ${xLabels}
+      </svg>
+      <div class="stack-legend">
+        <span class="item"><span class="sw" style="background:var(--green)"></span>Actual Progress</span>
+        <span class="item"><span class="sw" style="background:var(--blue)"></span>Programme Complete</span>
+      </div>
+      <div class="chart-data" style="display:none;" aria-hidden="true">${chartData}</div>
+    `;
+  }
+
   function programmeMilestonesHtml(activities, isEditor, today) {
     if (!isEditor) return `<div class="empty"><p>Programme milestones are only visible to project editors (owners and collaborators).</p></div>`;
     const milestones = (activities || []).filter((a) => a.is_milestone);
@@ -339,14 +394,15 @@
       { label: "Site Progress Report" },
     ]);
 
-    // internal_milestones/block_milestones/quality_gates/weekly_reports
-    // are each paged (see fetchAllRows in app.js) — PostgREST caps a
-    // single response at 1,000 rows, and a real site's own
-    // internal_milestones alone can already exceed that (Heol Crwys:
-    // 39 plots x 33 stages = 1,287). Ordered by "id" purely so paging
-    // is deterministic; display order doesn't depend on fetch order
-    // for any of these (grouped/bucketed by stage or gate afterwards).
-    const [{ data: role }, { data: plots }, { data: blocks }, milestones, blockMilestones, gates, reports] = await Promise.all([
+    // internal_milestones/block_milestones/quality_gates/weekly_reports/
+    // progress_snapshots are each paged (see fetchAllRows in app.js) —
+    // PostgREST caps a single response at 1,000 rows, and a real
+    // site's own internal_milestones alone can already exceed that
+    // (Heol Crwys: 39 plots x 33 stages = 1,287). Ordered by "id"
+    // purely so paging is deterministic; display order doesn't depend
+    // on fetch order for any of these (grouped/bucketed, or re-sorted
+    // by week, afterwards).
+    const [{ data: role }, { data: plots }, { data: blocks }, milestones, blockMilestones, gates, reports, snapshots] = await Promise.all([
       supabase.rpc("get_my_role", { p_project_id: projectId }),
       supabase.from("plots").select("*").eq("project_id", projectId),
       supabase.from("blocks").select("*").eq("project_id", projectId),
@@ -354,6 +410,7 @@
       fetchAllRows(() => supabase.from("block_milestones").select("block_id, stage_key, percent, applicable").eq("project_id", projectId).is("retired_at", null).order("id", { ascending: true })),
       fetchAllRows(() => supabase.from("quality_gates").select("plot_id, block_id, title, status, sort_order").eq("project_id", projectId).order("id", { ascending: true })),
       fetchAllRows(() => supabase.from("weekly_reports").select("week_starting, statutory_milestones").eq("project_id", projectId).order("id", { ascending: true })),
+      fetchAllRows(() => supabase.from("progress_snapshots").select("week_starting, actual_progress_pct, programme_complete_pct").eq("project_id", projectId).order("week_starting", { ascending: true }).order("id", { ascending: true })),
     ]);
     const isEditor = role === "owner" || role === "collaborator";
 
@@ -410,6 +467,11 @@
       <div class="doc-section">
         <h3>Build Stages</h3>
         ${stagesBlockedForViewer ? `<div class="empty"><p>Detailed stage progress is only visible to project editors (owners and collaborators).</p></div>` : stageBarsHtml(stageBars)}
+      </div>
+
+      <div class="doc-section">
+        <h3>Progress Over Time</h3>
+        ${progressOverTimeHtml(snapshots)}
       </div>
 
       <div class="doc-section">

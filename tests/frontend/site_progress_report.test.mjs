@@ -46,8 +46,12 @@ function blockMilestone(blockId, stageKey, percent, { applicable = true } = {}) 
   return { block_id: blockId, stage_key: stageKey, percent, applicable };
 }
 
-function supabaseMockFor({ project, plots, blocks, milestones, blockMilestones, gates, reports, role = "owner" }) {
-  const tables = { plots, blocks, internal_milestones: milestones, block_milestones: blockMilestones, quality_gates: gates, weekly_reports: reports };
+function snapshot(weekStarting, actualPct, programmePct) {
+  return { week_starting: weekStarting, actual_progress_pct: actualPct, programme_complete_pct: programmePct };
+}
+
+function supabaseMockFor({ project, plots, blocks, milestones, blockMilestones, gates, reports, snapshots, role = "owner" }) {
+  const tables = { plots, blocks, internal_milestones: milestones, block_milestones: blockMilestones, quality_gates: gates, weekly_reports: reports, progress_snapshots: snapshots };
   return {
     rpc: async (name) => (name === "get_my_role" ? { data: role, error: null } : { data: null, error: null }),
     from(table) {
@@ -69,8 +73,8 @@ function supabaseMockFor({ project, plots, blocks, milestones, blockMilestones, 
   };
 }
 
-async function runReportPage({ project = { id: "p1", name: "Test Site", actual_progress_pct: 40, contract_ref: "REF-1" }, plots = [], blocks = [], milestones = [], blockMilestones = [], gates = [], reports = [], role = "owner" } = {}) {
-  const supabase = supabaseMockFor({ project, plots, blocks, milestones, blockMilestones, gates, reports, role });
+async function runReportPage({ project = { id: "p1", name: "Test Site", actual_progress_pct: 40, contract_ref: "REF-1" }, plots = [], blocks = [], milestones = [], blockMilestones = [], gates = [], reports = [], snapshots = [], role = "owner" } = {}) {
+  const supabase = supabaseMockFor({ project, plots, blocks, milestones, blockMilestones, gates, reports, snapshots, role });
   return runPage(PAGE_HTML, extractScript(PAGE_HTML), {
     __url: "https://example.com/site-progress-report.html?id=p1",
     supabase,
@@ -107,6 +111,16 @@ function stageBarCounts(document, stageKey) {
 }
 function gridCell(document, plotNumber, stageKey) {
   return document.querySelector(`td.cell-status[data-plot="${plotNumber}"][data-stage="${stageKey}"]`);
+}
+function chartPoints(document) {
+  return [...document.querySelectorAll(".chart-data span")].map((s) => ({
+    week: s.dataset.week,
+    actual: s.dataset.actual === "" ? null : Number(s.dataset.actual),
+    programme: s.dataset.programme === "" ? null : Number(s.dataset.programme),
+  }));
+}
+function progressOverTimeSection(document) {
+  return [...document.querySelectorAll(".doc-section")].find((s) => s.querySelector("h3")?.textContent === "Progress Over Time");
 }
 
 // ─── Plot-based site (Tudor Inn-shaped) ──────────────────────────────
@@ -270,4 +284,64 @@ test("site-progress-report.html: quality gate counts are grouped by gate title, 
   const section = [...document.querySelectorAll(".doc-section")].find((s) => s.querySelector("h3")?.textContent === "Quality Gates");
   assert.match(section.textContent, /Substructure & Drainage/);
   assert.match(section.textContent, /1 \/ 2/, "1 approved of 2 — the not_applicable row must be excluded from the total");
+});
+
+// ─── Progress Over Time (v105) ───────────────────────────────────────
+
+test("site-progress-report.html: with no progress_snapshots yet, Progress Over Time shows the 'builds up from the next issued report' empty state, not a chart", async () => {
+  const { document } = await runReportPage({ snapshots: [] });
+  await wait(30);
+  const section = progressOverTimeSection(document);
+  assert.match(section.textContent, /builds up from the next issued weekly report/);
+  assert.equal(section.querySelector("svg.chart"), null, "no chart element at all when there's no history yet");
+});
+
+test("site-progress-report.html: Progress Over Time renders one point per snapshot, in the real figures, including a gap where programme_complete_pct is null", async () => {
+  const snapshots = [
+    snapshot("2026-01-05", 10, 5),
+    snapshot("2026-01-12", 20, null), // no active programme that week
+    snapshot("2026-01-19", 35, 22),
+  ];
+  const { document } = await runReportPage({ snapshots });
+  await wait(30);
+  const section = progressOverTimeSection(document);
+  assert.ok(section.querySelector("svg.chart"), "a real chart must render once there is at least one snapshot");
+
+  const points = chartPoints(document);
+  assert.deepEqual(points, [
+    { week: "2026-01-05", actual: 10, programme: 5 },
+    { week: "2026-01-12", actual: 20, programme: null },
+    { week: "2026-01-19", actual: 35, programme: 22 },
+  ], "the chart's own data points must match the real stored snapshot rows, in week order");
+
+  // The programme line must have a genuine gap at the null point (two
+  // separate M-started sub-paths), never a dishonest straight line
+  // drawn through 0%.
+  const paths = section.querySelectorAll("svg.chart path");
+  assert.equal(paths.length, 2, "one path for actual progress, one for programme complete");
+  const programmePath = paths[1].getAttribute("d");
+  assert.equal((programmePath.match(/M/g) || []).length, 2, "the programme line must break into two separate segments around the null point");
+});
+
+test("site-progress-report.html: a single snapshot still renders a real chart (one point), not the empty state", async () => {
+  const { document } = await runReportPage({ snapshots: [snapshot("2026-02-02", 8, 3)] });
+  await wait(30);
+  const section = progressOverTimeSection(document);
+  assert.ok(section.querySelector("svg.chart"));
+  assert.deepEqual(chartPoints(document), [{ week: "2026-02-02", actual: 8, programme: 3 }]);
+});
+
+test("site-progress-report.html: Progress Over Time has no client-side role gate of its own — it renders whatever rows the query returns, with real access controlled entirely by progress_snapshots' own RLS (editor or programme party; a snagging-only member's real query now returns none)", async () => {
+  const snapshots = [snapshot("2026-03-01", 15, 12)];
+  const { document } = await runReportPage({ snapshots, plots: [plot("pl1", "Plot 1")], milestones: [], role: "snagging" });
+  await wait(30);
+  const section = progressOverTimeSection(document);
+  // This mock stands in for the Supabase client, so it returns rows
+  // regardless of role — proving the PAGE applies no separate
+  // "editors only" message of its own here (unlike the editor-gated
+  // sections). The real-world case where this role actually has no
+  // programme capability is covered by RLS, not by this page's JS —
+  // see tests/database/v105_progress_snapshots.test.mjs's own RLS test.
+  assert.ok(section.querySelector("svg.chart"));
+  assert.doesNotMatch(section.textContent, /only visible to project editors/);
 });
