@@ -20023,3 +20023,8 @@ $$;
 revoke execute on function public.join_project_by_invite(text) from public, anon, authenticated;
 revoke execute on function public.regenerate_invite_code(uuid) from public, anon, authenticated;
 revoke execute on function public.revoke_invite_code(uuid) from public, anon, authenticated;
+
+-- (G) v54's search_path pin on the two trigger functions was lost on live
+-- when the old file was re-run. Re-pin it (idempotent).
+alter function public.seed_project_defaults() set search_path = public;
+alter function public.set_snag_item_no() set search_path = public;

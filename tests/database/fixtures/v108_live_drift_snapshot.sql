@@ -171,3 +171,7 @@ $function$;
 
 -- (F) live grants on the three v68-closed invite functions.
 grant execute on function public.join_project_by_invite(text), public.regenerate_invite_code(uuid), public.revoke_invite_code(uuid) to authenticated;
+
+-- Live also lost v54's search_path pin on these two trigger functions.
+alter function public.seed_project_defaults() reset search_path;
+alter function public.set_snag_item_no() reset search_path;

@@ -144,6 +144,10 @@ test("drift reproduced: the holes live had are real before v108", async () => {
   const code = await as(OWNER, (c) => one(c, "select public.regenerate_invite_code($1) c", [fx.job]).then((r) => r.c));
   assert.match(code, /^[0-9a-f]{32}$/);
   await sql("update public.projects set invite_code=null where id=$1", [fx.job]);
+  // search_path pin lost on the two trigger functions.
+  const pc = await sql("select proname, coalesce(proconfig, '{}') c from pg_proc where pronamespace='public'::regnamespace and proname in ('seed_project_defaults','set_snag_item_no')");
+  assert.equal(pc.rowCount, 2);
+  for (const r of pc.rows) assert.ok(!r.c.includes("search_path=public"), r.proname);
 });
 
 test("v108 applies cleanly to the drifted database, twice", async () => {
@@ -157,6 +161,9 @@ test("v108 applies cleanly to the drifted database, twice", async () => {
        or policyname in ('members insert plots','members update plots','members delete plots','members insert snag_lists','members update snag_lists',
                          'members delete snag_lists','members update projects','members read project_members','authenticated insert projects'))`);
     assert.equal(legacy.rows[0].n, 0);
+    const pc = await a.query("select proname, proconfig from pg_proc where pronamespace='public'::regnamespace and proname in ('seed_project_defaults','set_snag_item_no')");
+    assert.equal(pc.rowCount, 2);
+    for (const r of pc.rows) assert.ok((r.proconfig || []).includes("search_path=public"), r.proname);
   } finally { await a.end(); }
 });
 
