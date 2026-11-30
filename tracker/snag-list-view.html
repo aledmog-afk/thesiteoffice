@@ -103,7 +103,7 @@
       const pins = await getDrawingPinsForSnagItems((snags || []).map((s) => s.id));
       if (pins.length) {
         const urlMap = await getSitePhotoUrls(pins.map((p) => p.image_url));
-        const resolved = pins.map((p) => ({ ...p, image_url: urlMap.get(p.image_url) || p.image_url }));
+        const resolved = pins.map((p) => ({ ...p, image_url: urlMap.get(p.image_url) || null }));
         pinnedDrawingsHtml = buildPinnedDrawingsHtml(resolved, itemNoBySnagId);
       }
     } catch {

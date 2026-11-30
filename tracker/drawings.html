@@ -91,7 +91,7 @@
   import { supabase } from "./js/supabase-client.js";
   import {
     requireAuth, renderHeader, getParam, escapeHtml, showError, clearError, uploadDrawing, formatDate, todayISO,
-    getProjectDrawings, uploadAndRasterizeDrawing, assignDrawingPage, DRAWING_STOREYS,
+    getProjectDrawings, uploadAndRasterizeDrawing, assignDrawingPage, DRAWING_STOREYS, getSitePhotoUrls,
   } from "./js/app.js";
 
   await requireAuth();
@@ -103,6 +103,7 @@
   let plots = [];
   let blocks = [];
   let drawings = [];
+  let signedImageUrls = new Map();
 
   function drawingFor(scope, plotId, blockId, storey) {
     return drawings.find((d) => d.scope === scope &&
@@ -114,17 +115,23 @@
     if (!d || !d.current_page) {
       return `<div class="tile" style="opacity:0.6;"><div style="height:100px; display:flex; align-items:center; justify-content:center; background:var(--off); border-radius:6px; color:var(--ink-soft); font-size:0.85rem;">Not uploaded</div><div class="tile-name">${escapeHtml(label)}</div></div>`;
     }
+    const src = signedImageUrls.get(d.current_page.image_url);
     return `<a class="tile" href="drawing-view.html?id=${d.id}" style="text-decoration:none; color:inherit; display:block;">
-      <img src="${d.current_page.image_url}" style="width:100%; height:100px; object-fit:cover; border-radius:6px;">
+      ${src
+        ? `<img src="${src}" style="width:100%; height:100px; object-fit:cover; border-radius:6px;">`
+        : `<div style="height:100px; display:flex; align-items:center; justify-content:center; background:var(--off); border-radius:6px; color:var(--ink-soft); font-size:0.85rem;">Image unavailable</div>`}
       <div class="tile-name">${escapeHtml(label)}</div>
     </a>`;
   }
 
   function renderSite() {
     const d = drawingFor("site");
-    document.getElementById("siteWrap").innerHTML = d && d.current_page
-      ? `<a href="drawing-view.html?id=${d.id}"><img src="${d.current_page.image_url}" style="max-width:100%; max-height:420px; border-radius:6px; border:1px solid var(--rule);"></a>`
-      : `<p style="color:var(--ink-soft); font-size:0.9rem;">No site layout uploaded yet.</p>`;
+    const src = d && d.current_page ? signedImageUrls.get(d.current_page.image_url) : null;
+    document.getElementById("siteWrap").innerHTML = !d || !d.current_page
+      ? `<p style="color:var(--ink-soft); font-size:0.9rem;">No site layout uploaded yet.</p>`
+      : src
+        ? `<a href="drawing-view.html?id=${d.id}"><img src="${src}" style="max-width:100%; max-height:420px; border-radius:6px; border:1px solid var(--rule);"></a>`
+        : `<p style="color:var(--ink-soft); font-size:0.9rem;"><a href="drawing-view.html?id=${d.id}">Site layout</a> — image unavailable.</p>`;
   }
 
   function renderPlots() {
@@ -157,6 +164,7 @@
 
   async function loadDrawings() {
     drawings = await getProjectDrawings(projectId);
+    signedImageUrls = await getSitePhotoUrls(drawings.filter((d) => d.current_page).map((d) => d.current_page.image_url)).catch(() => new Map());
     renderSite();
     renderPlots();
     renderBlocks();

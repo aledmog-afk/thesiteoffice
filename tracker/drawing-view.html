@@ -121,7 +121,7 @@
     requireAuth, renderHeader, getParam, escapeHtml, formatDate, formatDateTime, showError, clearError, uploadImage, todayISO,
     SNAG_PRIORITY_LABEL, SNAG_PRIORITY_BADGE, SNAG_STATUS_LABEL, SNAG_STATUS_BADGE,
     getDrawing, getDrawingRevisionHistory, getDrawingPins, createDrawingPin,
-    uploadAndRasterizeDrawing, assignDrawingPage, DRAWING_STOREYS,
+    uploadAndRasterizeDrawing, assignDrawingPage, DRAWING_STOREYS, getSitePhotoUrl, getSitePhotoUrls,
   } from "./js/app.js";
 
   await requireAuth();
@@ -364,6 +364,7 @@
   // ─── Revision history ─────────────────────────────────────────────
   document.getElementById("historyBtn").addEventListener("click", async () => {
     const history = await getDrawingRevisionHistory(drawing.id);
+    const historyUrls = await getSitePhotoUrls(history.map((h) => h.drawing_page.image_url)).catch(() => new Map());
     document.getElementById("historyModalBody").innerHTML = `
       <h3 class="card-heading" style="margin-bottom:0.8rem;">Revision History</h3>
       ${history.length ? history.map((h, i) => `
@@ -372,7 +373,7 @@
             <strong>${i === 0 ? "Current" : "Superseded"}</strong>
             <span class="hint">${formatDateTime(h.assigned_at)}${h.superseded_at ? " – " + formatDateTime(h.superseded_at) : ""}</span>
           </div>
-          <img src="${h.drawing_page.image_url}" style="max-width:100%; max-height:160px; margin-top:0.5rem; border-radius:6px; border:1px solid var(--rule);">
+          ${historyUrls.get(h.drawing_page.image_url) ? `<img src="${historyUrls.get(h.drawing_page.image_url)}" style="max-width:100%; max-height:160px; margin-top:0.5rem; border-radius:6px; border:1px solid var(--rule);">` : `<p class="hint" style="margin-top:0.5rem;">Image unavailable.</p>`}
         </div>
       `).join("") : `<p class="hint">No revisions recorded yet.</p>`}
       <div class="btn-row"><button type="button" class="btn btn-outline btn-sm" id="closeHistoryBtn">Close</button></div>
@@ -447,8 +448,14 @@
       document.getElementById("errorBox").style.display = "block";
       return;
     }
+    const imageSrc = await getSitePhotoUrl(drawing.current_page.image_url).catch(() => null);
+    if (!imageSrc) {
+      document.getElementById("errorBox").textContent = "Couldn't load this drawing's image. Refresh the page to try again.";
+      document.getElementById("errorBox").style.display = "block";
+      return;
+    }
     drawingImg.addEventListener("load", loadPins);
-    drawingImg.src = drawing.current_page.image_url;
+    drawingImg.src = imageSrc;
     if (drawingImg.complete) loadPins();
   }
 

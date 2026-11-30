@@ -112,6 +112,7 @@ async function run(store, overrides = {}) {
     getSnagDrawingPin: overrides.getSnagDrawingPin || (async () => null),
     getDrawing: overrides.getDrawing || (async () => null),
     createDrawingPin: overrides.createDrawingPin || (async () => "pin1"),
+    getSitePhotoUrl: overrides.getSitePhotoUrl || (async (ref) => `https://signed.example/${ref}?token=t`),
   });
 }
 
@@ -375,4 +376,96 @@ test("Drawing Pin: an already-pinned snag shows read-only pinned status, never a
 
   assert.match(document.getElementById("pinStatus").textContent, /Pinned on Plot 5/);
   assert.equal(document.getElementById("pinPicker").style.display, "none", "an already-pinned snag must not offer a new pin picker — v74 has no move/replace policy");
+});
+
+// v109: a plot with no drawings of its own must never preselect another
+// plot's drawing — the default is a "No drawings for this plot" option,
+// with other drawings still listed under "Other drawings" to pick by hand.
+test("Drawing Pin (v109): plot-specific list whose plot has no drawings — defaults to 'No drawings for this plot', nothing preselected or shown", async () => {
+  const snag = { id: "s1", item_no: 1, location: "Kitchen", description: "Crack in wall", priority: "medium", status: "open" };
+  const store = { snagList: plotSpecificList("plot13"), snags: [snag] };
+  const signed = [];
+  const { document, window } = await run(store, {
+    getProjectDrawings: async () => [
+      drawing({ id: "dPlot1", scope: "plot_storey", plotId: "plot1", storey: "GF", title: "Plot 1" }),
+      drawing({ id: "dPlot2", scope: "plot_storey", plotId: "plot2", storey: "GF", title: "Plot 2" }),
+    ],
+    getSitePhotoUrl: async (ref) => { signed.push(ref); return `https://signed.example/${ref}`; },
+  });
+  await wait(30);
+  await window.editSnag("s1");
+  await wait(30);
+
+  const select = document.getElementById("pinDrawingSelect");
+  assert.equal(document.getElementById("pinPicker").style.display, "block");
+  assert.equal(select.value, "", "no drawing may be preselected");
+  assert.equal(select.selectedOptions[0].textContent, "No drawings for this plot");
+  assert.equal(select.querySelectorAll("optgroup[label='This plot']").length, 0);
+  const otherGroup = select.querySelector("optgroup[label='Other drawings']");
+  assert.deepEqual([...otherGroup.querySelectorAll("option")].map((o) => o.value), ["dPlot1", "dPlot2"], "other plots' drawings stay available to choose by hand");
+  assert.equal(document.getElementById("pinCanvasImg").hasAttribute("src"), false, "no other plot's drawing may be shown");
+  assert.deepEqual(signed, []);
+
+  document.getElementById("pinCanvas").dispatchEvent(new window.MouseEvent("click", { bubbles: true, clientX: 5, clientY: 5 }));
+  assert.equal(document.getElementById("savePinBtn").disabled, true, "nothing to pin on until a drawing is chosen");
+
+  select.value = "dPlot2";
+  fireEvent(select, "change");
+  await wait(10);
+  assert.equal(document.getElementById("pinCanvasImg").getAttribute("src"), "https://signed.example/path/to/dPlot2.jpg");
+});
+
+test("Drawing Pin (v109): adding to a plot with no drawings doesn't stage a pin on another plot's drawing", async () => {
+  const store = { snagList: plotSpecificList("plot13"), snags: [] };
+  const created = [];
+  const { document } = await run(store, {
+    getProjectDrawings: async () => [drawing({ id: "dPlot1", scope: "plot_storey", plotId: "plot1", storey: "GF", title: "Plot 1" })],
+    createDrawingPin: async (...args) => { created.push(args); return "pin1"; },
+  });
+  await wait(30);
+  document.getElementById("newSnagBtn").click();
+  await wait(10);
+  const select = document.getElementById("pinDrawingSelect");
+  assert.equal(select.value, "");
+  assert.equal(select.selectedOptions[0].textContent, "No drawings for this plot");
+  assert.equal(document.getElementById("pinCanvasImg").hasAttribute("src"), false);
+});
+
+test("Drawing Pin (v109): a plot that has its own drawing still preselects it, shown through its signed URL, never the bare storage key", async () => {
+  const key = "drawings/11111111-2222-3333-4444-555555555555/uploads/66666666-7777-8888-9999-000000000000/aaaaaaaa-bbbb-cccc-dddd-eeeeeeeeeeee.webp";
+  const snag = { id: "s1", item_no: 1, location: "Kitchen", description: "Crack in wall", priority: "medium", status: "open" };
+  const store = { snagList: plotSpecificList(), snags: [snag] };
+  const d = drawing({ id: "dGF", scope: "plot_storey", plotId: "plotA", storey: "GF", title: "Plot 5" });
+  d.current_page.image_url = key;
+  let resolveSign;
+  const { document, window } = await run(store, {
+    getProjectDrawings: async () => [d],
+    getSitePhotoUrl: (ref) => new Promise((r) => { resolveSign = () => r(`https://signed.example/sign/${ref}?token=t`); }),
+  });
+  await wait(30);
+  const img = document.getElementById("pinCanvasImg");
+  const seen = [];
+  new window.MutationObserver(() => seen.push(img.getAttribute("src"))).observe(img, { attributes: true, attributeFilter: ["src"] });
+  await window.editSnag("s1");
+  await wait(20);
+
+  assert.equal(document.getElementById("pinDrawingSelect").value, "dGF", "the plot's own drawing is still preselected");
+  assert.equal(img.hasAttribute("src"), false, "no src at all until the signed URL is ready");
+  resolveSign();
+  await wait(10);
+  assert.equal(img.getAttribute("src"), `https://signed.example/sign/${key}?token=t`);
+  assert.ok(!seen.includes(key), "the bare storage key must never be put in src");
+});
+
+test("Drawing Pin (v109): if the drawing can't be signed, the canvas shows nothing rather than the bare key", async () => {
+  const snag = { id: "s1", item_no: 1, location: "Kitchen", description: "Crack in wall", priority: "medium", status: "open" };
+  const store = { snagList: plotSpecificList(), snags: [snag] };
+  const { document, window } = await run(store, {
+    getProjectDrawings: async () => [drawing({ id: "dGF", scope: "plot_storey", plotId: "plotA", storey: "GF", title: "Plot 5" })],
+    getSitePhotoUrl: async () => null,
+  });
+  await wait(30);
+  await window.editSnag("s1");
+  await wait(30);
+  assert.equal(document.getElementById("pinCanvasImg").hasAttribute("src"), false);
 });

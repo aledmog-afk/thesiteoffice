@@ -1422,6 +1422,38 @@ test("v108: the live-drift clean-up block is idempotent across repeated re-appli
   }
 });
 
+test("v109: get_unattached_diary_entries() stays a single security definer function with the same grants across repeated re-application", async () => {
+  const db = "tracker_test_v109_idempotent";
+  await createTestDatabase(db);
+  try {
+    const client = adminClient(db);
+    await client.connect();
+    await runSqlFile(client, MOCK_SETUP);
+    for (let i = 0; i < 3; i++) {
+      await runSqlFile(client, CURRENT_SCHEMA);
+    }
+    await runSqlFile(client, path.join(__dirname, "../../sql/migrations/v109_diary_picker_author_email_text.sql"));
+
+    const fns = await client.query(`
+      select p.prosecdef, p.proconfig, pg_get_functiondef(p.oid) as def,
+             has_function_privilege('authenticated', p.oid, 'execute') as auth_exec,
+             has_function_privilege('anon', p.oid, 'execute') as anon_exec
+      from pg_proc p join pg_namespace n on n.oid = p.pronamespace
+      where n.nspname = 'public' and p.proname = 'get_unattached_diary_entries'
+    `);
+    assert.equal(fns.rowCount, 1, "exactly one get_unattached_diary_entries, never an overload");
+    assert.equal(fns.rows[0].prosecdef, true);
+    assert.deepEqual(fns.rows[0].proconfig, ["search_path=public"]);
+    assert.match(fns.rows[0].def, /u\.email::text/, "the v109 cast must be the definition that wins");
+    assert.equal(fns.rows[0].auth_exec, true);
+    assert.equal(fns.rows[0].anon_exec, false);
+
+    await client.end();
+  } finally {
+    await dropTestDatabase(db);
+  }
+});
+
 test("v91: a fresh install has zero platform_admins — nobody is a platform admin by default", async () => {
   const db = "tracker_test_v91_no_backfill";
   await createTestDatabase(db);
