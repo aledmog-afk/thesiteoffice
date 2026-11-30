@@ -145,7 +145,16 @@ const AUTH_ALLOWLIST = [
   // whether to show the nav link/render at all, the edge function (via
   // the caller's own forwarded JWT) as its real authorization check
   // before ever touching the service-role key.
-  "is_platform_admin()"
+  "is_platform_admin()",
+  // v106: invite your own staff to your organisation by email — exact
+  // mirror of create_party_invite/resend_party_invite/cancel_party_invite/
+  // get_party_invite/accept_party_invite above, just scoped to an
+  // organisation instead of a project+party.
+  "create_staff_invite(uuid,text)",
+  "resend_staff_invite(uuid)",
+  "cancel_staff_invite(uuid)",
+  "get_staff_invite(text)",
+  "accept_staff_invite(text)"
 ].sort();
 
 const PRIV_SQL = `
@@ -224,9 +233,9 @@ for (const [sig, q] of V68_CLOSED) {
   });
 }
 
-test("ALLOWLIST CI GUARD: the SECURITY DEFINER functions authenticated can execute are EXACTLY the 67 kept after v68, plus the 5 v69 progress RPCs, the 4 v72 handover-confirmation RPCs, the 2 v75 block-override RPCs, the 3 v85 diary RPCs and v91's is_platform_admin()", async () => {
+test("ALLOWLIST CI GUARD: the SECURITY DEFINER functions authenticated can execute are EXACTLY the 67 kept after v68, plus the 5 v69 progress RPCs, the 4 v72 handover-confirmation RPCs, the 2 v75 block-override RPCs, the 3 v85 diary RPCs, v91's is_platform_admin() and the 5 v106 organisation-staff-invite RPCs", async () => {
   const got = (await sql(AUTH_EXECUTABLE_DEFINER_SQL)).rows.map((r) => r.sig).sort();
-  assert.equal(AUTH_ALLOWLIST.length, 82);
+  assert.equal(AUTH_ALLOWLIST.length, 87);
   assert.deepEqual(got, AUTH_ALLOWLIST,
     "authenticated must reach only the reviewed set. Internal-only SECURITY DEFINER helpers: revoke execute from public, anon, authenticated. " +
     "Needed by a page or an RLS policy: add to AUTH_ALLOWLIST on purpose.");

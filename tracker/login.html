@@ -79,7 +79,12 @@
     const { data } = await supabase.from("organisation_members").select("id").eq("user_id", userId).limit(1);
     // v61: someone opening a company invite always goes back to it — the
     // invite page itself handles "set up your company" for newcomers.
-    if (next === "invite.html") return next;
+    // v106: the same for an organisation-staff invite — staff-invite.html
+    // is scoped to one fixed organisation and handles its own "you have
+    // no organisation yet" case; the stashed token survives this round
+    // trip via sessionStorage (staffInviteToken), not the URL, same as
+    // invite.html's own partyInviteToken above.
+    if (next === "invite.html" || next === "staff-invite.html") return next;
     return (data && data.length > 0) ? next : "onboarding.html";
   }
 

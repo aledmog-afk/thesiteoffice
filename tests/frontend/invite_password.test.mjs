@@ -92,6 +92,30 @@ test("invite-password.html: opened with no ?t= at all (shouldn't normally happen
   assert.equal(window.sessionStorage.getItem("partyInviteToken"), null, "with no ?t= there is nothing to stash — the page falls back to the dashboard instead of a broken invite.html");
 });
 
+test("invite-password.html: &kind=staff sends an organisation-staff invite token on to staff-invite.html instead of invite.html", async () => {
+  const supabase = {
+    auth: {
+      onAuthStateChange: (cb) => { setTimeout(() => cb("SIGNED_IN"), 5); return { data: { subscription: { unsubscribe() {} } } }; },
+      getSession: async () => ({ data: { session: null } }),
+      updateUser: async () => ({ error: null }),
+    },
+  };
+  const { document, window } = await runPage(PAGE, extractScript(PAGE), ctx({
+    supabase,
+    getParam: (n) => (n === "t" ? "a".repeat(64) : n === "kind" ? "staff" : null),
+    __url: "https://example.com/invite-password.html?t=" + "a".repeat(64) + "&kind=staff",
+  }));
+  await wait(100);
+
+  document.getElementById("password").value = "correctNewPass1";
+  document.getElementById("confirmPassword").value = "correctNewPass1";
+  fireEvent(document.getElementById("setPasswordForm"), "submit");
+  await wait(30);
+
+  assert.equal(window.sessionStorage.getItem("staffInviteToken"), "a".repeat(64), "the token must be handed to staff-invite.html via sessionStorage");
+  assert.equal(window.sessionStorage.getItem("partyInviteToken"), null, "never the party-invite key too — exactly one of the two branches runs");
+});
+
 test("invite-password.html: mismatched password/confirm is rejected before calling updateUser", async () => {
   let updateCalled = false;
   const supabase = {
