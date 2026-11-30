@@ -1,4 +1,4 @@
-// v107: drawings.html and drawing-view.html resolve every drawing image
+// v109: drawings.html and drawing-view.html resolve every drawing image
 // to its signed URL BEFORE it goes into <img src>. A bare storage key
 // (drawings/<project>/uploads/<upload>/<uuid>.webp) in src makes the
 // browser request /tracker/drawings/... and get a 404 before the

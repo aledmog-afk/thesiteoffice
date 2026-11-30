@@ -1,8 +1,8 @@
--- v107 FORWARD MIGRATION. Weekly report diary picker — fix the 42804 error.
+-- v109 FORWARD MIGRATION. Weekly report diary picker — fix the 42804 error.
 --
 -- Standalone file following the v98–v106 convention (sql/migrations/,
 -- named vNN_<description>.sql) — sql/schema.sql already carries this
--- same block idempotently in its own v107 ADDITIONS section; applying
+-- same block idempotently in its own v109 ADDITIONS section; applying
 -- schema.sql already applies this. This file exists so the block can
 -- be reviewed/run on its own too. Idempotent — safe to re-run.
 --

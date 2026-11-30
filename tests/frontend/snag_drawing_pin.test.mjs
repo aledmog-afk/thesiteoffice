@@ -378,10 +378,10 @@ test("Drawing Pin: an already-pinned snag shows read-only pinned status, never a
   assert.equal(document.getElementById("pinPicker").style.display, "none", "an already-pinned snag must not offer a new pin picker — v74 has no move/replace policy");
 });
 
-// v107: a plot with no drawings of its own must never preselect another
+// v109: a plot with no drawings of its own must never preselect another
 // plot's drawing — the default is a "No drawings for this plot" option,
 // with other drawings still listed under "Other drawings" to pick by hand.
-test("Drawing Pin (v107): plot-specific list whose plot has no drawings — defaults to 'No drawings for this plot', nothing preselected or shown", async () => {
+test("Drawing Pin (v109): plot-specific list whose plot has no drawings — defaults to 'No drawings for this plot', nothing preselected or shown", async () => {
   const snag = { id: "s1", item_no: 1, location: "Kitchen", description: "Crack in wall", priority: "medium", status: "open" };
   const store = { snagList: plotSpecificList("plot13"), snags: [snag] };
   const signed = [];
@@ -415,7 +415,7 @@ test("Drawing Pin (v107): plot-specific list whose plot has no drawings — defa
   assert.equal(document.getElementById("pinCanvasImg").getAttribute("src"), "https://signed.example/path/to/dPlot2.jpg");
 });
 
-test("Drawing Pin (v107): adding to a plot with no drawings doesn't stage a pin on another plot's drawing", async () => {
+test("Drawing Pin (v109): adding to a plot with no drawings doesn't stage a pin on another plot's drawing", async () => {
   const store = { snagList: plotSpecificList("plot13"), snags: [] };
   const created = [];
   const { document } = await run(store, {
@@ -431,7 +431,7 @@ test("Drawing Pin (v107): adding to a plot with no drawings doesn't stage a pin 
   assert.equal(document.getElementById("pinCanvasImg").hasAttribute("src"), false);
 });
 
-test("Drawing Pin (v107): a plot that has its own drawing still preselects it, shown through its signed URL, never the bare storage key", async () => {
+test("Drawing Pin (v109): a plot that has its own drawing still preselects it, shown through its signed URL, never the bare storage key", async () => {
   const key = "drawings/11111111-2222-3333-4444-555555555555/uploads/66666666-7777-8888-9999-000000000000/aaaaaaaa-bbbb-cccc-dddd-eeeeeeeeeeee.webp";
   const snag = { id: "s1", item_no: 1, location: "Kitchen", description: "Crack in wall", priority: "medium", status: "open" };
   const store = { snagList: plotSpecificList(), snags: [snag] };
@@ -457,7 +457,7 @@ test("Drawing Pin (v107): a plot that has its own drawing still preselects it, s
   assert.ok(!seen.includes(key), "the bare storage key must never be put in src");
 });
 
-test("Drawing Pin (v107): if the drawing can't be signed, the canvas shows nothing rather than the bare key", async () => {
+test("Drawing Pin (v109): if the drawing can't be signed, the canvas shows nothing rather than the bare key", async () => {
   const snag = { id: "s1", item_no: 1, location: "Kitchen", description: "Crack in wall", priority: "medium", status: "open" };
   const store = { snagList: plotSpecificList(), snags: [snag] };
   const { document, window } = await run(store, {

@@ -1367,8 +1367,8 @@ test("v105: progress_snapshots table, its RLS, trigger and capture function are 
   }
 });
 
-test("v107: get_unattached_diary_entries() stays a single security definer function with the same grants across repeated re-application", async () => {
-  const db = "tracker_test_v107_idempotent";
+test("v109: get_unattached_diary_entries() stays a single security definer function with the same grants across repeated re-application", async () => {
+  const db = "tracker_test_v109_idempotent";
   await createTestDatabase(db);
   try {
     const client = adminClient(db);
@@ -1377,7 +1377,7 @@ test("v107: get_unattached_diary_entries() stays a single security definer funct
     for (let i = 0; i < 3; i++) {
       await runSqlFile(client, CURRENT_SCHEMA);
     }
-    await runSqlFile(client, path.join(__dirname, "../../sql/migrations/v107_diary_picker_author_email_text.sql"));
+    await runSqlFile(client, path.join(__dirname, "../../sql/migrations/v109_diary_picker_author_email_text.sql"));
 
     const fns = await client.query(`
       select p.prosecdef, p.proconfig, pg_get_functiondef(p.oid) as def,
@@ -1389,7 +1389,7 @@ test("v107: get_unattached_diary_entries() stays a single security definer funct
     assert.equal(fns.rowCount, 1, "exactly one get_unattached_diary_entries, never an overload");
     assert.equal(fns.rows[0].prosecdef, true);
     assert.deepEqual(fns.rows[0].proconfig, ["search_path=public"]);
-    assert.match(fns.rows[0].def, /u\.email::text/, "the v107 cast must be the definition that wins");
+    assert.match(fns.rows[0].def, /u\.email::text/, "the v109 cast must be the definition that wins");
     assert.equal(fns.rows[0].auth_exec, true);
     assert.equal(fns.rows[0].anon_exec, false);
 

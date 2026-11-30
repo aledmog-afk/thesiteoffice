@@ -161,7 +161,7 @@ test("snagging-report.html: Print waits for the pinned drawing's image to actual
   assert.equal(printed, 1, "must print once the image has loaded");
 });
 
-test("snagging-report.html (v107): a pinned drawing that can't be signed never gets its bare storage key as src", async () => {
+test("snagging-report.html (v109): a pinned drawing that can't be signed never gets its bare storage key as src", async () => {
   const store = {
     project: { id: "p1", name: "Test Site", org_id: "org1", main_contractor_email: "mc@test.com", contract_ref: null },
     snags: [snag("s1", { item_no: 1, status: "open", snag_lists: { title: "List A", plot_id: null, plots: null } })],

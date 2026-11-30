@@ -1,4 +1,4 @@
-// v107: get_unattached_diary_entries() and real Supabase's
+// v109: get_unattached_diary_entries() and real Supabase's
 // auth.users.email type.
 //
 // mock_setup.sql declares auth.users.email as text, but real Supabase
@@ -17,10 +17,10 @@ import { createTestDatabase, dropTestDatabase, runSqlFile, adminClient, userClie
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const MOCK_SETUP = path.join(__dirname, "../lib/mock_setup.sql");
 const SCHEMA = path.join(__dirname, "../../sql/schema.sql");
-const MIGRATION = path.join(__dirname, "../../sql/migrations/v107_diary_picker_author_email_text.sql");
+const MIGRATION = path.join(__dirname, "../../sql/migrations/v109_diary_picker_author_email_text.sql");
 
-const DB = "tracker_test_v107_diary_picker";
-const U = (n) => `a1070000-0000-0000-0000-0000000000${String(n).padStart(2, "0")}`;
+const DB = "tracker_test_v109_diary_picker";
+const U = (n) => `a1090000-0000-0000-0000-0000000000${String(n).padStart(2, "0")}`;
 const OWNER = U(1), STRANGER = U(2);
 const EMAIL = { [OWNER]: "owner107@x.test", [STRANGER]: "stranger107@x.test" };
 const fx = {};
@@ -64,12 +64,12 @@ before(async () => {
 
 after(async () => { await dropTestDatabase(DB); });
 
-test("v107: auth.users.email really is varchar(255) here, as on live Supabase", async () => {
+test("v109: auth.users.email really is varchar(255) here, as on live Supabase", async () => {
   const { rows } = await admin((a) => a.query("select format_type(atttypid, atttypmod) t from pg_attribute where attrelid = 'auth.users'::regclass and attname = 'email'"));
   assert.equal(rows[0].t, "character varying(255)");
 });
 
-test("v107: the v85 definition fails with 42804 against varchar(255) — the live weekly report error", async () => {
+test("v109: the v85 definition fails with 42804 against varchar(255) — the live weekly report error", async () => {
   await admin((a) => a.query(v85Definition()));
   try {
     await as(OWNER, async (c) => {
@@ -80,7 +80,7 @@ test("v107: the v85 definition fails with 42804 against varchar(255) — the liv
   }
 });
 
-test("v107: a contractor-side member calls the fixed function as authenticated and gets the diary entry with its author's email", async () => {
+test("v109: a contractor-side member calls the fixed function as authenticated and gets the diary entry with its author's email", async () => {
   await as(OWNER, async (c) => {
     const { rows } = await pick(c);
     assert.equal(rows.length, 1);
@@ -90,7 +90,7 @@ test("v107: a contractor-side member calls the fixed function as authenticated a
   });
 });
 
-test("v107: re-running the migration keeps it working, and the access rules are unchanged", async () => {
+test("v109: re-running the migration keeps it working, and the access rules are unchanged", async () => {
   await admin((a) => runSqlFile(a, MIGRATION));
   await as(OWNER, async (c) => {
     const { rows } = await pick(c);

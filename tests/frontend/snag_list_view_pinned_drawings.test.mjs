@@ -147,7 +147,7 @@ test("snag-list-view.html: Print waits for the pinned drawing's image to actuall
   assert.equal(printed, 1, "must print once the image has loaded");
 });
 
-test("snag-list-view.html (v107): a pinned drawing that can't be signed never gets its bare storage key as src", async () => {
+test("snag-list-view.html (v109): a pinned drawing that can't be signed never gets its bare storage key as src", async () => {
   const { document } = await runPage(PAGE, extractScript(PAGE), ctx({
     getDrawingPinsForSnagItems: async () => [{ id: "pin1", x_pct: 40, y_pct: 60, snag_item_id: "s2", drawing_id: "dA", drawing_page_id: "pageA", image_url: "drawings/p1/pageA.jpg", drawing_title: "Plot 5 — GF" }],
     buildPinnedDrawingsHtml: realBuildPinnedDrawingsHtml,

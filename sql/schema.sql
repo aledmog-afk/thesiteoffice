@@ -19848,13 +19848,13 @@ revoke all on function public.accept_staff_invite(text) from public, anon;
 grant execute on function public.accept_staff_invite(text) to authenticated;
 
 -- ============================================================
--- v107 ADDITIONS — Weekly report diary picker: fix the 42804 error.
+-- v109 ADDITIONS — Weekly report diary picker: fix the 42804 error.
 --
 -- Replaces v85's get_unattached_diary_entries() with u.email cast to
 -- text: real Supabase's auth.users.email is varchar(255), which
 -- doesn't match the declared author_email text column, so RETURN
 -- QUERY failed with 42804. Nothing else changes. See
--- sql/migrations/v107_diary_picker_author_email_text.sql for the same
+-- sql/migrations/v109_diary_picker_author_email_text.sql for the same
 -- block as a standalone, reviewable file — byte-identical here.
 -- ============================================================
 

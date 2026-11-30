@@ -164,9 +164,9 @@ test("weekly-report-form.html: an owner-side/client caller (getUnattachedDiaryEn
   assert.match(document.getElementById("diaryAttachedList").textContent, /Already attached/);
 });
 
-// v107: the page driven through app.js's REAL getUnattachedDiaryEntries()
+// v109: the page driven through app.js's REAL getUnattachedDiaryEntries()
 // against a mocked supabase.rpc — the 42804 error the live RPC returned
-// before v107 hid the picker; a successful RPC shows it.
+// before v109 hid the picker; a successful RPC shows it.
 const APP_JS = fs.readFileSync(new URL("../../tracker/js/app.js", import.meta.url).pathname, "utf8");
 function realGetUnattachedDiaryEntries(rpcResult, calls) {
   const m = APP_JS.match(/export async function getUnattachedDiaryEntries\([\s\S]*?\n\}/);
@@ -175,7 +175,7 @@ function realGetUnattachedDiaryEntries(rpcResult, calls) {
   return new Function("supabase", `${m[0].replace(/^export /, "")} return getUnattachedDiaryEntries;`)(supabase);
 }
 
-test("weekly-report-form.html (v107): when the get_unattached_diary_entries RPC succeeds, the diary-entries picker shows its rows", async () => {
+test("weekly-report-form.html (v109): when the get_unattached_diary_entries RPC succeeds, the diary-entries picker shows its rows", async () => {
   const calls = [];
   const { document } = await runForm({
     reportId: "r1",
@@ -196,7 +196,7 @@ test("weekly-report-form.html (v107): when the get_unattached_diary_entries RPC 
   assert.equal(document.getElementById("errorBox").textContent, "");
 });
 
-test("weekly-report-form.html (v107): the pre-v107 42804 RPC error hides the picker without a page error", async () => {
+test("weekly-report-form.html (v109): the pre-v109 42804 RPC error hides the picker without a page error", async () => {
   const calls = [];
   const { document } = await runForm({
     reportId: "r1",
