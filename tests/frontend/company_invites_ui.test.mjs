@@ -132,15 +132,18 @@ test("invite.html: when signed out, it sends you to sign in and keeps the token 
   assert.equal(calls.length, 0, "never looks the invite up before sign-in");
 });
 
-test("login.html: next=invite.html always returns to the invite, even for a user with no company yet", async () => {
+test("login.html: next=invite.html and next=staff-invite.html always return to the invite, even for a user with no organisation yet", async () => {
   const fs = await import("node:fs");
   const src = fs.readFileSync(new URL("../../tracker/login.html", import.meta.url).pathname, "utf8");
   // landingPageFor() checks this before the organisation-membership
-  // check below it, so a sign-in with next=invite.html always returns
-  // to the invite regardless of whether that signed-in user has an
-  // organisation yet (v84: self-service sign-up is gone, so this is
-  // now the ONLY path that reaches landingPageFor() at all).
-  assert.match(src, /if \(next === "invite\.html"\) return next;/);
+  // check below it, so a sign-in with next=invite.html OR
+  // next=staff-invite.html always returns to the invite regardless of
+  // whether that signed-in user has an organisation yet (v84:
+  // self-service sign-up is gone, so this is now the ONLY path that
+  // reaches landingPageFor() at all). v106: staff-invite.html added
+  // alongside invite.html — same reasoning, its own token survives via
+  // sessionStorage (staffInviteToken), not the URL.
+  assert.match(src, /if \(next === "invite\.html" \|\| next === "staff-invite\.html"\) return next;/);
 });
 
 test("invite.html: no token in the link → a clear message, no sign-in loop", async () => {
