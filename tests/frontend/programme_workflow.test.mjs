@@ -1038,3 +1038,80 @@ test("programme.html: assigned_to stays fully editable in the Edit form — the 
   assert.equal(updateCall.id, "a1");
   assert.equal(updateCall.fields.assigned_to, "u-assignee-2", "reassigning via the Edit form must still work exactly as before");
 });
+
+// ─── Friendly date messages (batch A item 5) ────────────────────────
+
+test("programme.html: saving an activity whose planned finish is before its planned start shows a plain message and never calls the database", async () => {
+  let created = false;
+  const { document } = await runProgrammePage({ activities: [], createProgrammeActivity: async () => { created = true; return {}; } });
+  await wait(30);
+  fireEvent(document.getElementById("newActivityBtn"), "click");
+  document.getElementById("activityTitle").value = "Roof";
+  document.getElementById("plannedStart").value = "2026-04-10";
+  document.getElementById("plannedFinish").value = "2026-04-01";
+  fireEvent(document.getElementById("activityForm"), "submit");
+  await wait(30);
+  assert.equal(created, false, "an out-of-order date must be caught before the insert");
+  assert.equal(document.getElementById("formErrorBox").textContent, "Planned finish can't be before planned start.");
+  assert.equal(document.getElementById("activityFormCard").style.display, "block", "the form stays open so it can be fixed");
+});
+
+test("programme.html: a new activity with a forecast finish before its planned start (the forecast start the database would default in) is caught too", async () => {
+  let created = false;
+  const { document } = await runProgrammePage({ activities: [], createProgrammeActivity: async () => { created = true; return {}; } });
+  await wait(30);
+  fireEvent(document.getElementById("newActivityBtn"), "click");
+  document.getElementById("activityTitle").value = "Roof";
+  document.getElementById("plannedStart").value = "2026-04-10";
+  document.getElementById("plannedFinish").value = "2026-04-20";
+  document.getElementById("forecastFinish").value = "2026-04-05";
+  fireEvent(document.getElementById("activityForm"), "submit");
+  await wait(30);
+  assert.equal(created, false);
+  assert.equal(document.getElementById("formErrorBox").textContent, "Forecast finish can't be before forecast start.");
+});
+
+test("programme.html: editing actual finish to before actual start shows the actual-dates message and never calls update", async () => {
+  let updated = false;
+  const { document, window } = await runProgrammePage({
+    activities: [activity({ id: "act-x", title: "Brickwork", actual_start: "2026-03-10" })],
+    updateProgrammeActivity: async () => { updated = true; return {}; },
+  });
+  await wait(30);
+  window.editActivity("act-x");
+  await wait(10);
+  document.getElementById("actualFinish").value = "2026-03-01";
+  fireEvent(document.getElementById("activityForm"), "submit");
+  await wait(30);
+  assert.equal(updated, false);
+  assert.equal(document.getElementById("formErrorBox").textContent, "Actual finish can't be before actual start.");
+});
+
+test("programme.html: if the database still refuses (its friendly mapped error), the form shows that message, not raw 23514 text", async () => {
+  const { document, window } = await runProgrammePage({
+    activities: [activity({ id: "act-y", title: "Scaffold" })],
+    updateProgrammeActivity: async () => { const e = new Error("Forecast finish can't be before forecast start."); e.code = "23514"; throw e; },
+  });
+  await wait(30);
+  window.editActivity("act-y");
+  await wait(10);
+  fireEvent(document.getElementById("activityForm"), "submit");
+  await wait(30);
+  assert.equal(document.getElementById("formErrorBox").textContent, "Forecast finish can't be before forecast start.");
+});
+
+test("programme.html: Complete on an activity whose actual start is after the finish it would get explains why and never calls update", async () => {
+  let called = false;
+  const act = activity({ id: "a1", title: "Future Start", status: "in_progress", actual_start: "2026-07-01", forecast_finish: "2026-08-01" });
+  const { document, window } = await runProgrammePage({
+    activities: [act],
+    updateProgrammeActivity: async () => { called = true; return {}; },
+  });
+  await wait(30);
+  const btn = completeButtonFor(document, "Future Start");
+  window.completeActivity("a1", btn);
+  await wait(30);
+  assert.equal(called, false, "the database would refuse this (actual_finish today < actual_start), so don't send it");
+  assert.match(document.getElementById("pageErrorBox").textContent, /actual start of 2026-07-01, which is after 2026-06-15, so it can't be marked complete yet/);
+  assert.equal(btn.disabled, false, "the button stays usable");
+});

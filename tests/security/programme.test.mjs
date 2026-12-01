@@ -14,7 +14,19 @@
 // stranger/cross-org, and audit integration.
 import { test, before, after } from "node:test";
 import assert from "node:assert/strict";
+import fs from "node:fs";
 import { createTestDatabase, dropTestDatabase, setupSchema, adminClient, userClient, isRlsError } from "../lib/db.mjs";
+
+// The REAL friendlyProgrammeActivityError() and its message map from
+// tracker/js/app.js (batch A item 5), so the tests below can feed it the
+// genuine error a real non-superuser write gets back from Postgres.
+const APP_JS = fs.readFileSync(new URL("../../tracker/js/app.js", import.meta.url), "utf8");
+const { friendlyProgrammeActivityError, PROGRAMME_ACTIVITY_CHECK_MESSAGES, PROGRAMME_ACTIVITY_CHECK_FALLBACK } = new Function(`
+  ${APP_JS.match(/export const PROGRAMME_ACTIVITY_CHECK_MESSAGES = [\s\S]*?\n\};\n/)[0].replace(/^export /, "")}
+  ${APP_JS.match(/export const PROGRAMME_ACTIVITY_CHECK_FALLBACK = .*\n/)[0].replace(/^export /, "")}
+  ${APP_JS.match(/export function friendlyProgrammeActivityError\([\s\S]*?\n\}\n/)[0].replace(/^export /, "")}
+  return { friendlyProgrammeActivityError, PROGRAMME_ACTIVITY_CHECK_MESSAGES, PROGRAMME_ACTIVITY_CHECK_FALLBACK };
+`)();
 
 const DB = "tracker_test_programme";
 
@@ -623,4 +635,66 @@ test("Audit: a client cannot forge the audit actor — user_id is always the rea
   } finally {
     await collabA.end();
   }
+});
+
+// ─── Friendly 23514 messages (batch A item 5) ──────────────────────
+
+test("Database: every CHECK constraint on programme_activities has its own friendly message (no constraint falls through to the generic one)", async () => {
+  const admin = adminClient(DB);
+  await admin.connect();
+  try {
+    const { rows } = await admin.query("select conname from pg_constraint where conrelid = 'public.programme_activities'::regclass and contype = 'c' order by conname");
+    assert.ok(rows.length >= 6, "expected the date, percent, status and exclude-source checks");
+    for (const { conname } of rows) {
+      assert.ok(PROGRAMME_ACTIVITY_CHECK_MESSAGES[conname], `no friendly message for check constraint ${conname}`);
+    }
+  } finally {
+    await admin.end();
+  }
+});
+
+test("Database: each real 23514 a signed-in editor can hit maps to its own message, never the raw constraint text", async () => {
+  const ownerA = await userClient(DB, OWNER_A);
+  try {
+    const p = await createProg(ownerA, fx.projA1);
+    const ok = await createAct(ownerA, p.id, { planned_start: "2026-01-01", planned_finish: "2026-01-15", status: "in_progress" });
+    const cases = [
+      [() => createAct(ownerA, p.id, { planned_start: "2026-02-01", planned_finish: "2026-01-01" }), "programme_activities_check"],
+      [() => ownerA.query("update public.programme_activities set forecast_start = '2026-03-10', forecast_finish = '2026-03-01' where id = $1", [ok.id]), "programme_activities_check1"],
+      [() => ownerA.query("update public.programme_activities set actual_start = '2026-03-10', actual_finish = '2026-03-01' where id = $1", [ok.id]), "programme_activities_check2"],
+      [() => ownerA.query("update public.programme_activities set percent_complete = 150 where id = $1", [ok.id]), "programme_activities_percent_complete_check"],
+      [() => ownerA.query("update public.programme_activities set status = 'paused' where id = $1", [ok.id]), "programme_activities_status_check"],
+      [() => ownerA.query("update public.programme_activities set exclude_from_progress_source = 'robot' where id = $1", [ok.id]), "programme_activities_exclude_source_check"],
+    ];
+    for (const [run, constraint] of cases) {
+      const err = await run().then(() => null, (e) => e);
+      assert.ok(err, `${constraint}: the write must be refused`);
+      assert.equal(err.code, "23514", `${constraint}: expected a check violation`);
+      const friendly = friendlyProgrammeActivityError(err);
+      assert.equal(friendly.message, PROGRAMME_ACTIVITY_CHECK_MESSAGES[constraint], `${constraint}: wrong message`);
+      assert.doesNotMatch(friendly.message, /violates|constraint|programme_activities/);
+    }
+  } finally {
+    await ownerA.end();
+  }
+});
+
+test("Database: Complete (status -> complete, blank actual_finish) on an activity whose actual_start is in the future is refused by the date check, and maps to the actual-dates message", async () => {
+  const ownerA = await userClient(DB, OWNER_A);
+  try {
+    const p = await createProg(ownerA, fx.projA1);
+    const a = await createAct(ownerA, p.id, { status: "in_progress", actual_start: "2099-01-01" });
+    const err = await ownerA.query("update public.programme_activities set status = 'complete' where id = $1", [a.id]).then(() => null, (e) => e);
+    assert.ok(err && err.code === "23514", "the trigger stamps actual_finish = today, which is before the future actual_start");
+    assert.equal(friendlyProgrammeActivityError(err).message, PROGRAMME_ACTIVITY_CHECK_MESSAGES.programme_activities_check2);
+  } finally {
+    await ownerA.end();
+  }
+});
+
+test("friendlyProgrammeActivityError: an unknown check constraint gets the generic message; a non-check error passes through untouched", () => {
+  const unknown = friendlyProgrammeActivityError({ code: "23514", message: 'new row for relation "programme_activities" violates check constraint "some_future_check"' });
+  assert.equal(unknown.message, PROGRAMME_ACTIVITY_CHECK_FALLBACK);
+  const rls = { code: "42501", message: "new row violates row-level security policy" };
+  assert.equal(friendlyProgrammeActivityError(rls), rls);
 });
