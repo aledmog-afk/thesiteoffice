@@ -1217,9 +1217,16 @@ export async function getFindingPhotos(findingId) {
   return data || [];
 }
 
-export async function addFindingPhoto(findingId, projectId, file) {
+// v110: description/plotId tag this ONE photo (a finding can cover
+// several plots at once, or none — its own single plot_id tags the
+// FINDING, not each individual photo under it). Both optional, and
+// set once here — there's deliberately no update function, same
+// "delete and re-add" convention as every other photo attachment in
+// this app (see inspection_finding_photos' own "no update policy"
+// comment in schema.sql).
+export async function addFindingPhoto(findingId, projectId, file, { description = null, plotId = null } = {}) {
   const url = await uploadImage(file, `${projectId}/inspections`);
-  const { data, error } = await supabase.from("inspection_finding_photos").insert({ finding_id: findingId, project_id: projectId, photo_url: url }).select().single();
+  const { data, error } = await supabase.from("inspection_finding_photos").insert({ finding_id: findingId, project_id: projectId, photo_url: url, description, plot_id: plotId }).select().single();
   if (error) throw error;
   return data;
 }
@@ -8097,26 +8104,39 @@ export function buildInspectionPdfDocument({ jsPDFCtor, inspection, findings, fi
     if (photos.length) {
       const thumb = 80;
       const gap = 10;
+      const captionH = 20; // v110: reserved per row for each photo's own description/plot tag, even when blank — keeps every row's height uniform
       const perRow = Math.max(1, Math.floor((INSP_PDF_CONTENT_WIDTH + gap) / (thumb + gap)));
       const rows = Math.ceil(photos.length / perRow);
-      ensureSpace(rows * (thumb + gap) + 10);
+      ensureSpace(rows * (thumb + captionH + gap) + 10);
       const gridTop = y;
       photos.forEach((photo, i) => {
         const col = i % perRow;
         const row = Math.floor(i / perRow);
         const x = INSP_PDF_MARGIN + col * (thumb + gap);
-        const py = gridTop + row * (thumb + gap);
+        const py = gridTop + row * (thumb + captionH + gap);
         const fmt = photo && photo.dataUrl ? detectImageFormat(photo.dataUrl) : undefined;
         if (fmt) {
           try {
             doc.addImage(photo.dataUrl, fmt, x, py, thumb, thumb);
-            return;
-          } catch { /* falls through to the empty frame below */ }
+          } catch { doc.setDrawColor(210, 210, 210); doc.rect(x, py, thumb, thumb); }
+        } else {
+          doc.setDrawColor(210, 210, 210);
+          doc.rect(x, py, thumb, thumb);
         }
-        doc.setDrawColor(210, 210, 210);
-        doc.rect(x, py, thumb, thumb);
+        // v110: this ONE photo's own description/plot tag — a finding's
+        // single plot_id (shown in the band above) tags the finding, not
+        // each individual photo under it, so this is printed separately.
+        const plotName = photo && photo.plot_id ? plotLabel(photo.plot_id) : null;
+        const caption = [plotName, photo && photo.description].filter(Boolean).join(" — ");
+        if (caption) {
+          doc.setFont("helvetica", "normal");
+          doc.setFontSize(7);
+          doc.setTextColor(110, 110, 110);
+          const captionLines = doc.splitTextToSize(caption, thumb).slice(0, 2);
+          captionLines.forEach((line, li) => doc.text(line, x, py + thumb + 9 + li * 8));
+        }
       });
-      y = gridTop + rows * (thumb + gap) + 6;
+      y = gridTop + rows * (thumb + captionH + gap) + 6;
     }
 
     y += 14;
@@ -8155,7 +8175,10 @@ export async function generateInspectionPdfBlob(inspectionId) {
   const findingPhotos = {};
   await Promise.all(findings.map(async (f, i) => {
     const photos = photoLists[i] || [];
-    findingPhotos[f.id] = await Promise.all(photos.map((p) => loadImageDataUrl(p.photo_url)));
+    // v110: each photo's own description/plot_id carried alongside the
+    // loaded image data, so buildInspectionPdfDocument() can print that
+    // ONE photo's own tag rather than only the finding's.
+    findingPhotos[f.id] = await Promise.all(photos.map(async (p) => ({ ...(await loadImageDataUrl(p.photo_url)), description: p.description, plot_id: p.plot_id })));
   }));
 
   const plotMap = {};

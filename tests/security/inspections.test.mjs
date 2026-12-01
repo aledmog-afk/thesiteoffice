@@ -65,7 +65,14 @@ before(async () => {
   )).rows[0].id;
   await ownerB.end();
 
-  fx = { orgA, projA1, projA2, inspA1, inspA2, orgB, projB, inspB };
+  // v110: a real plot on each of projA1 and projA2 — used to prove a
+  // finding photo's own plot_id must belong to the SAME project.
+  const ownerA2 = await userClient(DB, OWNER_A);
+  const plotA1 = (await ownerA2.query("insert into public.plots (project_id, plot_number) values ($1,'Plot 1') returning id", [projA1])).rows[0].id;
+  const plotA2 = (await ownerA2.query("insert into public.plots (project_id, plot_number) values ($1,'Plot 1') returning id", [projA2])).rows[0].id;
+  await ownerA2.end();
+
+  fx = { orgA, projA1, projA2, inspA1, inspA2, orgB, projB, inspB, plotA1, plotA2 };
 });
 
 after(async () => {
@@ -204,6 +211,130 @@ test("CRUD: evidence photo rows respect project scoping", async () => {
     assert.ok(photo.rows[0].id);
     const read = await ownerA.query("select 1 from public.inspection_finding_photos where finding_id = $1", [finding.rows[0].id]);
     assert.equal(read.rowCount, 1);
+  } finally {
+    await ownerA.end();
+  }
+});
+
+// v110: each photo can carry its own description + plot_id, separate
+// from the finding's own single plot_id.
+test("v110: an editor can tag a photo with its own description and a real plot on the SAME project", async () => {
+  const ownerA = await userClient(DB, OWNER_A);
+  try {
+    const finding = await ownerA.query(
+      "insert into public.inspection_findings (project_id, inspection_id, title) values ($1,$2,'Crack') returning id",
+      [fx.projA1, fx.inspA1]
+    );
+    const photo = await ownerA.query(
+      "insert into public.inspection_finding_photos (finding_id, project_id, photo_url, description, plot_id) values ($1,$2,'https://example.com/x.jpg','Crack above the window',$3) returning description, plot_id",
+      [finding.rows[0].id, fx.projA1, fx.plotA1]
+    );
+    assert.equal(photo.rows[0].description, "Crack above the window");
+    assert.equal(photo.rows[0].plot_id, fx.plotA1);
+  } finally {
+    await ownerA.end();
+  }
+});
+
+test("v110: a photo's plot_id must belong to the SAME project as the photo itself — cross-project is rejected, not silently accepted", async () => {
+  const ownerA = await userClient(DB, OWNER_A);
+  try {
+    const finding = await ownerA.query(
+      "insert into public.inspection_findings (project_id, inspection_id, title) values ($1,$2,'Crack') returning id",
+      [fx.projA1, fx.inspA1]
+    );
+    await assert.rejects(
+      ownerA.query(
+        "insert into public.inspection_finding_photos (finding_id, project_id, photo_url, plot_id) values ($1,$2,'https://example.com/x.jpg',$3)",
+        [finding.rows[0].id, fx.projA1, fx.plotA2]
+      ),
+      /plot_id must belong to the same project/
+    );
+  } finally {
+    await ownerA.end();
+  }
+});
+
+test("v110: a photo's plot_id must reference a real, existing plot — a made-up id is rejected", async () => {
+  const ownerA = await userClient(DB, OWNER_A);
+  try {
+    const finding = await ownerA.query(
+      "insert into public.inspection_findings (project_id, inspection_id, title) values ($1,$2,'Crack') returning id",
+      [fx.projA1, fx.inspA1]
+    );
+    await assert.rejects(
+      ownerA.query(
+        "insert into public.inspection_finding_photos (finding_id, project_id, photo_url, plot_id) values ($1,$2,'https://example.com/x.jpg','00000000-0000-0000-0000-000000000000')",
+        [finding.rows[0].id, fx.projA1]
+      ),
+      /must reference an existing plot/
+    );
+  } finally {
+    await ownerA.end();
+  }
+});
+
+test("v110: a photo with no plot_id at all is still perfectly valid — the new columns are optional, same as before this migration existed", async () => {
+  const ownerA = await userClient(DB, OWNER_A);
+  try {
+    const finding = await ownerA.query(
+      "insert into public.inspection_findings (project_id, inspection_id, title) values ($1,$2,'Crack') returning id",
+      [fx.projA1, fx.inspA1]
+    );
+    const photo = await ownerA.query(
+      "insert into public.inspection_finding_photos (finding_id, project_id, photo_url) values ($1,$2,'https://example.com/x.jpg') returning description, plot_id",
+      [finding.rows[0].id, fx.projA1]
+    );
+    assert.equal(photo.rows[0].description, null);
+    assert.equal(photo.rows[0].plot_id, null);
+  } finally {
+    await ownerA.end();
+  }
+});
+
+test("v110: a snagging-only member still cannot add a finding photo at all — the existing editors-only insert policy is untouched by the new columns", async () => {
+  const ownerA = await userClient(DB, OWNER_A);
+  const finding = await ownerA.query(
+    "insert into public.inspection_findings (project_id, inspection_id, title) values ($1,$2,'For snagger test') returning id",
+    [fx.projA1, fx.inspA1]
+  );
+  await ownerA.end();
+
+  const snagA = await userClient(DB, SNAG_A);
+  try {
+    await assert.rejects(
+      snagA.query(
+        "insert into public.inspection_finding_photos (finding_id, project_id, photo_url, description, plot_id) values ($1,$2,'https://example.com/x.jpg','Sneaky caption',$3)",
+        [finding.rows[0].id, fx.projA1, fx.plotA1]
+      ),
+      isRlsError
+    );
+  } finally {
+    await snagA.end();
+  }
+});
+
+test("v110: there is still no UPDATE policy on inspection_finding_photos — not even an editor can edit a photo's description/plot_id after upload, must delete and re-add", async () => {
+  const ownerA = await userClient(DB, OWNER_A);
+  try {
+    const finding = await ownerA.query(
+      "insert into public.inspection_findings (project_id, inspection_id, title) values ($1,$2,'Crack') returning id",
+      [fx.projA1, fx.inspA1]
+    );
+    const photo = await ownerA.query(
+      "insert into public.inspection_finding_photos (finding_id, project_id, photo_url, description) values ($1,$2,'https://example.com/x.jpg','Original caption') returning id",
+      [finding.rows[0].id, fx.projA1]
+    );
+    // With RLS enabled and no UPDATE policy at all, Postgres filters the
+    // row out of the update's own candidate set rather than throwing —
+    // the statement "succeeds" with zero rows actually changed, not a
+    // permission-denied error (that's INSERT's own behaviour, not
+    // UPDATE's/SELECT's/DELETE's). Either way the real column is
+    // provably untouched.
+    const result = await ownerA.query("update public.inspection_finding_photos set description = 'Edited caption' where id = $1", [photo.rows[0].id]);
+    assert.equal(result.rowCount, 0, "RLS must filter the row out of the update entirely — zero rows changed");
+    const after = await ownerA.query("select description from public.inspection_finding_photos where id = $1", [photo.rows[0].id]);
+    assert.equal(after.rows[0].description, "Original caption", "the description must be completely untouched");
   } finally {
     await ownerA.end();
   }

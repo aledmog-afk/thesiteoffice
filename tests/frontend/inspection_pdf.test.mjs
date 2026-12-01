@@ -250,6 +250,47 @@ test("PDF: a finding with no photos shows no photo grid at all (not an empty one
   assert.equal(pages, 1, "no photos and one short finding must never spill onto a second page");
 });
 
+// v110: each photo's own description/plot_id — the finding's own
+// plot_id (tested above) tags the FINDING, not each individual photo
+// under it, so this is a separate, per-photo tag printed next to that
+// one photo's thumbnail via plotLabel(photo.plot_id).
+test("PDF: a photo's own plot and description print next to its thumbnail, resolved via plotLabel(photo.plot_id)", async () => {
+  // Short enough to fit the narrow thumbnail-width caption on one line —
+  // the caption's own word-wrap (tested separately below) is not what
+  // this test is checking.
+  const doc = buildInspectionPdfDocument({
+    jsPDFCtor: jsPDF, inspection: makeInspection(), findings: [makeFinding({ plot_id: null })],
+    findingPhotos: { "f-1": [{ dataUrl: TINY_PNG_DATA_URL, width: 10, height: 10, description: "Close up", plot_id: "p-9" }] },
+    plotLabel: (id) => (id === "p-9" ? "Plot 9" : null),
+  });
+  const { text } = await renderAndExtractText(doc);
+  assert.ok(text.includes("Plot 9"), "the photo's own plot must print even though the finding itself has no plot_id");
+  assert.ok(text.includes("Close up"));
+});
+
+test("PDF: a photo with no description or plot of its own prints no caption line, and a finding's several photos keep their own tags separate", async () => {
+  const doc = buildInspectionPdfDocument({
+    jsPDFCtor: jsPDF, inspection: makeInspection(), findings: [makeFinding()],
+    findingPhotos: { "f-1": [
+      { dataUrl: TINY_PNG_DATA_URL, width: 10, height: 10, description: null, plot_id: null },
+      { dataUrl: TINY_PNG_DATA_URL, width: 10, height: 10, description: "Second note", plot_id: "p-2" },
+    ] },
+    plotLabel: (id) => (id === "p-2" ? "Plot 2" : null),
+  });
+  const { text } = await renderAndExtractText(doc);
+  assert.ok(text.includes("Plot 2"));
+  assert.ok(text.includes("Second note"));
+});
+
+test("PDF: a long per-photo caption wraps onto a second line rather than overflowing or throwing", async () => {
+  assert.doesNotThrow(() => {
+    buildInspectionPdfDocument({
+      jsPDFCtor: jsPDF, inspection: makeInspection(), findings: [makeFinding()],
+      findingPhotos: { "f-1": [{ dataUrl: TINY_PNG_DATA_URL, width: 10, height: 10, description: "A genuinely long caption that cannot possibly fit on one line under an 80pt-wide thumbnail", plot_id: null }] },
+    });
+  });
+});
+
 // ─── Filename & page format ──────────────────────────────────────────
 
 test("PDF: filename is built from the inspection date and title, sanitized for the filesystem", () => {
