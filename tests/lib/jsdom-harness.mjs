@@ -79,6 +79,9 @@ export async function runPage(htmlPath, scriptSrc, context = {}) {
     // weekly-report-view.html hides Edit on a locked report, so it now
     // needs this directly too — same one-liner as app.js's own.
     isWeeklyReportLocked: (report) => report.status === "approved" || report.status === "issued",
+    // The real drawingCoversPlot() — snag-list-edit.html's pin picker and
+    // drawing-view.html's snag choices both call it directly.
+    drawingCoversPlot: DEFAULT_DRAWING_COVERS_PLOT,
     ...context,
   };
   const ctx = vm.createContext(fullContext);
@@ -250,3 +253,16 @@ function loadIsWeeklyReportProgrammeRevisionsCalculated() {
   `)();
 }
 const DEFAULT_IS_PROGRAMME_REVISIONS_CALCULATED = loadIsWeeklyReportProgrammeRevisionsCalculated();
+
+// The real drawingCoversPlot() — extracted, never reimplemented, same
+// rule as every other default here.
+function loadDrawingCoversPlot() {
+  const src = fs.readFileSync(new URL("../../tracker/js/app.js", import.meta.url), "utf8");
+  const mainFn = src.match(/export function drawingCoversPlot\([\s\S]*?\n\}/);
+  if (!mainFn) return () => false;
+  return new Function(`
+    ${mainFn[0].replace(/^export /, "")}
+    return drawingCoversPlot;
+  `)();
+}
+const DEFAULT_DRAWING_COVERS_PLOT = loadDrawingCoversPlot();

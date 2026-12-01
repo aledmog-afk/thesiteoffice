@@ -8257,6 +8257,21 @@ export const DRAWING_STOREYS = [
   { value: "SF", label: "Second Floor" },
 ];
 
+// Does this drawing cover this plot? The one coverage rule every pin
+// picker uses (snag-list-edit.html's pinDrawingsFor(), drawing-view.html's
+// snag list / open-snag choices): a site drawing covers every plot, a
+// plot_storey drawing covers its own plot, a block_storey drawing covers
+// the plots in its block. plotBlockId is the plot's plots.block_id (null
+// when the plot isn't in a block). No plot → only a site drawing covers it.
+export function drawingCoversPlot(drawing, plotId, plotBlockId) {
+  if (!drawing) return false;
+  if (drawing.scope === "site") return true;
+  if (!plotId) return false;
+  if (drawing.scope === "plot_storey") return !!drawing.plot_id && drawing.plot_id === plotId;
+  if (drawing.scope === "block_storey") return !!drawing.block_id && drawing.block_id === (plotBlockId || null);
+  return false;
+}
+
 // ─── pdf.js loading (vendored same-origin — see js/vendor/pdfjs/) ───
 // Loaded from a same-origin file, not esm.sh: confirmed this sandbox's
 // own egress and the live environment's cannot reach esm.sh, so an
