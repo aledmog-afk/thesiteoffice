@@ -347,6 +347,9 @@ test("Inspections: tables, indexes, triggers and RLS policies are idempotent acr
     const findingTriggers = await client.query("select count(*)::int as n from pg_trigger where tgrelid = 'public.inspection_findings'::regclass and tgname like 'trg_%'");
     assert.equal(findingTriggers.rows[0].n, 2, "exactly 2 triggers on inspection_findings (before-write + audit), never duplicated");
 
+    const photoTriggers = await client.query("select count(*)::int as n from pg_trigger where tgrelid = 'public.inspection_finding_photos'::regclass and tgname like 'trg_%'");
+    assert.equal(photoTriggers.rows[0].n, 1, "v111: exactly 1 trigger (before-write, validating plot_id's own project) — still no audit trigger, never duplicated");
+
     const inspectionPolicies = await client.query("select count(*)::int as n from pg_policies where tablename = 'inspections'");
     assert.equal(inspectionPolicies.rows[0].n, 7) /* v62: + 3 capability policies */;
 
@@ -357,7 +360,7 @@ test("Inspections: tables, indexes, triggers and RLS policies are idempotent acr
     assert.equal(photoPolicies.rows[0].n, 7, "[v62: + 4 capability policies] inspection_finding_photos has select/insert/delete only, no update policy");
 
     const indexes = await client.query("select count(*)::int as n from pg_indexes where tablename in ('inspections', 'inspection_findings', 'inspection_finding_photos') and indexname like '%_idx'");
-    assert.equal(indexes.rows[0].n, 11, "3 on inspections + 6 on inspection_findings + 2 on inspection_finding_photos (external DB review, v56, added org_id_idx/plot_id_idx/project_id_idx), never duplicated");
+    assert.equal(indexes.rows[0].n, 12, "3 on inspections + 6 on inspection_findings + 3 on inspection_finding_photos (external DB review, v56, added org_id_idx/plot_id_idx/project_id_idx; v111 added plot_idx), never duplicated");
 
     await client.end();
   } finally {
@@ -877,7 +880,7 @@ test("v52: snag_photos table, indexes, trigger, RLS policies and the snag_items 
     assert.equal(tables.rows[0].n, 1);
 
     const triggers = await client.query("select count(*)::int as n from pg_trigger where tgrelid = 'public.snag_photos'::regclass and tgname like 'trg_%'");
-    assert.equal(triggers.rows[0].n, 1, "exactly 1 trigger (before-write, project_id derivation) — no audit trigger, matching inspection_finding_photos' own deliberate exclusion");
+    assert.equal(triggers.rows[0].n, 1, "exactly 1 trigger (before-write, project_id derivation) — no audit trigger, matching inspection_finding_photos' own deliberate exclusion from audit logging (both tables do now have their own real before-write trigger, just never an audit one)");
 
     const policies = await client.query("select count(*)::int as n from pg_policies where tablename = 'snag_photos'");
     assert.equal(policies.rows[0].n, 3, "select/insert/delete only, no update policy, never duplicated across re-application");
@@ -1479,10 +1482,52 @@ test("v110: the weekly_reports delete policy stays a single status-guarded polic
     const fs = await import("node:fs");
     const body = (txt) => txt.slice(txt.indexOf("drop policy if exists \"authenticated delete weekly_reports\""));
     const schemaTxt = fs.readFileSync(CURRENT_SCHEMA, "utf8");
-    assert.equal(body(schemaTxt.slice(schemaTxt.indexOf("-- v110 ADDITIONS"))), body(fs.readFileSync(migration, "utf8")));
+    // startsWith, not equal: later sections (v111+) follow it in schema.sql.
+    const migBody = body(fs.readFileSync(migration, "utf8"));
+    assert.ok(body(schemaTxt.slice(schemaTxt.indexOf("-- v110 ADDITIONS"))).startsWith(migBody), "schema.sql's v110 section carries the migration's statements verbatim");
 
     await client.end();
   } finally {
+    await dropTestDatabase(db);
+  }
+});
+
+test("v111: inspection finding photo tags (columns, plot index, before-write trigger) stay single across repeated re-application", async () => {
+  const db = "tracker_test_v111_idempotent";
+  await createTestDatabase(db);
+  const client = adminClient(db);
+  await client.connect();
+  try {
+    await runSqlFile(client, MOCK_SETUP);
+    for (let i = 0; i < 3; i++) {
+      await runSqlFile(client, CURRENT_SCHEMA);
+    }
+    const migration = path.join(__dirname, "../../sql/migrations/v111_inspection_finding_photo_tags.sql");
+    await runSqlFile(client, migration);
+    await runSqlFile(client, migration);
+
+    const cols = await client.query("select column_name, data_type from information_schema.columns where table_schema = 'public' and table_name = 'inspection_finding_photos' and column_name in ('description', 'plot_id') order by 1");
+    assert.deepEqual(cols.rows, [{ column_name: "description", data_type: "text" }, { column_name: "plot_id", data_type: "uuid" }]);
+    const fks = await client.query("select count(*)::int n from pg_constraint where conrelid = 'public.inspection_finding_photos'::regclass and contype = 'f' and pg_get_constraintdef(oid) like 'FOREIGN KEY (plot_id)%'");
+    assert.equal(fks.rows[0].n, 1, "exactly one plot_id FK, never duplicated");
+    const idx = await client.query("select count(*)::int n from pg_indexes where schemaname = 'public' and indexname = 'inspection_finding_photos_plot_idx'");
+    assert.equal(idx.rows[0].n, 1);
+    const trg = await client.query("select count(*)::int n from pg_trigger where tgrelid = 'public.inspection_finding_photos'::regclass and not tgisinternal");
+    assert.equal(trg.rows[0].n, 1, "one before-write trigger, never duplicated");
+    const fn = await client.query("select prosecdef, proconfig, has_function_privilege('authenticated', oid, 'execute') auth_exec, has_function_privilege('anon', oid, 'execute') anon_exec from pg_proc where proname = 'inspection_finding_photos_before_write'");
+    assert.equal(fn.rows.length, 1);
+    assert.equal(fn.rows[0].prosecdef, true);
+    assert.deepEqual(fn.rows[0].proconfig, ["search_path=public"]);
+    assert.equal(fn.rows[0].auth_exec, false);
+    assert.equal(fn.rows[0].anon_exec, false);
+
+    // The standalone file and schema.sql's v111 section carry the same statements.
+    const fs = await import("node:fs");
+    const body = (txt) => txt.slice(txt.indexOf("alter table public.inspection_finding_photos add column if not exists description"));
+    const schemaTxt = fs.readFileSync(CURRENT_SCHEMA, "utf8");
+    assert.ok(body(schemaTxt.slice(schemaTxt.indexOf("-- v111 ADDITIONS"))).startsWith(body(fs.readFileSync(migration, "utf8")).trimEnd()));
+  } finally {
+    await client.end();
     await dropTestDatabase(db);
   }
 });
