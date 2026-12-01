@@ -47,7 +47,7 @@
 
 <script type="module">
   import { supabase } from "./js/supabase-client.js";
-  import { requireAuth, renderHeader, getParam, escapeHtml, showError, clearError, formatDate, uploadImage, todayISO, monthStartISO, HS_CHECKLIST, hsAuditScore } from "./js/app.js";
+  import { requireAuth, fillSitePhotoImages, renderHeader, getParam, escapeHtml, showError, clearError, formatDate, uploadImage, todayISO, monthStartISO, HS_CHECKLIST, hsAuditScore } from "./js/app.js";
 
   await requireAuth();
   const projectId = getParam("project");
@@ -174,7 +174,7 @@
         scoreCell = scorePct === null ? "—" : `${scorePct}%`;
         flaggedCell = flaggedCount > 0 ? `<span class="badge badge-red">${flaggedCount}</span>` : "0";
       } else if (a.file_url) {
-        scoreCell = `<a href="${a.file_url}" target="_blank">📄 ${escapeHtml(a.file_name || "View file")}</a>`;
+        scoreCell = `<a data-site-photo-href="${escapeHtml(a.file_url)}" data-unavailable-text="File unavailable" target="_blank" rel="noopener" onclick="event.stopPropagation()">📄 ${escapeHtml(a.file_name || "View file")}</a>`;
       }
       return `
         <tr class="row-link" onclick="window.location.href='hs-audit-detail.html?id=${a.id}'">
@@ -188,6 +188,8 @@
         </tr>
       `;
     }).join("");
+    // External audit files: signed URL in href before use, never the raw key.
+    await fillSitePhotoImages(document.getElementById("auditRows"));
   }
 
   async function deleteAudit(id) {

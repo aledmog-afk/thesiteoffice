@@ -90,7 +90,7 @@
 <script type="module">
   import { supabase } from "./js/supabase-client.js";
   import {
-    requireAuth, renderHeader, getParam, escapeHtml, showError, clearError, uploadDrawing, formatDate, todayISO,
+    requireAuth, fillSitePhotoImages, renderHeader, getParam, escapeHtml, showError, clearError, uploadDrawing, formatDate, todayISO,
     getProjectDrawings, uploadAndRasterizeDrawing, assignDrawingPage, DRAWING_STOREYS, getSitePhotoUrls,
   } from "./js/app.js";
 
@@ -214,11 +214,13 @@
     }
     rows.innerHTML = specs.map((s) => `
       <tr>
-        <td><a class="file-link" href="${s.spec_url}" target="_blank">📄 ${escapeHtml(s.spec_name)}</a></td>
+        <td><a class="file-link" data-site-photo-href="${escapeHtml(s.spec_url)}" data-unavailable-text="File unavailable" target="_blank" rel="noopener">📄 ${escapeHtml(s.spec_name)}</a></td>
         <td>${formatDate(s.created_at)}</td>
         <td><button class="btn btn-outline btn-sm" onclick="deleteSpecification('${s.id}', '${escapeHtml(s.spec_name).replace(/'/g, "\\'")}')">Delete</button></td>
       </tr>
     `).join("");
+    // Specification files: signed URL in href before use, never the raw key.
+    await fillSitePhotoImages(rows);
   }
 
   // ─── Upload + assign ───────────────────────────────────────────────
