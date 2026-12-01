@@ -3,12 +3,12 @@
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
-<script src="js/theme-init.js?v=d399214157"></script>
+<script src="js/theme-init.js?v=8eaeaea03d"></script>
 <link rel="icon" type="image/svg+xml" href="favicon.svg">
 <title>Drawing – The Site Office</title>
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link href="https://fonts.googleapis.com/css2?family=Barlow+Condensed:wght@600;700;800&family=Barlow:wght@400;500;600&display=swap" rel="stylesheet">
-<link rel="stylesheet" href="css/app.css?v=d399214157">
+<link rel="stylesheet" href="css/app.css?v=8eaeaea03d">
 </head>
 <body>
 <div id="site-header"></div>
@@ -116,13 +116,13 @@
 </div>
 
 <script type="module">
-  import { supabase } from "./js/supabase-client.js?v=d399214157";
+  import { supabase } from "./js/supabase-client.js?v=8eaeaea03d";
   import {
     requireAuth, renderHeader, getParam, escapeHtml, formatDate, formatDateTime, showError, clearError, uploadImage, todayISO,
     SNAG_PRIORITY_LABEL, SNAG_PRIORITY_BADGE, SNAG_STATUS_LABEL, SNAG_STATUS_BADGE,
     getDrawing, getDrawingRevisionHistory, getDrawingPins, createDrawingPin,
     uploadAndRasterizeDrawing, assignDrawingPage, DRAWING_STOREYS, drawingCoversPlot, getSitePhotoUrl, getSitePhotoUrls,
-  } from "./js/app.js?v=d399214157";
+  } from "./js/app.js?v=8eaeaea03d";
 
   await requireAuth();
   const drawingId = getParam("id");
@@ -208,8 +208,10 @@
     // Only the snag lists / open snags this drawing covers (same rule as
     // snag-list-edit.html's pin picker, drawingCoversPlot()): a plot
     // drawing → that plot's list, a block drawing → the lists of the plots
-    // in its block, a site drawing → every list. A snag's plot is its
-    // list's plot, or its own plot tag when it's on a general list.
+    // in its block (and v112: that block's own block list), a site
+    // drawing → every list. A snag's plot is its list's plot, or its own
+    // plot tag when it's on a general or block list; an untagged snag on
+    // a block list is covered wherever its block list is.
     const isSite = drawing.scope === "site";
     let plotBlockById = {};
     if (!isSite) {
@@ -219,8 +221,10 @@
     const covers = (plotId) => isSite || (!!plotId && drawingCoversPlot(drawing, plotId, plotBlockById[plotId]));
     const coveredPlotIds = Object.keys(plotBlockById).filter(covers);
 
-    const { data: allLists } = await supabase.from("snag_lists").select("id, title, plot_id").eq("project_id", drawing.project_id).order("created_at", { ascending: false });
-    const lists = (allLists || []).filter((l) => isSite || covers(l.plot_id));
+    const { data: allLists } = await supabase.from("snag_lists").select("id, title, plot_id, block_id").eq("project_id", drawing.project_id).order("created_at", { ascending: false });
+    const coversList = (l) => isSite || (l.block_id ? drawingCoversPlot(drawing, null, l.block_id) : covers(l.plot_id));
+    const lists = (allLists || []).filter(coversList);
+    const coveredBlockListIds = new Set(lists.filter((l) => l.block_id).map((l) => l.id));
     // A new list from here has no plot, so it's only offered on a site
     // drawing — every plot already has its own list (seed_plot_defaults,
     // one per plot), which is what a plot/block drawing offers instead.
@@ -237,7 +241,7 @@
       if (coveredPlotIds.length) orParts.push(`plot_id.in.(${coveredPlotIds.join(",")})`);
       const listPlot = Object.fromEntries((allLists || []).map((l) => [l.id, l.plot_id || null]));
       const { data } = await supabase.from("snag_items").select("id, location, description, plot_id, snag_list_id").eq("project_id", drawing.project_id).eq("status", "open").or(orParts.join(",")).order("raised_date", { ascending: false }).limit(200);
-      openSnags = (data || []).filter((s) => covers(listPlot[s.snag_list_id] || s.plot_id)).slice(0, 50);
+      openSnags = (data || []).filter((s) => coveredBlockListIds.has(s.snag_list_id) || covers(listPlot[s.snag_list_id] || s.plot_id)).slice(0, 50);
     }
     document.getElementById("snagExisting").innerHTML = `<option value="">+ Raise a new snag</option>` +
       (openSnags || []).map((s) => `<option value="${s.id}">${escapeHtml(s.location || s.description.slice(0, 40))}</option>`).join("");

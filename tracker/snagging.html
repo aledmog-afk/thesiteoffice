@@ -3,12 +3,12 @@
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
-<script src="js/theme-init.js?v=d399214157"></script>
+<script src="js/theme-init.js?v=8eaeaea03d"></script>
 <link rel="icon" type="image/svg+xml" href="favicon.svg">
 <title>Snagging – The Site Office</title>
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link href="https://fonts.googleapis.com/css2?family=Barlow+Condensed:wght@600;700;800&family=Barlow:wght@400;500;600&display=swap" rel="stylesheet">
-<link rel="stylesheet" href="css/app.css?v=d399214157">
+<link rel="stylesheet" href="css/app.css?v=8eaeaea03d">
 </head>
 <body>
 <div id="site-header"></div>
@@ -42,6 +42,24 @@
     </div>
   </div>
 
+  <!-- v112: snag lists for a whole block of flats (as many as needed,
+       e.g. "Externals", "1st fix"), pinned on the block's own drawings.
+       Each item can still be tagged with one of the block's plots. -->
+  <div id="blockListsSection" style="display:none;">
+    <h3 class="display-font" style="font-size:1.1rem; margin-bottom:1rem;">Blocks</h3>
+    <div class="card" style="margin-bottom:2rem;">
+      <div class="table-wrap">
+        <table>
+          <thead>
+            <tr><th>Block / List</th><th>Open</th><th>Closed</th><th>Rejected</th><th>Overdue</th><th>Added</th></tr>
+          </thead>
+          <tbody id="blockListRows"></tbody>
+        </table>
+      </div>
+      <p class="hint">Snag a whole block — use <strong>+ List</strong> on a block for a new titled list, pinned on the block's own drawings, with each item optionally tagged to one of its plots.</p>
+    </div>
+  </div>
+
   <h3 class="display-font" id="plotsHeading" style="font-size:1.1rem; margin-bottom:1rem; display:none;">Plots</h3>
   <div class="card">
     <div class="table-wrap">
@@ -61,8 +79,8 @@
 </div>
 
 <script type="module">
-  import { supabase } from "./js/supabase-client.js?v=d399214157";
-  import { requireAuth, renderHeader, getParam, escapeHtml, formatDate, comparePlotNumbers, categoriseSnag } from "./js/app.js?v=d399214157";
+  import { supabase } from "./js/supabase-client.js?v=8eaeaea03d";
+  import { requireAuth, renderHeader, getParam, escapeHtml, formatDate, comparePlotNumbers, categoriseSnag, blockSnagLabel } from "./js/app.js?v=8eaeaea03d";
 
   await requireAuth();
   const projectId = getParam("project");
@@ -108,6 +126,25 @@
   }
   document.getElementById("newGeneralListBtn").addEventListener("click", createGeneralList);
 
+  // v112: a new titled list for a whole block (only editors can create
+  // lists). Titled by hand like a general list, suggesting the block's
+  // name — readers who can't see blocks still get a name from it.
+  let blockNameById = {};
+  async function createBlockList(blockId) {
+    const today = new Date().toLocaleDateString("en-GB", { day: "numeric", month: "short", year: "numeric" });
+    const title = prompt("List name:", `${blockNameById[blockId] || "Block"} - ${today}`);
+    if (!title || !title.trim()) return;
+    const { data: { user } } = await supabase.auth.getUser();
+    const { data: created, error } = await supabase
+      .from("snag_lists")
+      .insert({ project_id: projectId, plot_id: null, block_id: blockId, title: title.trim(), created_by: user.id })
+      .select()
+      .single();
+    if (error) { alert(`Could not create list: ${error.message}`); return; }
+    window.location.href = `snag-list-edit.html?id=${created.id}`;
+  }
+  window.createBlockList = createBlockList;
+
   async function load() {
     const { data: project } = await supabase.from("projects").select("name").eq("id", projectId).single();
     renderHeader([
@@ -116,10 +153,13 @@
       { label: "Snagging" },
     ]);
 
-    const [{ data: plots }, { data: lists }, { data: items }] = await Promise.all([
+    const [{ data: plots }, { data: lists }, { data: items }, { data: blocks }] = await Promise.all([
       supabase.from("plots").select("*").eq("project_id", projectId),
-      supabase.from("snag_lists").select("id, plot_id, title, created_at").eq("project_id", projectId),
+      supabase.from("snag_lists").select("id, plot_id, block_id, title, created_at").eq("project_id", projectId),
       supabase.from("snag_items").select("snag_list_id, status, due_date").eq("project_id", projectId),
+      // Editor-read only (RLS): a snagging-only member gets [] here and
+      // sees just the block lists that already exist, by their titles.
+      supabase.from("blocks").select("id, block_name, created_at").eq("project_id", projectId),
     ]);
 
     const counts = {};
@@ -130,7 +170,7 @@
     });
 
     // ─── General (not-plot-specific) lists ───────────────────────
-    const generalLists = (lists || []).filter((l) => !l.plot_id).sort((a, b) => b.created_at.localeCompare(a.created_at));
+    const generalLists = (lists || []).filter((l) => !l.plot_id && !l.block_id).sort((a, b) => b.created_at.localeCompare(a.created_at));
     if (generalLists.length) {
       document.getElementById("generalListsSection").style.display = "block";
       document.getElementById("generalListRows").innerHTML = generalLists.map((l) => {
@@ -145,6 +185,52 @@
             <td>${formatDate(l.created_at?.slice(0, 10))}</td>
           </tr>
         `;
+      }).join("");
+    }
+
+    // ─── Block lists (v112) ───────────────────────────────────────
+    // One heading row per block ("Flats 14-19 (Plots 14–19)", with
+    // + List), then that block's lists, newest first. Blocks are
+    // editor-read only: a snagging-only member gets just the blocks that
+    // already have lists, named from a list's title, and no + List.
+    const plotNumbersByBlock = {};
+    (plots || []).forEach((p) => { if (p.block_id) (plotNumbersByBlock[p.block_id] = plotNumbersByBlock[p.block_id] || []).push(p.plot_number); });
+    const listsByBlock = {};
+    (lists || []).forEach((l) => { if (l.block_id) (listsByBlock[l.block_id] = listsByBlock[l.block_id] || []).push(l); });
+    const blockGroups = [];
+    (blocks || []).forEach((b) => {
+      blockNameById[b.id] = b.block_name;
+      blockGroups.push({ blockId: b.id, label: blockSnagLabel(b.block_name, plotNumbersByBlock[b.id] || []), canAdd: true });
+    });
+    Object.keys(listsByBlock).forEach((blockId) => {
+      if (blockNameById[blockId]) return;
+      const oldest = listsByBlock[blockId].slice().sort((a, b) => a.created_at.localeCompare(b.created_at))[0];
+      blockGroups.push({ blockId, label: blockSnagLabel(oldest.title, plotNumbersByBlock[blockId] || []), canAdd: false });
+    });
+    if (blockGroups.length) {
+      blockGroups.sort((a, b) => comparePlotNumbers(a.label, b.label));
+      document.getElementById("blockListsSection").style.display = "block";
+      document.getElementById("blockListRows").innerHTML = blockGroups.map((g) => {
+        const groupLists = (listsByBlock[g.blockId] || []).slice().sort((a, b) => b.created_at.localeCompare(a.created_at));
+        const head = `
+          <tr class="block-group-row" data-block-id="${g.blockId}">
+            <td colspan="6"><strong>${escapeHtml(g.label)}</strong>
+              ${g.canAdd ? `<button type="button" class="btn btn-outline btn-sm" style="margin-left:0.6rem;" onclick="createBlockList('${g.blockId}')">+ List</button>` : ""}
+              ${groupLists.length ? "" : `<span class="hint" style="margin-left:0.6rem;">No lists yet</span>`}
+            </td>
+          </tr>`;
+        return head + groupLists.map((l) => {
+          const c = counts[l.id] || { open: 0, closed: 0, rejected: 0, overdue: 0 };
+          return `
+          <tr class="row-link block-list-row" data-list-id="${l.id}" onclick="window.location.href='snag-list-edit.html?id=${l.id}'">
+            <td style="padding-left:1.5rem;">${escapeHtml(l.title)}</td>
+            <td><span class="badge badge-red">${c.open}</span></td>
+            <td><span class="badge badge-green">${c.closed}</span></td>
+            <td><span class="badge badge-grey">${c.rejected}</span></td>
+            <td>${c.overdue ? `<span class="badge badge-red">${c.overdue}</span>` : "—"}</td>
+            <td>${formatDate(l.created_at?.slice(0, 10))}</td>
+          </tr>`;
+        }).join("");
       }).join("");
     }
 

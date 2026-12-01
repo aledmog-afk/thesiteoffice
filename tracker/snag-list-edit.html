@@ -3,12 +3,12 @@
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
-<script src="js/theme-init.js?v=d399214157"></script>
+<script src="js/theme-init.js?v=8eaeaea03d"></script>
 <link rel="icon" type="image/svg+xml" href="favicon.svg">
 <title>Snag List – The Site Office</title>
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link href="https://fonts.googleapis.com/css2?family=Barlow+Condensed:wght@600;700;800&family=Barlow:wght@400;500;600&display=swap" rel="stylesheet">
-<link rel="stylesheet" href="css/app.css?v=d399214157">
+<link rel="stylesheet" href="css/app.css?v=8eaeaea03d">
 </head>
 <body>
 <div id="site-header"></div>
@@ -172,10 +172,10 @@
 <input type="file" id="completionPhotoInput" accept="image/*" style="display:none;">
 
 <script type="module">
-  import { supabase } from "./js/supabase-client.js?v=d399214157";
-  import { requireAuth, fillSitePhotoImages, renderHeader, getParam, escapeHtml, formatDate, showError, clearError, uploadImage, todayISO, comparePlotNumbers, SNAG_PRIORITIES, SNAG_PRIORITY_LABEL, SNAG_PRIORITY_BADGE, SNAG_STATUS_LABEL, SNAG_STATUS_BADGE, SNAG_ROOMS, SNAG_TRADES, getOrgCustomTrades, addOrgCustomTrade, getOrgCustomSnagDescriptions, addOrgCustomSnagDescription, categoriseSnag, assignSnag, verifySnag, unverifySnag, completeSnagWithPhoto, closeSnagWithEvidence, submitSnagForReview, approveSnagReview, rejectSnagReview, getSnagPhotos, addSnagPhoto, deleteSnagPhoto, getSnagCompletionPhotoCounts, createActionFromSnag, ACTION_STATUS_LABEL, ACTION_STATUS_BADGE, saveFileToDevice, deviceSavePhotoFilename, deviceSaveStatusLabel, moveSnagItemsToPlot, getProjectDrawings, getSnagDrawingPin, getDrawing, createDrawingPin, DRAWING_STOREYS, getSitePhotoUrl } from "./js/app.js?v=d399214157";
+  import { supabase } from "./js/supabase-client.js?v=8eaeaea03d";
+  import { requireAuth, fillSitePhotoImages, renderHeader, getParam, escapeHtml, formatDate, showError, clearError, uploadImage, todayISO, comparePlotNumbers, SNAG_PRIORITIES, SNAG_PRIORITY_LABEL, SNAG_PRIORITY_BADGE, SNAG_STATUS_LABEL, SNAG_STATUS_BADGE, SNAG_ROOMS, SNAG_TRADES, getOrgCustomTrades, addOrgCustomTrade, getOrgCustomSnagDescriptions, addOrgCustomSnagDescription, categoriseSnag, assignSnag, verifySnag, unverifySnag, completeSnagWithPhoto, closeSnagWithEvidence, submitSnagForReview, approveSnagReview, rejectSnagReview, getSnagPhotos, addSnagPhoto, deleteSnagPhoto, getSnagCompletionPhotoCounts, createActionFromSnag, ACTION_STATUS_LABEL, ACTION_STATUS_BADGE, saveFileToDevice, deviceSavePhotoFilename, deviceSaveStatusLabel, moveSnagItemsToPlot, getProjectDrawings, getSnagDrawingPin, getDrawing, createDrawingPin, DRAWING_STOREYS, getSitePhotoUrl } from "./js/app.js?v=8eaeaea03d";
 
-  import { drawingCoversPlot } from "./js/app.js?v=d399214157";
+  import { drawingCoversPlot, blockSnagLabel } from "./js/app.js?v=8eaeaea03d";
   await requireAuth();
   const listId = getParam("id");
   if (!listId) window.location.href = "dashboard.html";
@@ -195,6 +195,12 @@
   let originalPhotoFile = null;
   let deviceSaveStatus = null;
   let isGeneralList = false;
+  // v112: a block list (snag_lists.block_id) covers a whole block of
+  // flats. Like a general list, each item can carry its own plot tag
+  // (snag_items.plot_id) — but only one of the block's own plots, or
+  // none for the whole block (enforced server-side too).
+  let isBlockList = false;
+  let itemsTagPlot = false; // general or block list: the Plot field/column is shown
   let plotsById = {};
   let plotBlockById = {}; // plot id -> block id (or null), so the pin picker can offer the plot's own block drawings
   let members = []; // { user_id, email, role } — every project member is a legitimate snag assignee
@@ -399,9 +405,13 @@
   //     one place a plot without its own drawings can still be pinned.
   // A snag with no plot (a general list's "External / Site-wide" item)
   // gets the site-wide drawing only; picking a plot re-filters.
+  // v112: an untagged item on a block list is the whole block — its
+  // block's drawings and the site drawing (drawingCoversPlot()'s
+  // whole-block scope); tagging it with one of the block's plots adds
+  // that plot's own drawings, exactly as for a plot.
   function pinDrawingsFor(plotId) {
     const pinnable = projectDrawings.filter((d) => d.current_page);
-    const blockId = plotId ? (plotBlockById[plotId] || null) : null;
+    const blockId = plotId ? (plotBlockById[plotId] || null) : (isBlockList ? snagList.block_id : null);
     const covers = (d) => drawingCoversPlot(d, plotId, blockId);
     const plotDrawings = pinnable.filter((d) => d.scope === "plot_storey" && covers(d));
     const blockDrawings = pinnable.filter((d) => d.scope === "block_storey" && covers(d));
@@ -484,7 +494,9 @@
         ? "No drawings uploaded for this project yet."
         : plotId
           ? "No drawings for this plot yet."
-          : "No site-wide drawing yet. Choose a plot to pin on its drawings.";
+          : isBlockList
+            ? "No drawings for this block yet."
+            : "No site-wide drawing yet. Choose a plot to pin on its drawings.";
       noDrawingsHint.style.display = "block";
       picker.style.display = "none";
       selectedPinDrawing = null;
@@ -498,7 +510,7 @@
     select.innerHTML =
       (plotHasNoDrawings ? `<option value="">No drawings for this plot</option>` : "") +
       group("This plot", plotDrawings) +
-      group("This plot's block", blockDrawings) +
+      group(isBlockList && !plotId ? "This block" : "This plot's block", blockDrawings) +
       group("Site-wide", siteDrawings);
     const initialId = plotHasNoDrawings ? "" : pinDrawingOptions[0].id;
     select.value = initialId;
@@ -514,7 +526,7 @@
   // drawings whenever it changes — unless this item already has a pin
   // (read-only), in which case the picker isn't showing at all.
   document.getElementById("itemPlot").addEventListener("change", () => {
-    if (!isGeneralList || document.getElementById("pinWrap").style.display === "none") return;
+    if (!itemsTagPlot || document.getElementById("pinWrap").style.display === "none") return;
     const pickerShowing = document.getElementById("pinPicker").style.display !== "none" || document.getElementById("noDrawingsHint").style.display !== "none";
     if (!pickerShowing) return;
     const editingId = document.getElementById("editingId").value;
@@ -553,14 +565,14 @@
       return;
     }
 
-    const plotId = isGeneralList ? (s.plot_id || null) : snagList.plot_id;
+    const plotId = itemsTagPlot ? (s.plot_id || null) : snagList.plot_id;
     renderPinPicker(plotId, true);
   }
 
   function openForAdd() {
     snagForm.reset();
     document.getElementById("editingId").value = "";
-    if (isGeneralList) document.getElementById("itemPlot").value = "";
+    if (itemsTagPlot) document.getElementById("itemPlot").value = "";
     locationOtherInput.style.display = "none";
     locationOtherInput.required = false;
     tradeOtherInput.style.display = "none";
@@ -585,14 +597,14 @@
     document.getElementById("pinStatus").textContent = "";
     selectedPinDrawing = null;
     pendingPinCoords = null;
-    const addPlotId = isGeneralList ? (document.getElementById("itemPlot").value || null) : snagList.plot_id;
+    const addPlotId = itemsTagPlot ? (document.getElementById("itemPlot").value || null) : snagList.plot_id;
     renderPinPicker(addPlotId, false);
     document.getElementById("saveBtn").textContent = "Add Item";
     snagCard.style.display = "block";
   }
   async function openForEdit(s) {
     document.getElementById("editingId").value = s.id;
-    if (isGeneralList) document.getElementById("itemPlot").value = s.plot_id || "";
+    if (itemsTagPlot) document.getElementById("itemPlot").value = s.plot_id || "";
     // A room typed before this dropdown existed (or anything that
     // isn't an exact match to one of SNAG_ROOMS) pre-selects "Other"
     // with its own real value shown, rather than silently losing it.
@@ -763,7 +775,7 @@
       if (!pv) { showError(errorBox, { message: "Choose which company this snag is for, or 'Not assigned yet'." }); return; }
       payload.party_id = pv === "__none__" ? null : pv;
     }
-    if (isGeneralList) payload.plot_id = document.getElementById("itemPlot").value || null;
+    if (itemsTagPlot) payload.plot_id = document.getElementById("itemPlot").value || null;
     try {
       let newSnagId = null;
       if (editingId) {
@@ -1046,7 +1058,7 @@
 
   function render() {
     const selectAllTh = `<th><input type="checkbox" id="selectAllCheckbox" title="Select all" onchange="toggleSelectAll(this.checked)"></th>`;
-    if (isGeneralList) {
+    if (itemsTagPlot) {
       document.getElementById("tableHead").innerHTML = `<tr>${selectAllTh}<th>#</th><th>Plot</th><th>Location</th><th>Description</th><th>Trade</th><th>Priority</th><th>Company</th><th>Assigned</th><th>Due</th><th>Status</th><th></th></tr>`;
     } else {
       document.getElementById("tableHead").innerHTML = `<tr>${selectAllTh}<th>#</th><th>Location</th><th>Description</th><th>Trade</th><th>Priority</th><th>Company</th><th>Assigned</th><th>Due</th><th>Status</th><th></th></tr>`;
@@ -1067,7 +1079,7 @@
       <tr>
         <td><input type="checkbox" ${selectedIds.has(s.id) ? "checked" : ""} onchange="toggleSelect('${s.id}', this.checked)"></td>
         <td>${s.item_no}</td>
-        ${isGeneralList ? `<td>${s.plot_id ? escapeHtml(plotsById[s.plot_id] || "—") : "External / Site-wide"}</td>` : ""}
+        ${itemsTagPlot ? `<td>${s.plot_id ? escapeHtml(plotsById[s.plot_id] || "—") : (isBlockList ? "Whole block" : "External / Site-wide")}</td>` : ""}
         <td>${escapeHtml(s.location)}</td>
         <td>${escapeHtml(s.description)}${s.photo_url ? ' <span title="Has photo">📷</span>' : ""}${findingBadge}</td>
         <td>${escapeHtml(s.trade) || "—"}</td>
@@ -1129,10 +1141,26 @@
     const { data: list, error } = await supabase.from("snag_lists").select("*, projects(*), plots(*)").eq("id", listId).single();
     if (error) { document.getElementById("listTitle").textContent = "Snag list not found"; return; }
     snagList = list;
-    isGeneralList = !snagList.plot_id;
+    isBlockList = !snagList.plot_id && !!snagList.block_id;
+    isGeneralList = !snagList.plot_id && !isBlockList;
+    itemsTagPlot = isGeneralList || isBlockList;
     if (list.plots) plotBlockById[list.plots.id] = list.plots.block_id || null;
     const project = list.projects;
-    const plotLabel = list.plots ? `${list.plots.plot_number} – Snag List` : list.title;
+    // v112: a block list is titled by its block and the block's plots
+    // ("Flats 14-19 (Plots 14–19)"). blocks is editor-read only, so a
+    // snagging-only member gets just the list's own title (a block can
+    // have several lists, each titled by hand).
+    let blockPlots = [];
+    let blockLabel = null;
+    if (isBlockList) {
+      const [{ data: block }, { data: bPlots }] = await Promise.all([
+        supabase.from("blocks").select("id, block_name").eq("id", snagList.block_id).maybeSingle(),
+        supabase.from("plots").select("id, plot_number, block_id").eq("block_id", snagList.block_id),
+      ]);
+      blockPlots = (bPlots || []).slice().sort((a, b) => comparePlotNumbers(a.plot_number, b.plot_number));
+      blockLabel = block?.block_name ? blockSnagLabel(block.block_name, blockPlots.map((p) => p.plot_number)) : null;
+    }
+    const plotLabel = list.plots ? `${list.plots.plot_number} – Snag List` : isBlockList ? (blockLabel ? `${list.title} – ${blockLabel}` : list.title) : list.title;
 
     document.getElementById("listTitle").textContent = plotLabel;
     document.getElementById("projectSub").textContent = project.name;
@@ -1158,14 +1186,21 @@
       customDescriptions.forEach(addDescriptionOption);
     } catch { customDescriptions = []; }
 
-    if (isGeneralList) {
-      const { data: plots } = await supabase
-        .from("plots")
-        .select("id, plot_number, block_id")
-        .eq("project_id", snagList.project_id);
-      const sorted = (plots || []).slice().sort((a, b) => comparePlotNumbers(a.plot_number, b.plot_number));
+    if (itemsTagPlot) {
+      let sorted = blockPlots;
+      if (isGeneralList) {
+        const { data: plots } = await supabase
+          .from("plots")
+          .select("id, plot_number, block_id")
+          .eq("project_id", snagList.project_id);
+        sorted = (plots || []).slice().sort((a, b) => comparePlotNumbers(a.plot_number, b.plot_number));
+      }
       sorted.forEach((p) => { plotsById[p.id] = p.plot_number; plotBlockById[p.id] = p.block_id || null; });
       const itemPlot = document.getElementById("itemPlot");
+      if (isBlockList) {
+        itemPlot.options[0].textContent = "Whole block";
+        document.querySelector('label[for="itemPlot"]').textContent = "Plot (optional)";
+      }
       sorted.forEach((p) => {
         const opt = document.createElement("option");
         opt.value = p.id;
