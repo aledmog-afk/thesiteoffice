@@ -173,8 +173,9 @@
 
 <script type="module">
   import { supabase } from "./js/supabase-client.js";
-  import { requireAuth, renderHeader, getParam, escapeHtml, formatDate, showError, clearError, uploadImage, todayISO, comparePlotNumbers, SNAG_PRIORITIES, SNAG_PRIORITY_LABEL, SNAG_PRIORITY_BADGE, SNAG_STATUS_LABEL, SNAG_STATUS_BADGE, SNAG_ROOMS, SNAG_TRADES, getOrgCustomTrades, addOrgCustomTrade, getOrgCustomSnagDescriptions, addOrgCustomSnagDescription, categoriseSnag, assignSnag, verifySnag, unverifySnag, completeSnagWithPhoto, closeSnagWithEvidence, submitSnagForReview, approveSnagReview, rejectSnagReview, getSnagPhotos, addSnagPhoto, deleteSnagPhoto, getSnagCompletionPhotoCounts, createActionFromSnag, ACTION_STATUS_LABEL, ACTION_STATUS_BADGE, saveFileToDevice, deviceSavePhotoFilename, deviceSaveStatusLabel, moveSnagItemsToPlot, getProjectDrawings, getSnagDrawingPin, getDrawing, createDrawingPin, DRAWING_STOREYS, getSitePhotoUrl } from "./js/app.js";
+  import { requireAuth, fillSitePhotoImages, renderHeader, getParam, escapeHtml, formatDate, showError, clearError, uploadImage, todayISO, comparePlotNumbers, SNAG_PRIORITIES, SNAG_PRIORITY_LABEL, SNAG_PRIORITY_BADGE, SNAG_STATUS_LABEL, SNAG_STATUS_BADGE, SNAG_ROOMS, SNAG_TRADES, getOrgCustomTrades, addOrgCustomTrade, getOrgCustomSnagDescriptions, addOrgCustomSnagDescription, categoriseSnag, assignSnag, verifySnag, unverifySnag, completeSnagWithPhoto, closeSnagWithEvidence, submitSnagForReview, approveSnagReview, rejectSnagReview, getSnagPhotos, addSnagPhoto, deleteSnagPhoto, getSnagCompletionPhotoCounts, createActionFromSnag, ACTION_STATUS_LABEL, ACTION_STATUS_BADGE, saveFileToDevice, deviceSavePhotoFilename, deviceSaveStatusLabel, moveSnagItemsToPlot, getProjectDrawings, getSnagDrawingPin, getDrawing, createDrawingPin, DRAWING_STOREYS, getSitePhotoUrl } from "./js/app.js";
 
+  import { drawingCoversPlot } from "./js/app.js";
   await requireAuth();
   const listId = getParam("id");
   if (!listId) window.location.href = "dashboard.html";
@@ -342,7 +343,8 @@
         <button type="button" class="btn btn-outline btn-sm" id="savePhotoDeviceBtn" ${deviceSaveStatus === "saving" ? "disabled" : ""}>Save to Device</button>
         <span class="hint" id="savePhotoDeviceStatus">${escapeHtml(deviceSaveStatusLabel(deviceSaveStatus))}</span>
       </div>` : "";
-    photoGrid.innerHTML = `<div class="photo-thumb"><img src="${photoUrl}"></div>${saveHtml}`;
+    photoGrid.innerHTML = `<div class="photo-thumb"><img data-site-photo-src="${escapeHtml(photoUrl)}" alt=""></div>${saveHtml}`;
+    fillSitePhotoImages(photoGrid);
     if (originalPhotoFile) {
       document.getElementById("savePhotoDeviceBtn").addEventListener("click", async () => {
         deviceSaveStatus = "saving";
@@ -363,10 +365,11 @@
     const grid = document.getElementById(kind === "problem" ? "problemPhotoGrid" : "completionEvidenceGrid");
     grid.innerHTML = extraPhotos[kind].map((p) => `
       <div class="photo-thumb" style="position:relative;">
-        <img src="${p.photo_url}">
+        <img data-site-photo-src="${escapeHtml(p.photo_url)}" alt="">
         <button type="button" class="btn btn-danger btn-sm" style="position:absolute; top:2px; right:2px;" onclick="removeExtraPhoto('${p.id}', '${kind}')">×</button>
       </div>
     `).join("");
+    fillSitePhotoImages(grid);
   }
 
   async function removeExtraPhoto(photoId, kind) {
@@ -399,8 +402,9 @@
   function pinDrawingsFor(plotId) {
     const pinnable = projectDrawings.filter((d) => d.current_page);
     const blockId = plotId ? (plotBlockById[plotId] || null) : null;
-    const plotDrawings = plotId ? pinnable.filter((d) => d.scope === "plot_storey" && d.plot_id === plotId) : [];
-    const blockDrawings = blockId ? pinnable.filter((d) => d.scope === "block_storey" && d.block_id === blockId) : [];
+    const covers = (d) => drawingCoversPlot(d, plotId, blockId);
+    const plotDrawings = pinnable.filter((d) => d.scope === "plot_storey" && covers(d));
+    const blockDrawings = pinnable.filter((d) => d.scope === "block_storey" && covers(d));
     const siteDrawings = pinnable.filter((d) => d.scope === "site");
     return { plotDrawings, blockDrawings, siteDrawings, projectHasDrawings: pinnable.length > 0 };
   }

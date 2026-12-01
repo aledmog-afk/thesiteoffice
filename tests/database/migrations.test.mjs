@@ -348,7 +348,7 @@ test("Inspections: tables, indexes, triggers and RLS policies are idempotent acr
     assert.equal(findingTriggers.rows[0].n, 2, "exactly 2 triggers on inspection_findings (before-write + audit), never duplicated");
 
     const photoTriggers = await client.query("select count(*)::int as n from pg_trigger where tgrelid = 'public.inspection_finding_photos'::regclass and tgname like 'trg_%'");
-    assert.equal(photoTriggers.rows[0].n, 1, "v110: exactly 1 trigger (before-write, validating plot_id's own project) — still no audit trigger, never duplicated");
+    assert.equal(photoTriggers.rows[0].n, 1, "v111: exactly 1 trigger (before-write, validating plot_id's own project) — still no audit trigger, never duplicated");
 
     const inspectionPolicies = await client.query("select count(*)::int as n from pg_policies where tablename = 'inspections'");
     assert.equal(inspectionPolicies.rows[0].n, 7) /* v62: + 3 capability policies */;
@@ -360,7 +360,7 @@ test("Inspections: tables, indexes, triggers and RLS policies are idempotent acr
     assert.equal(photoPolicies.rows[0].n, 7, "[v62: + 4 capability policies] inspection_finding_photos has select/insert/delete only, no update policy");
 
     const indexes = await client.query("select count(*)::int as n from pg_indexes where tablename in ('inspections', 'inspection_findings', 'inspection_finding_photos') and indexname like '%_idx'");
-    assert.equal(indexes.rows[0].n, 12, "3 on inspections + 6 on inspection_findings + 3 on inspection_finding_photos (external DB review, v56, added org_id_idx/plot_id_idx/project_id_idx; v110 added plot_idx), never duplicated");
+    assert.equal(indexes.rows[0].n, 12, "3 on inspections + 6 on inspection_findings + 3 on inspection_finding_photos (external DB review, v56, added org_id_idx/plot_id_idx/project_id_idx; v111 added plot_idx), never duplicated");
 
     await client.end();
   } finally {
@@ -1450,6 +1450,39 @@ test("v109: get_unattached_diary_entries() stays a single security definer funct
     assert.match(fns.rows[0].def, /u\.email::text/, "the v109 cast must be the definition that wins");
     assert.equal(fns.rows[0].auth_exec, true);
     assert.equal(fns.rows[0].anon_exec, false);
+
+    await client.end();
+  } finally {
+    await dropTestDatabase(db);
+  }
+});
+
+test("v110: the weekly_reports delete policy stays a single status-guarded policy across repeated re-application", async () => {
+  const db = "tracker_test_v110_idempotent";
+  await createTestDatabase(db);
+  try {
+    const client = adminClient(db);
+    await client.connect();
+    await runSqlFile(client, MOCK_SETUP);
+    for (let i = 0; i < 3; i++) {
+      await runSqlFile(client, CURRENT_SCHEMA);
+    }
+    const migration = path.join(__dirname, "../../sql/migrations/v110_weekly_reports_locked_delete.sql");
+    await runSqlFile(client, migration);
+    await runSqlFile(client, migration);
+
+    const { rows } = await client.query("select policyname, qual from pg_policies where schemaname = 'public' and tablename = 'weekly_reports' and cmd = 'DELETE'");
+    assert.equal(rows.length, 1, "exactly one delete policy — never a leftover permissive one OR'd alongside");
+    assert.equal(rows[0].policyname, "editors delete weekly_reports");
+    assert.match(rows[0].qual, /is_project_editor\(project_id\)/);
+    assert.match(rows[0].qual, /'approved'/);
+    assert.match(rows[0].qual, /'issued'/);
+
+    // The standalone file and the schema.sql v110 section carry the same statements.
+    const fs = await import("node:fs");
+    const body = (txt) => txt.slice(txt.indexOf("drop policy if exists \"authenticated delete weekly_reports\""));
+    const schemaTxt = fs.readFileSync(CURRENT_SCHEMA, "utf8");
+    assert.equal(body(schemaTxt.slice(schemaTxt.indexOf("-- v110 ADDITIONS"))), body(fs.readFileSync(migration, "utf8")));
 
     await client.end();
   } finally {

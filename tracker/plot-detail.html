@@ -190,7 +190,7 @@
 
 <script type="module">
   import { supabase } from "./js/supabase-client.js";
-  import { requireAuth, renderHeader, getParam, escapeHtml, showError, clearError, uploadImage, plotProgressMode, PLOT_STAGE_SOURCE_LABEL, formatDate, formatDateTime, historyActorName, getPlotHandoverReadiness, PLOT_READINESS_LABEL, PLOT_READINESS_BADGE, RFI_STATUS_BADGE, SNAG_STATUS_LABEL, SNAG_STATUS_BADGE, confirmPlotHandover, getPlotHandoverConfirmation, requestPlotHandoverShare, revokePlotHandoverShare, getPlotHandoverShares, buildPlotHandoverShareUrl, PLOT_HANDOVER_SHARE_STATUS_LABEL, PLOT_HANDOVER_SHARE_STATUS_BADGE, generatePlotHandoverPdfBlob, saveFileToDevice, deviceSaveStatusLabel } from "./js/app.js";
+  import { requireAuth, fillSitePhotoImages, renderHeader, getParam, escapeHtml, showError, clearError, uploadImage, plotProgressMode, PLOT_STAGE_SOURCE_LABEL, formatDate, formatDateTime, historyActorName, getPlotHandoverReadiness, PLOT_READINESS_LABEL, PLOT_READINESS_BADGE, RFI_STATUS_BADGE, SNAG_STATUS_LABEL, SNAG_STATUS_BADGE, confirmPlotHandover, getPlotHandoverConfirmation, requestPlotHandoverShare, revokePlotHandoverShare, getPlotHandoverShares, buildPlotHandoverShareUrl, PLOT_HANDOVER_SHARE_STATUS_LABEL, PLOT_HANDOVER_SHARE_STATUS_BADGE, generatePlotHandoverPdfBlob, saveFileToDevice, deviceSaveStatusLabel } from "./js/app.js";
 
   await requireAuth();
   const plotId = getParam("id");
@@ -539,7 +539,7 @@
           </select>
         </td>
         <td class="file-row">
-          ${doc.file_url ? `<a class="file-link" href="${doc.file_url}" target="_blank">📄 ${escapeHtml(doc.file_name || "View file")}</a><br>` : ""}
+          ${doc.file_url ? `<a class="file-link" data-site-photo-href="${escapeHtml(doc.file_url)}" data-unavailable-text="File unavailable" target="_blank" rel="noopener">📄 ${escapeHtml(doc.file_name || "View file")}</a><br>` : ""}
           <input type="file" data-doc-id="${doc.id}" accept="application/pdf,image/*">
         </td>
         <td>${doc.is_custom ? `<button type="button" class="btn btn-outline btn-sm" data-remove-doc="${doc.id}">Remove</button>` : ""}</td>
@@ -597,6 +597,7 @@
     const el = document.querySelector(`tr[data-doc-id="${doc.id}"]`);
     el.outerHTML = docRowHtml(doc);
     wireDocRow(doc);
+    fillSitePhotoImages(document.querySelector(`tr[data-doc-id="${doc.id}"]`));
   }
 
   async function loadDocs() {
@@ -612,6 +613,8 @@
     }
     document.getElementById("docRows").innerHTML = data.map(docRowHtml).join("");
     data.forEach(wireDocRow);
+    // Handover files: signed URL in href before use, never the raw key.
+    fillSitePhotoImages(document.getElementById("docRows"));
   }
 
   document.getElementById("addDocBtn").addEventListener("click", async () => {

@@ -1,4 +1,4 @@
-// v110: inspection-detail.html — each finding photo can carry its own
+// v111: inspection-detail.html — each finding photo can carry its own
 // description and plot number, set at the moment it's uploaded (read
 // from the pair of fields sitting next to "Add Photo"), mirroring
 // weekly report's own photo-gallery convention. A finding's existing
