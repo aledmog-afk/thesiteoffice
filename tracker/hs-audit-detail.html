@@ -192,8 +192,9 @@
     document.getElementById("externalCard").style.display = "block";
     const row = document.getElementById("externalFileRow");
     row.innerHTML = audit.file_url
-      ? `<a class="file-link" href="${audit.file_url}" target="_blank">📄 ${escapeHtml(audit.file_name || "View file")}</a>`
+      ? `<a class="file-link" data-site-photo-href="${escapeHtml(audit.file_url)}" data-unavailable-text="File unavailable" target="_blank" rel="noopener">📄 ${escapeHtml(audit.file_name || "View file")}</a>`
       : `<span class="hint">No file uploaded yet.</span>`;
+    fillSitePhotoImages(row);
   }
 
   document.getElementById("externalReplaceInput")?.addEventListener("change", async (e) => {

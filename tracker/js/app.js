@@ -459,8 +459,19 @@ export async function fillSitePhotoImages(root = document, client = supabase) {
       a.setAttribute("data-site-photo-ref", ref);
       a.setAttribute("href", href);
     } else {
+      // Never fall back to the raw key in href (it 404s against the page's
+      // own origin). A file link (data-unavailable-text) also says so in
+      // its visible text, not only on hover.
+      const text = a.getAttribute("data-unavailable-text");
       a.removeAttribute("href");
-      a.setAttribute("title", IMAGE_UNAVAILABLE_TEXT);
+      a.classList.add("link-unavailable");
+      a.setAttribute("title", text || IMAGE_UNAVAILABLE_TEXT);
+      if (text) {
+        const note = a.ownerDocument.createElement("span");
+        note.className = "hint";
+        note.textContent = ` (${text})`;
+        a.appendChild(note);
+      }
     }
   }
 }

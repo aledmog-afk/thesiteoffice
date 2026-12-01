@@ -143,7 +143,7 @@
         <thead><tr><th>Type</th><th>Conducted By</th><th>Date</th><th>Score</th><th>Flagged</th></tr></thead>
         <tbody>${list.map((a) => {
           const typeBadge = a.audit_type === "internal" ? `<span class="badge badge-blue">Internal</span>` : `<span class="badge badge-grey">External</span>`;
-          const score = a.audit_type === "internal" ? (a.score_pct === null ? "—" : `${a.score_pct}%`) : (a.file_url ? `<a href="${a.file_url}" target="_blank">📄 ${escapeHtml(a.file_name || "View file")}</a>` : "—");
+          const score = a.audit_type === "internal" ? (a.score_pct === null ? "—" : `${a.score_pct}%`) : (a.file_url ? `<a data-site-photo-href="${escapeHtml(a.file_url)}" data-unavailable-text="File unavailable" target="_blank" rel="noopener">📄 ${escapeHtml(a.file_name || "View file")}</a>` : "—");
           const flagged = a.audit_type === "internal" ? (a.flagged_count > 0 ? `<span class="badge badge-red">${a.flagged_count}</span>` : "0") : "—";
           return `<tr><td>${typeBadge}</td><td>${escapeHtml(a.conducted_by) || "—"}</td><td>${formatDate(a.conducted_date)}</td><td>${score}</td><td>${flagged}</td></tr>`;
         }).join("")}</tbody>
