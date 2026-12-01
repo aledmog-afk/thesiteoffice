@@ -176,6 +176,26 @@ test("locking: content cannot be edited while a report is issued", async () => {
   }
 });
 
+// Batch A item 1 finding: the database does NOT yet refuse DELETE of an
+// approved/issued report. weekly_reports_before_write() is a BEFORE
+// INSERT OR UPDATE trigger only, and "editors delete weekly_reports"
+// lets any project editor delete any report. The app itself has no
+// Delete-report button anywhere, so this is only reachable by calling
+// the API directly. Closing it needs a migration, which needs Aled's
+// sign-off first — so this is recorded as a `todo` (reported, never
+// fails the run) until that migration lands and flips it to a normal test.
+test("locking: an issued report cannot be deleted", { todo: "not enforced yet — needs a BEFORE DELETE guard (migration awaiting sign-off)" }, async () => {
+  const ownerA = await userClient(DB, OWNER_A);
+  try {
+    const r = await createReport(ownerA);
+    for (const s of ["reviewed", "approved", "issued"]) await ownerA.query("update public.weekly_reports set status = $2 where id = $1", [r.id, s]);
+    const res = await ownerA.query("delete from public.weekly_reports where id = $1", [r.id]).catch((e) => e);
+    assert.ok(res instanceof Error || res.rowCount === 0, "deleting an issued report must be refused");
+  } finally {
+    await ownerA.end();
+  }
+});
+
 test("locking: attempting to approve WHILE also sneaking in a content edit in the same statement is rejected", async () => {
   const ownerA = await userClient(DB, OWNER_A);
   try {
