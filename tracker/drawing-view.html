@@ -121,7 +121,7 @@
     requireAuth, renderHeader, getParam, escapeHtml, formatDate, formatDateTime, showError, clearError, uploadImage, todayISO,
     SNAG_PRIORITY_LABEL, SNAG_PRIORITY_BADGE, SNAG_STATUS_LABEL, SNAG_STATUS_BADGE,
     getDrawing, getDrawingRevisionHistory, getDrawingPins, createDrawingPin,
-    uploadAndRasterizeDrawing, assignDrawingPage, DRAWING_STOREYS, getSitePhotoUrl, getSitePhotoUrls,
+    uploadAndRasterizeDrawing, assignDrawingPage, DRAWING_STOREYS, drawingCoversPlot, getSitePhotoUrl, getSitePhotoUrls,
   } from "./js/app.js";
 
   await requireAuth();
@@ -205,11 +205,40 @@
     document.getElementById("pinType").value = "snag";
     showPinForm("snag");
 
-    const { data: lists } = await supabase.from("snag_lists").select("id, title").eq("project_id", drawing.project_id).order("created_at", { ascending: false });
-    document.getElementById("snagList").innerHTML = (lists || []).map((l) => `<option value="${l.id}">${escapeHtml(l.title)}</option>`).join("") + `<option value="__new__">+ New snag list…</option>`;
+    // Only the snag lists / open snags this drawing covers (same rule as
+    // snag-list-edit.html's pin picker, drawingCoversPlot()): a plot
+    // drawing → that plot's list, a block drawing → the lists of the plots
+    // in its block, a site drawing → every list. A snag's plot is its
+    // list's plot, or its own plot tag when it's on a general list.
+    const isSite = drawing.scope === "site";
+    let plotBlockById = {};
+    if (!isSite) {
+      const { data: plots } = await supabase.from("plots").select("id, block_id").eq("project_id", drawing.project_id);
+      plotBlockById = Object.fromEntries((plots || []).map((p) => [p.id, p.block_id || null]));
+    }
+    const covers = (plotId) => isSite || (!!plotId && drawingCoversPlot(drawing, plotId, plotBlockById[plotId]));
+    const coveredPlotIds = Object.keys(plotBlockById).filter(covers);
+
+    const { data: allLists } = await supabase.from("snag_lists").select("id, title, plot_id").eq("project_id", drawing.project_id).order("created_at", { ascending: false });
+    const lists = (allLists || []).filter((l) => isSite || covers(l.plot_id));
+    // A new list from here has no plot, so it's only offered on a site
+    // drawing — every plot already has its own list (seed_plot_defaults,
+    // one per plot), which is what a plot/block drawing offers instead.
+    document.getElementById("snagList").innerHTML = lists.map((l) => `<option value="${l.id}">${escapeHtml(l.title)}</option>`).join("") +
+      (isSite ? `<option value="__new__">+ New snag list…</option>` : (lists.length ? "" : `<option value="" disabled selected>No snag list for this drawing's plot(s)</option>`));
     document.getElementById("snagLocation").value = drawing.title || "";
 
-    const { data: openSnags } = await supabase.from("snag_items").select("id, location, description").eq("project_id", drawing.project_id).eq("status", "open").order("raised_date", { ascending: false }).limit(50);
+    let openSnags = [];
+    if (isSite) {
+      ({ data: openSnags } = await supabase.from("snag_items").select("id, location, description").eq("project_id", drawing.project_id).eq("status", "open").order("raised_date", { ascending: false }).limit(50));
+    } else if (lists.length || coveredPlotIds.length) {
+      const orParts = [];
+      if (lists.length) orParts.push(`snag_list_id.in.(${lists.map((l) => l.id).join(",")})`);
+      if (coveredPlotIds.length) orParts.push(`plot_id.in.(${coveredPlotIds.join(",")})`);
+      const listPlot = Object.fromEntries((allLists || []).map((l) => [l.id, l.plot_id || null]));
+      const { data } = await supabase.from("snag_items").select("id, location, description, plot_id, snag_list_id").eq("project_id", drawing.project_id).eq("status", "open").or(orParts.join(",")).order("raised_date", { ascending: false }).limit(200);
+      openSnags = (data || []).filter((s) => covers(listPlot[s.snag_list_id] || s.plot_id)).slice(0, 50);
+    }
     document.getElementById("snagExisting").innerHTML = `<option value="">+ Raise a new snag</option>` +
       (openSnags || []).map((s) => `<option value="${s.id}">${escapeHtml(s.location || s.description.slice(0, 40))}</option>`).join("");
     document.getElementById("snagNewFields").style.display = "block";
@@ -264,6 +293,7 @@
         const description = document.getElementById("snagDescription").value.trim();
         if (!location || !description) { showError(pinErrorBox, { message: "Location and description are required." }); return; }
         let snagListId = document.getElementById("snagList").value;
+        if (!snagListId) { showError(pinErrorBox, { message: "There's no snag list for this drawing's plot(s) to raise a snag on." }); return; }
         if (snagListId === "__new__") {
           const title = prompt("Name this snag list:", `Snag List – ${formatDate(todayISO())}`);
           if (!title) return;
