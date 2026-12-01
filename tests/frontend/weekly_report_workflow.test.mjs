@@ -311,6 +311,69 @@ test("weekly-report-form.html: Revise unlocks the form again", async () => {
   assert.equal(document.getElementById("lockedBanner").style.display, "none");
 });
 
+// ─── Locked reports hide Edit/Delete (batch A item 1) ───────────────
+
+function lockedReport(status, extra = {}) {
+  return {
+    id: "r1", project_id: "p1", week_starting: "2026-09-07", week_ending: "2026-09-11",
+    status, prepared_by: "Jane", programme_status: "on-track",
+    weather_days: [], labour_records: [], risk_items: [], statutory_milestones: [], photos: [],
+    commercial_items: [{ id: "ci1", title: "Extra drainage", type: "early_warning", cost_impact: null, time_impact_days: null }],
+    system_position: samplePosition(),
+    ...extra,
+  };
+}
+const ATTACHED_DIARY = [{ id: "d1", entry_date: "2026-09-08", body: "Scaffold up" }];
+
+function isHidden(window, el) {
+  return window.getComputedStyle(el).display === "none";
+}
+
+for (const status of ["approved", "issued"]) {
+  test(`weekly-report-form.html: an ${status} report hides Save, every Edit/Delete, diary Remove and the add rows, not just greys them out`, async () => {
+    const { document, window } = await runForm({
+      reportId: "r1",
+      existingReport: lockedReport(status),
+      extra: { getWeeklyReportDiaryEntries: async () => ATTACHED_DIARY, formatDate: (d) => d || "" },
+    });
+    await wait(40);
+    assert.ok(document.getElementById("reportForm").classList.contains("report-locked"));
+    assert.ok(isHidden(window, document.getElementById("saveBtn")), "Save Report must be hidden");
+    const edit = document.querySelector('#commercialItems [data-edit="ci1"]');
+    const del = document.querySelector('#commercialItems [data-delete="ci1"]');
+    assert.ok(edit && del, "the commercial item row still renders (read-only)");
+    assert.ok(isHidden(window, edit), "Edit must be hidden");
+    assert.ok(isHidden(window, del), "Delete must be hidden");
+    const remove = document.querySelector('[data-remove-diary="d1"]');
+    assert.ok(remove, "the attached diary entry still renders");
+    assert.ok(isHidden(window, remove), "diary Remove must be hidden");
+    assert.ok(isHidden(window, document.querySelector("#commercialItems .item-add-row")), "+ Add row must be hidden");
+    assert.ok(isHidden(window, document.getElementById("photoInput")), "photo upload must be hidden");
+    assert.ok(!isHidden(window, document.getElementById("reviseBtn")), "Revise stays visible — it's the way back to a draft");
+    assert.ok(!isHidden(window, document.getElementById("cancelBtn")), "Cancel (leave the page) stays visible");
+  });
+}
+
+test("weekly-report-form.html: a draft report keeps Save, Edit and Delete visible", async () => {
+  const { document, window } = await runForm({ reportId: "r1", existingReport: lockedReport("draft") });
+  await wait(40);
+  assert.ok(!document.getElementById("reportForm").classList.contains("report-locked"));
+  assert.ok(!isHidden(window, document.getElementById("saveBtn")));
+  assert.ok(!isHidden(window, document.querySelector('#commercialItems [data-edit="ci1"]')));
+  assert.ok(!isHidden(window, document.querySelector('#commercialItems [data-delete="ci1"]')));
+});
+
+test("weekly-report-form.html: Revise on a locked report brings Save and Edit/Delete back", async () => {
+  const existingReport = lockedReport("issued");
+  const { document, window } = await runForm({ reportId: "r1", existingReport, reviseWeeklyReport: async () => ({ ...existingReport, status: "draft" }) });
+  await wait(40);
+  assert.ok(isHidden(window, document.getElementById("saveBtn")));
+  fireEvent(document.getElementById("reviseBtn"), "click");
+  await wait(30);
+  assert.ok(!isHidden(window, document.getElementById("saveBtn")), "Save must come back after Revise");
+  assert.ok(!isHidden(window, document.querySelector('#commercialItems [data-delete="ci1"]')), "Delete must come back after Revise");
+});
+
 // ─── Early warning reasons (v98) ────────────────────────────────────
 
 test("weekly-report-form.html: an existing report's saved early_warning_notes pre-fills the matching warning's textarea", async () => {
@@ -482,6 +545,28 @@ test("weekly-report-view.html: an approved report offers Issue and Revise, and c
   assert.ok(issueCalled, "clicking Issue must call issueWeeklyReport");
   assert.equal(document.getElementById("statusBadge").textContent, "Issued");
   assert.equal(document.getElementById("issueBtn").style.display, "none", "once issued, Issue itself is no longer a valid next step");
+});
+
+test("weekly-report-view.html: Edit is hidden on an approved or issued report and shown on a draft/reviewed one", async () => {
+  for (const [status, hidden] of [["draft", false], ["reviewed", false], ["approved", true], ["issued", true]]) {
+    const r = { id: "r1", week_starting: "2026-09-07", week_ending: "2026-09-11", status, programme_status: "on-track", projects: SAMPLE_PROJECT };
+    const { document } = await runView(r);
+    await wait(30);
+    assert.equal(document.getElementById("editLink").style.display === "none", hidden, `Edit hidden=${hidden} for ${status}`);
+  }
+});
+
+test("weekly-report-view.html: Issue hides Edit straight away, and Revise brings it back", async () => {
+  const approved = { id: "r1", week_starting: "2026-09-07", week_ending: "2026-09-11", status: "reviewed", programme_status: "on-track", projects: SAMPLE_PROJECT };
+  const { document } = await runView(approved, { approveWeeklyReport: async () => ({ ...approved, status: "approved" }), reviseWeeklyReport: async () => ({ ...approved, status: "draft" }) });
+  await wait(30);
+  assert.notEqual(document.getElementById("editLink").style.display, "none");
+  fireEvent(document.getElementById("approveBtn"), "click");
+  await wait(30);
+  assert.equal(document.getElementById("editLink").style.display, "none", "approving locks the report, so Edit goes");
+  fireEvent(document.getElementById("reviseBtn"), "click");
+  await wait(30);
+  assert.notEqual(document.getElementById("editLink").style.display, "none", "Revise reopens it, so Edit comes back");
 });
 
 test("weekly-report-view.html: the status badge and doc both reflect the real report status", async () => {

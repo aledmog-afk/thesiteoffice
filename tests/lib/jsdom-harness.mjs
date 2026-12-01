@@ -75,6 +75,9 @@ export async function runPage(htmlPath, scriptSrc, context = {}) {
     // v100: weekly-report-form.html/weekly-report-view.html need this
     // directly whenever they render any system position.
     isWeeklyReportProgrammeRevisionsCalculated: DEFAULT_IS_PROGRAMME_REVISIONS_CALCULATED,
+    // weekly-report-view.html hides Edit on a locked report, so it now
+    // needs this directly too — same one-liner as app.js's own.
+    isWeeklyReportLocked: (report) => report.status === "approved" || report.status === "issued",
     ...context,
   };
   const ctx = vm.createContext(fullContext);

@@ -9,6 +9,23 @@
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link href="https://fonts.googleapis.com/css2?family=Barlow+Condensed:wght@600;700;800&family=Barlow:wght@400;500;600&display=swap" rel="stylesheet">
 <link rel="stylesheet" href="css/app.css">
+<style>
+  /* Locked (approved/issued) report: the fieldset is already disabled,
+     but the edit/delete controls are hidden outright rather than left
+     greyed out, so nothing suggests the report can still be changed.
+     Revise (in the locked banner) is the one way back to a draft. */
+  #reportForm.report-locked #saveBtn,
+  #reportForm.report-locked [data-edit],
+  #reportForm.report-locked [data-delete],
+  #reportForm.report-locked [data-remove-diary],
+  #reportForm.report-locked .photo-card .remove,
+  #reportForm.report-locked .item-add-row,
+  #reportForm.report-locked #photoInput,
+  #reportForm.report-locked #diaryPickerRow,
+  #reportForm.report-locked #progressActivityPickerRow,
+  #reportForm.report-locked #nextWeekActivityPickerRow,
+  #reportForm.report-locked #refreshWeatherBtn { display: none !important; }
+</style>
 </head>
 <body>
 <div id="site-header"></div>
@@ -454,6 +471,7 @@
   function applyLockState() {
     const locked = existingReport && isWeeklyReportLocked(existingReport);
     document.getElementById("formFieldset").disabled = !!locked;
+    document.getElementById("reportForm").classList.toggle("report-locked", !!locked);
     document.getElementById("refreshPositionBtn").disabled = !!locked;
     // The early-warning reason textareas live inside #positionBody, a
     // sibling of #formFieldset, not one of its descendants — fieldset's
