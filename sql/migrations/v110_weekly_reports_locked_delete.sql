@@ -29,10 +29,11 @@
 -- The older delete policy names are dropped too, so no permissive
 -- delete policy is left that would be OR'd with this one. No other
 -- delete policy exists on weekly_reports (party policies cover read/
--- insert/update only). Idempotent — safe to re-run.
+-- insert/update only). Scoped TO authenticated like every v61+ policy
+-- (anon is never a project editor anyway). Idempotent — safe to re-run.
 
 drop policy if exists "authenticated delete weekly_reports" on public.weekly_reports;
 drop policy if exists "members delete weekly_reports" on public.weekly_reports;
 drop policy if exists "editors delete weekly_reports" on public.weekly_reports;
-create policy "editors delete weekly_reports" on public.weekly_reports for delete
+create policy "editors delete weekly_reports" on public.weekly_reports for delete to authenticated
   using (public.is_project_editor(project_id) and status not in ('approved', 'issued'));
