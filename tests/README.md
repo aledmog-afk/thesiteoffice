@@ -655,6 +655,18 @@ that shaped this suite suggested one — migration integrity is entirely
 about schema application, so it lives under `tests/database/` instead of
 splitting into an near-empty sibling directory.
 
+## Asset version stamps (`npm run stamp`)
+
+Every reference to `tracker/js/app.js`, `supabase-client.js`,
+`config.js`, `theme-init.js` and `tracker/css/app.css` (in every page,
+and in app.js's and supabase-client.js's own imports) carries
+`?v=<hash of those files>`. The thesiteoffice.uk zone serves them with
+`max-age=14400` whatever `_headers` says, so without a new URL a
+browser can keep an old app.js for 4 hours after a deploy, and any page
+that imports a newly added export never runs. After changing any of
+those files, run `npm run stamp` and commit the result.
+`tests/frontend/asset_version.test.mjs` fails until you do.
+
 ## Preventing false positives
 
 Every RLS/storage assertion in `tests/security/` runs as a real,
