@@ -159,7 +159,7 @@
 
 <script type="module">
   import { supabase } from "./js/supabase-client.js";
-  import { requireAuth, renderHeader, getParam, escapeHtml, formatDate, formatDateTime, todayISO, showError, clearError, PROGRAMME_STATUS_LABEL, PROGRAMME_STATUS_BADGE, ACTIVITY_STATUSES, ACTIVITY_STATUS_LABEL, ACTIVITY_STATUS_BADGE, listProgrammes, createProgramme, activateProgramme, archiveProgramme, listProgrammeActivities, createProgrammeActivity, updateProgrammeActivity, deleteProgrammeActivity, categoriseProgrammeActivity, PROGRAMME_VARIANCE_LABEL, PROGRAMME_VARIANCE_BADGE, createActionFromProgrammeActivity, buildProgrammeActionContext, ACTION_PRIORITIES, ACTION_PRIORITY_LABEL, computeProgrammeComplete, listProgrammeImportRuns, generateProgrammeChangesPdfBlob, saveFileToDevice, deviceSaveStatusLabel } from "./js/app.js";
+  import { requireAuth, renderHeader, getParam, escapeHtml, formatDate, formatDateTime, todayISO, showError, clearError, PROGRAMME_STATUS_LABEL, PROGRAMME_STATUS_BADGE, ACTIVITY_STATUSES, ACTIVITY_STATUS_LABEL, ACTIVITY_STATUS_BADGE, listProgrammes, createProgramme, activateProgramme, archiveProgramme, listProgrammeActivities, createProgrammeActivity, updateProgrammeActivity, deleteProgrammeActivity, validateProgrammeActivityDates, categoriseProgrammeActivity, PROGRAMME_VARIANCE_LABEL, PROGRAMME_VARIANCE_BADGE, createActionFromProgrammeActivity, buildProgrammeActionContext, ACTION_PRIORITIES, ACTION_PRIORITY_LABEL, computeProgrammeComplete, listProgrammeImportRuns, generateProgrammeChangesPdfBlob, saveFileToDevice, deviceSaveStatusLabel } from "./js/app.js";
 
   await requireAuth();
   const projectId = getParam("project");
@@ -313,6 +313,16 @@
       percent_complete: Number(document.getElementById("percentComplete").value) || 0,
       assigned_to: document.getElementById("activityAssignedTo").value || null,
     };
+    // Catch out-of-order dates here with a plain message; the database
+    // checks are still the authority (and their 23514 is mapped to the
+    // same messages by updateProgrammeActivity/createProgrammeActivity).
+    const previous = editingId ? activities.find((a) => a.id === editingId) : null;
+    const dateProblem = validateProgrammeActivityDates(fields, {
+      isNew: !editingId,
+      becomingComplete: fields.status === "complete" && (!previous || previous.status !== "complete"),
+      today: todayISO(),
+    });
+    if (dateProblem) { showError(formErrorBox, new Error(dateProblem)); return; }
     const btn = document.getElementById("saveActivityBtn");
     btn.disabled = true;
     try {
@@ -356,9 +366,14 @@
     clearError(pageErrorBox);
     const activity = activities.find((a) => a.id === id);
     if (!activity) return;
+    const completion = computeCompletionFields(activity);
+    if (activity.actual_start && activity.actual_start > completion.actual_finish) {
+      showError(pageErrorBox, new Error(`"${activity.title}" has an actual start of ${formatDate(activity.actual_start)}, which is after ${formatDate(completion.actual_finish)}, so it can't be marked complete yet. Edit the activity to correct its actual start or set its actual finish.`));
+      return;
+    }
     btn.disabled = true;
     try {
-      await updateProgrammeActivity(id, computeCompletionFields(activity));
+      await updateProgrammeActivity(id, completion);
       await loadActivities();
     } catch (err) {
       showError(pageErrorBox, err);
