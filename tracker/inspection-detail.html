@@ -554,6 +554,8 @@
             const plotName = p.plot_id ? (plotsById[p.plot_id] || "—") : null;
             const captionHtml = (plotName || p.description) ? `
               <div class="hint photo-caption">${plotName ? `<strong>${escapeHtml(plotName)}</strong>` : ""}${plotName && p.description ? " — " : ""}${p.description ? escapeHtml(p.description) : ""}</div>` : "";
+            // #110: never a raw storage key in src/href — fillSitePhotoImages()
+            // (renderFindings) signs these, or shows "Image unavailable".
             return `<div style="display:inline-block; vertical-align:top; margin:0 0.6rem 0.6rem 0; max-width:100px;">
               <a data-site-photo-href="${escapeHtml(p.photo_url)}" target="_blank" rel="noopener"><img data-site-photo-src="${escapeHtml(p.photo_url)}" alt=""></a>
               ${captionHtml}

@@ -10,7 +10,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import fs from "node:fs";
-import { extractScript, runPage, wait } from "../lib/jsdom-harness.mjs";
+import { extractScript, runPage, wait, loadFillSitePhotoImages } from "../lib/jsdom-harness.mjs";
 
 const HTML = new URL("../../tracker/inspection-detail.html", import.meta.url).pathname;
 
@@ -54,7 +54,7 @@ function fakeFileInput(file) {
 }
 function isOutstanding(f) { return !["resolved", "accepted", "cancelled"].includes(f.status); }
 
-function makeStore() {
+function makeStore({ photoUrl } = {}) {
   const inspection = { id: "insp1", project_id: PROJECT_ID, title: "Roofing walk-round", inspection_type: "quality", status: "draft", inspection_date: "2026-09-01", conducted_by: "Jane", description: null, projects: { name: "Test Site" } };
   const findings = [{ id: "f1", inspection_id: "insp1", project_id: PROJECT_ID, title: "Loose handrail", description: null, severity: "high", status: "open", action_id: null, plot_id: null }];
   const photos = [];
@@ -71,7 +71,7 @@ function makeStore() {
     async createActionFromFinding() {},
     async getFindingPhotos(findingId) { return photos.filter((p) => p.finding_id === findingId).map((p) => ({ ...p })); },
     async addFindingPhoto(findingId, projectId, file, options = {}) {
-      const p = { id: `photo${photos.length + 1}`, finding_id: findingId, project_id: projectId, photo_url: `https://example.com/${file.name}`, description: options.description ?? null, plot_id: options.plotId ?? null };
+      const p = { id: `photo${photos.length + 1}`, finding_id: findingId, project_id: projectId, photo_url: photoUrl ? photoUrl(file) : `https://example.com/${file.name}`, description: options.description ?? null, plot_id: options.plotId ?? null };
       photos.push(p);
       store.uploadCalls.push({ findingId, projectId, file, options });
       return { ...p };
@@ -82,8 +82,8 @@ function makeStore() {
   return store;
 }
 
-async function run({ plots = [] } = {}) {
-  const store = makeStore();
+async function run({ plots = [], photoUrl, fillSitePhotoImages } = {}) {
+  const store = makeStore({ photoUrl });
   const supabase = {
     rpc: async () => ({ data: [], error: null }),
     from(table) {
@@ -128,6 +128,7 @@ async function run({ plots = [] } = {}) {
     deviceSaveStatusLabel: (s) => (s ? `STATUS:${s}` : ""),
     mountTableEditor: () => ({ getRows: () => [] }),
     fetchWeatherConditions: async () => new Map(),
+    ...(fillSitePhotoImages ? { fillSitePhotoImages } : {}),
   });
   return { ...page, store };
 }
@@ -225,4 +226,46 @@ test("inspection-detail.html: uploading a second photo with DIFFERENT tags doesn
   assert.ok(captions.some((c) => c.includes("Plot 1") && c.includes("First photo's own note")));
   assert.ok(captions.some((c) => c.includes("Plot 2") && c.includes("Second photo's own note")));
   assert.ok(!captions.some((c) => c.includes("Plot 1") && c.includes("Second photo's own note")), "the second upload must never pick up the first photo's own tags");
+});
+
+// v111 on top of #110: the per-photo caption sits alongside #110's signed
+// rendering — a stored key is only ever shown through its signed URL
+// (never the raw key in img src / a href), and an unsignable photo shows
+// "Image unavailable" while its caption still renders.
+const RAW_KEY = "5fca74f2-976a-47f1-9cd3-f68e655d5e41/inspections/78b4346f-11c5-45ce-81af-400000000001.jpg";
+test("inspection-detail.html: a captioned photo's img/link use the SIGNED url, never the raw storage key", async () => {
+  const signed = `https://signed.example/${RAW_KEY}?token=t`;
+  const { document, window } = await run({
+    plots: [{ id: "pl-7", plot_number: "Plot 7" }],
+    photoUrl: () => RAW_KEY,
+    fillSitePhotoImages: loadFillSitePhotoImages(async (refs) => new Map(refs.map((r) => [r, signed]))),
+  });
+  await wait(30);
+  document.getElementById("photo-desc-f1").value = "Crack above the window reveal";
+  document.getElementById("photo-plot-f1").value = "pl-7";
+  await window.uploadFindingPhoto("f1", fakeFileInput({ name: "evidence.jpg", type: "image/jpeg", size: 100 }));
+  await wait(30);
+  const img = document.querySelector("#findingsWrap img");
+  assert.equal(img.getAttribute("src"), signed);
+  assert.equal(img.closest("a").getAttribute("href"), signed);
+  assert.match(document.querySelector(".photo-caption").textContent, /Plot 7 — Crack above the window reveal/);
+  const raw = [...document.querySelectorAll("#findingsWrap img, #findingsWrap a")].filter((el) => el.getAttribute("src") === RAW_KEY || el.getAttribute("href") === RAW_KEY);
+  assert.equal(raw.length, 0, "no raw key in any src/href");
+});
+
+test("inspection-detail.html: an unsignable captioned photo shows 'Image unavailable' and keeps its caption — still never the raw key", async () => {
+  const { document, window } = await run({
+    plots: [{ id: "pl-7", plot_number: "Plot 7" }],
+    photoUrl: () => RAW_KEY,
+    fillSitePhotoImages: loadFillSitePhotoImages(async () => new Map()),
+  });
+  await wait(30);
+  document.getElementById("photo-desc-f1").value = "Crack";
+  document.getElementById("photo-plot-f1").value = "pl-7";
+  await window.uploadFindingPhoto("f1", fakeFileInput({ name: "evidence.jpg", type: "image/jpeg", size: 100 }));
+  await wait(30);
+  assert.equal(document.querySelectorAll("#findingsWrap img").length, 0);
+  assert.equal(document.querySelector("#findingsWrap .image-unavailable").textContent, "Image unavailable");
+  assert.match(document.querySelector(".photo-caption").textContent, /Plot 7 — Crack/);
+  assert.equal(document.querySelector("#findingsWrap a").hasAttribute("href"), false);
 });
