@@ -15,6 +15,7 @@
   .finding-title { font-weight: 600; }
   .finding-photos { display: flex; flex-wrap: wrap; gap: 0.5rem; margin-top: 0.6rem; }
   .finding-photos img { width: 72px; height: 72px; object-fit: cover; border-radius: 6px; border: 1px solid var(--rule); }
+  .photo-caption { font-size: 0.7rem; margin-top: 0.25rem; max-width: 100px; word-wrap: break-word; }
   .action-link-box { background: var(--paper-soft); border-radius: 6px; padding: 0.6rem 0.8rem; margin-top: 0.6rem; font-size: 0.85rem; }
 </style>
 </head>
@@ -143,6 +144,7 @@
   let snagByFinding = {}; // finding.id -> its (first) linked snag_items row, for the link box below
   let editors = [];
   let plotsById = {}; // plot.id -> plot_number, for showing/picking plot context on findings
+  let sortedPlots = []; // [{id, plot_number}] — v111: reused to build each finding's own per-photo plot picker, same list findingPlot already uses
 
   document.getElementById("inspectionType").innerHTML = INSPECTION_TYPES.map((t) => `<option value="${t}">${INSPECTION_TYPE_LABEL[t]}</option>`).join("");
   document.getElementById("status").innerHTML = INSPECTION_STATUSES.map((s) => `<option value="${s}">${INSPECTION_STATUS_LABEL[s]}</option>`).join("");
@@ -411,11 +413,21 @@
     if (!file) return;
     clearError(errorBox);
     input.disabled = true;
+    // v111: this photo's own description/plot, read from the pair of
+    // fields sitting next to "Add Photo" at the moment the file is
+    // picked — set once here, same "delete and re-add to fix" rule as
+    // every other photo attachment on this page; renderFindings() below
+    // rebuilds this card from scratch, so these fields are blank again
+    // for the next photo without any extra reset code.
+    const descEl = document.getElementById(`photo-desc-${findingId}`);
+    const plotEl = document.getElementById(`photo-plot-${findingId}`);
+    const description = descEl ? descEl.value.trim() || null : null;
+    const plotId = plotEl ? plotEl.value || null : null;
     try {
       // addFindingPhoto() uploads via the existing (unchanged) compress-
       // then-upload pipeline — `file` here is the original capture,
       // never re-uploaded, only retained below for Save to Device.
-      const photo = await addFindingPhoto(findingId, inspection.project_id, file);
+      const photo = await addFindingPhoto(findingId, inspection.project_id, file, { description, plotId });
       photoDeviceState.set(photo, { file, status: null });
       photosByFinding[findingId] = [...(photosByFinding[findingId] || []), photo];
       renderFindings();
@@ -536,13 +548,27 @@
                 <button type="button" class="btn btn-outline btn-sm" onclick="saveFindingPhotoToDevice('${f.id}', '${p.id}')" ${state.status === "saving" ? "disabled" : ""}>Save to Device</button>
                 <div class="hint">${escapeHtml(deviceSaveStatusLabel(state.status))}</div>
               </div>` : "";
-            return `<div style="display:inline-block; vertical-align:top; margin:0 0.6rem 0.6rem 0;">
+            // v111: this ONE photo's own plot/description tag — the
+            // finding's own single plot_id (shown above) tags the
+            // finding, not each individual photo under it.
+            const plotName = p.plot_id ? (plotsById[p.plot_id] || "—") : null;
+            const captionHtml = (plotName || p.description) ? `
+              <div class="hint photo-caption">${plotName ? `<strong>${escapeHtml(plotName)}</strong>` : ""}${plotName && p.description ? " — " : ""}${p.description ? escapeHtml(p.description) : ""}</div>` : "";
+            // #110: never a raw storage key in src/href — fillSitePhotoImages()
+            // (renderFindings) signs these, or shows "Image unavailable".
+            return `<div style="display:inline-block; vertical-align:top; margin:0 0.6rem 0.6rem 0; max-width:100px;">
               <a data-site-photo-href="${escapeHtml(p.photo_url)}" target="_blank" rel="noopener"><img data-site-photo-src="${escapeHtml(p.photo_url)}" alt=""></a>
+              ${captionHtml}
               ${saveHtml}
             </div>`;
           }).join("")}
         </div>
-        <div class="btn-row" style="margin-top:0.6rem;">
+        <div class="btn-row" style="margin-top:0.6rem; flex-wrap:wrap; align-items:center;">
+          <input type="text" id="photo-desc-${f.id}" placeholder="Photo description (optional)" style="flex:1 1 180px;">
+          <select id="photo-plot-${f.id}" style="flex:0 0 150px;">
+            <option value="">Plot (optional)</option>
+            ${sortedPlots.map((p) => `<option value="${p.id}">${escapeHtml(p.plot_number)}</option>`).join("")}
+          </select>
           <label class="btn btn-outline btn-sm" style="cursor:pointer;">📷 Add Photo
             <input type="file" accept="image/*" style="display:none;" onchange="uploadFindingPhoto('${f.id}', this)">
           </label>
@@ -611,7 +637,7 @@
     ]);
     editors = (members || []).filter((m) => m.role === "owner" || m.role === "collaborator");
 
-    const sortedPlots = (plots || []).slice().sort((a, b) => comparePlotNumbers(a.plot_number, b.plot_number));
+    sortedPlots = (plots || []).slice().sort((a, b) => comparePlotNumbers(a.plot_number, b.plot_number));
     sortedPlots.forEach((p) => { plotsById[p.id] = p.plot_number; });
     const findingPlotSelect = document.getElementById("findingPlot");
     sortedPlots.forEach((p) => {
