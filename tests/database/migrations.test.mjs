@@ -456,7 +456,7 @@ test("Defects / Snagging: new columns, indexes, helper function and trigger are 
     assert.equal(indexes.rows[0].n, 7, "4 original named indexes plus plot_id_idx/snag_list_id_idx (external DB review, v56) plus party_idx (v61), never duplicated");
 
     const triggers = await client.query("select count(*)::int as n from pg_trigger where tgrelid = 'public.snag_items'::regclass and tgname like 'trg_%'");
-    assert.equal(triggers.rows[0].n, 5, "[v62: + verify-party trigger] exactly 4 triggers on snag_items (item-numbering + audit + before-write + v61 party guard), never duplicated");
+    assert.equal(triggers.rows[0].n, 6, "[v62: + verify-party trigger; v112: + plot-tag check] item-numbering + audit + before-write + v61 party guard + v62 verify-party + v112 plot-tag check, never duplicated");
 
     const fn = await client.query("select count(*)::int as n from information_schema.routines where routine_schema = 'public' and routine_name = 'is_project_member_user'");
     assert.equal(fn.rows[0].n, 1, "is_project_member_user must exist exactly once after repeated re-application");
@@ -1526,6 +1526,53 @@ test("v111: inspection finding photo tags (columns, plot index, before-write tri
     const body = (txt) => txt.slice(txt.indexOf("alter table public.inspection_finding_photos add column if not exists description"));
     const schemaTxt = fs.readFileSync(CURRENT_SCHEMA, "utf8");
     assert.ok(body(schemaTxt.slice(schemaTxt.indexOf("-- v111 ADDITIONS"))).startsWith(body(fs.readFileSync(migration, "utf8")).trimEnd()));
+  } finally {
+    await client.end();
+    await dropTestDatabase(db);
+  }
+});
+
+test("v112: block snag lists (block_id column + FK, plot-or-block check, one-list-per-block index, both triggers) stay single across repeated re-application", async () => {
+  const db = "tracker_test_v112_idempotent";
+  await createTestDatabase(db);
+  const client = adminClient(db);
+  await client.connect();
+  try {
+    await runSqlFile(client, MOCK_SETUP);
+    for (let i = 0; i < 3; i++) {
+      await runSqlFile(client, CURRENT_SCHEMA);
+    }
+    const migration = path.join(__dirname, "../../sql/migrations/v112_block_snag_lists.sql");
+    await runSqlFile(client, migration);
+    await runSqlFile(client, migration);
+
+    const cols = await client.query("select data_type, is_nullable from information_schema.columns where table_schema = 'public' and table_name = 'snag_lists' and column_name = 'block_id'");
+    assert.deepEqual(cols.rows, [{ data_type: "uuid", is_nullable: "YES" }]);
+    const fks = await client.query("select pg_get_constraintdef(oid) def from pg_constraint where conrelid = 'public.snag_lists'::regclass and contype = 'f' and pg_get_constraintdef(oid) like 'FOREIGN KEY (block_id)%'");
+    assert.equal(fks.rows.length, 1, "exactly one block_id FK, never duplicated");
+    assert.match(fks.rows[0].def, /REFERENCES blocks\(id\) ON DELETE CASCADE/);
+    const checks = await client.query("select count(*)::int n from pg_constraint where conrelid = 'public.snag_lists'::regclass and conname = 'snag_lists_plot_or_block_check'");
+    assert.equal(checks.rows[0].n, 1);
+    const idx = await client.query("select indexdef from pg_indexes where schemaname = 'public' and tablename = 'snag_lists' and indexname = 'snag_lists_block_id_uidx'");
+    assert.equal(idx.rows.length, 1);
+    assert.match(idx.rows[0].indexdef, /CREATE UNIQUE INDEX/);
+    const listTrg = await client.query("select count(*)::int n from pg_trigger where tgrelid = 'public.snag_lists'::regclass and tgname = 'trg_snag_lists_scope_check'");
+    assert.equal(listTrg.rows[0].n, 1);
+    const itemTrg = await client.query("select count(*)::int n from pg_trigger where tgrelid = 'public.snag_items'::regclass and tgname = 'trg_snag_items_plot_tag_check'");
+    assert.equal(itemTrg.rows[0].n, 1);
+    const fns = await client.query("select proname, prosecdef, proconfig, has_function_privilege('authenticated', oid, 'execute') auth_exec, has_function_privilege('anon', oid, 'execute') anon_exec from pg_proc where proname in ('snag_lists_scope_check', 'snag_items_plot_tag_check') order by proname");
+    assert.deepEqual(fns.rows.map((r) => [r.proname, r.prosecdef, r.proconfig, r.auth_exec, r.anon_exec]), [
+      ["snag_items_plot_tag_check", true, ["search_path=public"], false, false],
+      ["snag_lists_scope_check", false, ["search_path=public"], false, false],
+    ], "the item check is SECURITY DEFINER (a company user can't yet read the list it's adding to); the list check isn't — editors can already read their own blocks/plots");
+    const pols = await client.query("select count(*)::int n from pg_policies where schemaname = 'public' and tablename in ('snag_lists', 'snag_items')");
+    assert.equal(pols.rows[0].n, 8, "v112 adds no policy: 4 on snag_lists + 4 on snag_items");
+
+    // The standalone file and schema.sql's v112 section carry the same statements.
+    const fs = await import("node:fs");
+    const body = (txt) => txt.slice(txt.indexOf("alter table public.snag_lists add column if not exists block_id"));
+    const schemaTxt = fs.readFileSync(CURRENT_SCHEMA, "utf8");
+    assert.ok(body(schemaTxt.slice(schemaTxt.indexOf("-- v112 ADDITIONS"))).startsWith(body(fs.readFileSync(migration, "utf8")).trimEnd()));
   } finally {
     await client.end();
     await dropTestDatabase(db);

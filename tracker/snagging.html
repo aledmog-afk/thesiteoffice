@@ -42,6 +42,24 @@
     </div>
   </div>
 
+  <!-- v112: one snag list per block of flats, for snagging the whole
+       block (e.g. externally) on the block's own drawings. Each item can
+       still be tagged with one of the block's plots. -->
+  <div id="blockListsSection" style="display:none;">
+    <h3 class="display-font" style="font-size:1.1rem; margin-bottom:1rem;">Blocks</h3>
+    <div class="card" style="margin-bottom:2rem;">
+      <div class="table-wrap">
+        <table>
+          <thead>
+            <tr><th>Block</th><th>Open</th><th>Closed</th><th>Rejected</th><th>Overdue</th><th>Added</th></tr>
+          </thead>
+          <tbody id="blockListRows"></tbody>
+        </table>
+      </div>
+      <p class="hint">Snag a whole block in one list — pinned on the block's own drawings, with each item optionally tagged to one of its plots.</p>
+    </div>
+  </div>
+
   <h3 class="display-font" id="plotsHeading" style="font-size:1.1rem; margin-bottom:1rem; display:none;">Plots</h3>
   <div class="card">
     <div class="table-wrap">
@@ -62,7 +80,7 @@
 
 <script type="module">
   import { supabase } from "./js/supabase-client.js";
-  import { requireAuth, renderHeader, getParam, escapeHtml, formatDate, comparePlotNumbers, categoriseSnag } from "./js/app.js";
+  import { requireAuth, renderHeader, getParam, escapeHtml, formatDate, comparePlotNumbers, categoriseSnag, blockSnagLabel } from "./js/app.js";
 
   await requireAuth();
   const projectId = getParam("project");
@@ -108,6 +126,33 @@
   }
   document.getElementById("newGeneralListBtn").addEventListener("click", createGeneralList);
 
+  // v112: a block's list is made the first time someone opens it (only
+  // editors can; one per block, enforced by a unique index — if two
+  // people race, the loser just opens the winner's list). Titled with
+  // the block's name so readers who can't see blocks still get a name.
+  let blockNameById = {};
+  async function openBlockList(blockId) {
+    const { data: existing, error: findErr } = await supabase.from("snag_lists").select("id").eq("block_id", blockId).maybeSingle();
+    if (findErr) { alert(`Could not open the block list: ${findErr.message}`); return; }
+    if (existing) { window.location.href = `snag-list-edit.html?id=${existing.id}`; return; }
+    const { data: { user } } = await supabase.auth.getUser();
+    const { data: created, error } = await supabase
+      .from("snag_lists")
+      .insert({ project_id: projectId, plot_id: null, block_id: blockId, title: blockNameById[blockId] || "Block", created_by: user.id })
+      .select()
+      .single();
+    if (error) {
+      if (error.code === "23505") {
+        const { data: again } = await supabase.from("snag_lists").select("id").eq("block_id", blockId).maybeSingle();
+        if (again) { window.location.href = `snag-list-edit.html?id=${again.id}`; return; }
+      }
+      alert(`Could not create the block list: ${error.message}`);
+      return;
+    }
+    window.location.href = `snag-list-edit.html?id=${created.id}`;
+  }
+  window.openBlockList = openBlockList;
+
   async function load() {
     const { data: project } = await supabase.from("projects").select("name").eq("id", projectId).single();
     renderHeader([
@@ -116,10 +161,13 @@
       { label: "Snagging" },
     ]);
 
-    const [{ data: plots }, { data: lists }, { data: items }] = await Promise.all([
+    const [{ data: plots }, { data: lists }, { data: items }, { data: blocks }] = await Promise.all([
       supabase.from("plots").select("*").eq("project_id", projectId),
-      supabase.from("snag_lists").select("id, plot_id, title, created_at").eq("project_id", projectId),
+      supabase.from("snag_lists").select("id, plot_id, block_id, title, created_at").eq("project_id", projectId),
       supabase.from("snag_items").select("snag_list_id, status, due_date").eq("project_id", projectId),
+      // Editor-read only (RLS): a snagging-only member gets [] here and
+      // sees just the block lists that already exist, by their titles.
+      supabase.from("blocks").select("id, block_name, created_at").eq("project_id", projectId),
     ]);
 
     const counts = {};
@@ -130,7 +178,7 @@
     });
 
     // ─── General (not-plot-specific) lists ───────────────────────
-    const generalLists = (lists || []).filter((l) => !l.plot_id).sort((a, b) => b.created_at.localeCompare(a.created_at));
+    const generalLists = (lists || []).filter((l) => !l.plot_id && !l.block_id).sort((a, b) => b.created_at.localeCompare(a.created_at));
     if (generalLists.length) {
       document.getElementById("generalListsSection").style.display = "block";
       document.getElementById("generalListRows").innerHTML = generalLists.map((l) => {
@@ -143,6 +191,38 @@
             <td><span class="badge badge-grey">${c.rejected}</span></td>
             <td>${c.overdue ? `<span class="badge badge-red">${c.overdue}</span>` : "—"}</td>
             <td>${formatDate(l.created_at?.slice(0, 10))}</td>
+          </tr>
+        `;
+      }).join("");
+    }
+
+    // ─── Block lists (v112) ───────────────────────────────────────
+    const blockRows = [];
+    const blockListByBlock = {};
+    (lists || []).forEach((l) => { if (l.block_id) blockListByBlock[l.block_id] = l; });
+    const plotNumbersByBlock = {};
+    (plots || []).forEach((p) => { if (p.block_id) (plotNumbersByBlock[p.block_id] = plotNumbersByBlock[p.block_id] || []).push(p.plot_number); });
+    (blocks || []).forEach((b) => {
+      blockNameById[b.id] = b.block_name;
+      blockRows.push({ blockId: b.id, listId: blockListByBlock[b.id]?.id || null, label: blockSnagLabel(b.block_name, plotNumbersByBlock[b.id] || []), created: blockListByBlock[b.id]?.created_at || null });
+    });
+    (lists || []).forEach((l) => {
+      if (l.block_id && !blockNameById[l.block_id]) blockRows.push({ blockId: l.block_id, listId: l.id, label: blockSnagLabel(l.title, plotNumbersByBlock[l.block_id] || []), created: l.created_at });
+    });
+    if (blockRows.length) {
+      blockRows.sort((a, b) => comparePlotNumbers(a.label, b.label));
+      document.getElementById("blockListsSection").style.display = "block";
+      document.getElementById("blockListRows").innerHTML = blockRows.map((r) => {
+        const c = (r.listId && counts[r.listId]) || { open: 0, closed: 0, rejected: 0, overdue: 0 };
+        const go = r.listId ? `window.location.href='snag-list-edit.html?id=${r.listId}'` : `openBlockList('${r.blockId}')`;
+        return `
+          <tr class="row-link" onclick="${go}">
+            <td><strong>${escapeHtml(r.label)}</strong></td>
+            <td><span class="badge badge-red">${c.open}</span></td>
+            <td><span class="badge badge-green">${c.closed}</span></td>
+            <td><span class="badge badge-grey">${c.rejected}</span></td>
+            <td>${c.overdue ? `<span class="badge badge-red">${c.overdue}</span>` : "—"}</td>
+            <td>${r.created ? formatDate(r.created.slice(0, 10)) : "—"}</td>
           </tr>
         `;
       }).join("");

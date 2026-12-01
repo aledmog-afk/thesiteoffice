@@ -83,6 +83,9 @@ export async function runPage(htmlPath, scriptSrc, context = {}) {
     // The real drawingCoversPlot() — snag-list-edit.html's pin picker and
     // drawing-view.html's snag choices both call it directly.
     drawingCoversPlot: DEFAULT_DRAWING_COVERS_PLOT,
+    // v112: the real blockSnagLabel() ("Flats 14-19 (Plots 14–19)") —
+    // every page that shows a block snag list calls it directly.
+    blockSnagLabel: DEFAULT_BLOCK_SNAG_LABEL,
     ...context,
   };
   const ctx = vm.createContext(fullContext);
@@ -290,3 +293,18 @@ function loadDrawingCoversPlot() {
   `)();
 }
 const DEFAULT_DRAWING_COVERS_PLOT = loadDrawingCoversPlot();
+
+// The real blockSnagLabel() (v112) plus the real comparePlotNumbers() it
+// sorts with, extracted from tracker/js/app.js the same way.
+export function loadBlockSnagLabel() {
+  const src = fs.readFileSync(new URL("../../tracker/js/app.js", import.meta.url), "utf8");
+  const cmp = src.match(/export function comparePlotNumbers\([\s\S]*?\n\}/);
+  const mainFn = src.match(/export function blockSnagLabel\([\s\S]*?\n\}/);
+  if (!cmp || !mainFn) return (name) => name;
+  return new Function(`
+    ${cmp[0].replace(/^export /, "")}
+    ${mainFn[0].replace(/^export /, "")}
+    return blockSnagLabel;
+  `)();
+}
+const DEFAULT_BLOCK_SNAG_LABEL = loadBlockSnagLabel();

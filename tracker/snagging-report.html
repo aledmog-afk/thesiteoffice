@@ -67,7 +67,18 @@
   function rowPlot(item) {
     return item.snag_lists?.plots?.plot_number || null;
   }
+  // v112: a block list's rows read as the block's name (editor-read
+  // blocks, else the list's own title — the block's name when the list
+  // was made), plus the item's own plot when it's tagged with one.
+  let blockNameById = {};
+  let plotNumberById = {};
+  function blockRowLabel(item) {
+    const name = blockNameById[item.snag_lists.block_id] || item.snag_lists.title || "Block";
+    const tagged = item.plot_id ? plotNumberById[item.plot_id] : null;
+    return tagged ? `${name} — Plot ${String(tagged).replace(/^\s*plot\s*/i, "").trim()}` : name;
+  }
   function rowGroupLabel(item) {
+    if (!rowPlot(item) && item.snag_lists?.block_id) return blockRowLabel(item);
     return rowPlot(item) || item.snag_lists?.title || "—";
   }
 
@@ -217,11 +228,19 @@
 
     const { data: items, error } = await supabase
       .from("snag_items")
-      .select("*, snag_lists(title, plot_id, plots(plot_number))")
+      .select("*, snag_lists(title, plot_id, block_id, plots(plot_number))")
       .eq("project_id", projectId)
       .order("raised_date", { ascending: true });
     if (error) { document.getElementById("doc").textContent = "Could not load snags."; return; }
     allItems = items || [];
+    if (allItems.some((i) => i.snag_lists?.block_id)) {
+      const [{ data: blocks }, { data: plots }] = await Promise.all([
+        supabase.from("blocks").select("id, block_name").eq("project_id", projectId),
+        supabase.from("plots").select("id, plot_number").eq("project_id", projectId),
+      ]);
+      blockNameById = Object.fromEntries((blocks || []).map((b) => [b.id, b.block_name]));
+      plotNumberById = Object.fromEntries((plots || []).map((p) => [p.id, p.plot_number]));
+    }
 
     logoUrl = await getOrgLogoUrl(project.org_id);
     render();

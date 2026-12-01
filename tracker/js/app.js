@@ -8352,13 +8352,36 @@ export const DRAWING_STOREYS = [
 // plot_storey drawing covers its own plot, a block_storey drawing covers
 // the plots in its block. plotBlockId is the plot's plots.block_id (null
 // when the plot isn't in a block). No plot → only a site drawing covers it.
+// v112 block snag lists: a whole-block scope (no one plot) is
+// drawingCoversPlot(drawing, null, blockId) — that block's drawings and
+// the site drawing cover it, no plot's own drawing does. With no plot AND
+// no block this is unchanged: only a site drawing.
 export function drawingCoversPlot(drawing, plotId, plotBlockId) {
   if (!drawing) return false;
   if (drawing.scope === "site") return true;
+  if (drawing.scope === "block_storey") return !!drawing.block_id && drawing.block_id === (plotBlockId || null);
   if (!plotId) return false;
   if (drawing.scope === "plot_storey") return !!drawing.plot_id && drawing.plot_id === plotId;
-  if (drawing.scope === "block_storey") return !!drawing.block_id && drawing.block_id === (plotBlockId || null);
   return false;
+}
+
+// v112: how a block reads wherever a block snag list is offered or
+// shown — its own name plus the plots in it, from the real plot
+// numbers: "Flats 14-19 (Plots 14–19)" for a consecutive run,
+// "Block A (Plots 1, 3, 5)" for a short scattered set, "Block 1 (22
+// plots)" for a long one. plot_number is free text ("14" or "Plot 14"),
+// so any "Plot" prefix is stripped before joining.
+export function blockSnagLabel(blockName, plotNumbers = []) {
+  const name = blockName || "Block";
+  const nums = (plotNumbers || []).map((n) => String(n ?? "").replace(/^\s*plots?\s*/i, "").trim()).filter(Boolean);
+  if (!nums.length) return name;
+  nums.sort((a, b) => comparePlotNumbers(a, b));
+  if (nums.length === 1) return `${name} (Plot ${nums[0]})`;
+  const ints = nums.map((n) => (/^\d+$/.test(n) ? Number(n) : NaN));
+  const consecutive = ints.every((n, i) => Number.isInteger(n) && (i === 0 || n === ints[i - 1] + 1));
+  if (consecutive) return `${name} (Plots ${nums[0]}–${nums[nums.length - 1]})`;
+  if (nums.length <= 6) return `${name} (Plots ${nums.join(", ")})`;
+  return `${name} (${nums.length} plots)`;
 }
 
 // ─── pdf.js loading (vendored same-origin — see js/vendor/pdfjs/) ───
