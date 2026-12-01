@@ -1532,7 +1532,7 @@ test("v111: inspection finding photo tags (columns, plot index, before-write tri
   }
 });
 
-test("v112: block snag lists (block_id column + FK, plot-or-block check, one-list-per-block index, both triggers) stay single across repeated re-application", async () => {
+test("v112: block snag lists (block_id column + FK, plot-or-block check, plain block_id index, both triggers) stay single across repeated re-application", async () => {
   const db = "tracker_test_v112_idempotent";
   await createTestDatabase(db);
   const client = adminClient(db);
@@ -1553,9 +1553,9 @@ test("v112: block snag lists (block_id column + FK, plot-or-block check, one-lis
     assert.match(fks.rows[0].def, /REFERENCES blocks\(id\) ON DELETE CASCADE/);
     const checks = await client.query("select count(*)::int n from pg_constraint where conrelid = 'public.snag_lists'::regclass and conname = 'snag_lists_plot_or_block_check'");
     assert.equal(checks.rows[0].n, 1);
-    const idx = await client.query("select indexdef from pg_indexes where schemaname = 'public' and tablename = 'snag_lists' and indexname = 'snag_lists_block_id_uidx'");
-    assert.equal(idx.rows.length, 1);
-    assert.match(idx.rows[0].indexdef, /CREATE UNIQUE INDEX/);
+    const idx = await client.query("select indexname, indexdef from pg_indexes where schemaname = 'public' and tablename = 'snag_lists' and indexdef like '%(block_id)%'");
+    assert.deepEqual(idx.rows.map((r) => r.indexname), ["snag_lists_block_id_idx"], "one plain block_id index; several lists per block are allowed, so no unique index");
+    assert.doesNotMatch(idx.rows[0].indexdef, /UNIQUE/);
     const listTrg = await client.query("select count(*)::int n from pg_trigger where tgrelid = 'public.snag_lists'::regclass and tgname = 'trg_snag_lists_scope_check'");
     assert.equal(listTrg.rows[0].n, 1);
     const itemTrg = await client.query("select count(*)::int n from pg_trigger where tgrelid = 'public.snag_items'::regclass and tgname = 'trg_snag_items_plot_tag_check'");
@@ -1573,6 +1573,31 @@ test("v112: block snag lists (block_id column + FK, plot-or-block check, one-lis
     const body = (txt) => txt.slice(txt.indexOf("alter table public.snag_lists add column if not exists block_id"));
     const schemaTxt = fs.readFileSync(CURRENT_SCHEMA, "utf8");
     assert.ok(body(schemaTxt.slice(schemaTxt.indexOf("-- v112 ADDITIONS"))).startsWith(body(fs.readFileSync(migration, "utf8")).trimEnd()));
+  } finally {
+    await client.end();
+    await dropTestDatabase(db);
+  }
+});
+
+test("v112: re-running on a database that already has the earlier draft's unique snag_lists_block_id_uidx drops it, so a block can take a second list", async () => {
+  const db = "tracker_test_v112_drop_uidx";
+  await createTestDatabase(db);
+  const client = adminClient(db);
+  await client.connect();
+  try {
+    await runSqlFile(client, MOCK_SETUP);
+    await runSqlFile(client, CURRENT_SCHEMA);
+    await client.query("create unique index if not exists snag_lists_block_id_uidx on public.snag_lists (block_id)");
+    const migration = path.join(__dirname, "../../sql/migrations/v112_block_snag_lists.sql");
+    await runSqlFile(client, migration);
+    await runSqlFile(client, migration);
+    const idx = await client.query("select indexname from pg_indexes where schemaname = 'public' and tablename = 'snag_lists' and indexdef like '%(block_id)%' order by 1");
+    assert.deepEqual(idx.rows.map((r) => r.indexname), ["snag_lists_block_id_idx"]);
+    const org = (await client.query("insert into public.organisations (name) values ('Block Org') returning id")).rows[0].id;
+    const proj = (await client.query("insert into public.projects (name, org_id) values ('Tudor Inn', $1) returning id", [org])).rows[0].id;
+    const block = (await client.query("insert into public.blocks (project_id, block_name) values ($1,'Flats 14-19') returning id", [proj])).rows[0].id;
+    await client.query("insert into public.snag_lists (project_id, block_id, title) values ($1,$2,'Externals'), ($1,$2,'1st fix')", [proj, block]);
+    assert.equal((await client.query("select count(*)::int n from public.snag_lists where block_id=$1", [block])).rows[0].n, 2);
   } finally {
     await client.end();
     await dropTestDatabase(db);

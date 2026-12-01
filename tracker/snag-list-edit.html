@@ -1148,8 +1148,8 @@
     const project = list.projects;
     // v112: a block list is titled by its block and the block's plots
     // ("Flats 14-19 (Plots 14–19)"). blocks is editor-read only, so a
-    // snagging-only member falls back to the list's own title, which is
-    // the block's name as it was when the list was made.
+    // snagging-only member gets just the list's own title (a block can
+    // have several lists, each titled by hand).
     let blockPlots = [];
     let blockLabel = null;
     if (isBlockList) {
@@ -1158,9 +1158,9 @@
         supabase.from("plots").select("id, plot_number, block_id").eq("block_id", snagList.block_id),
       ]);
       blockPlots = (bPlots || []).slice().sort((a, b) => comparePlotNumbers(a.plot_number, b.plot_number));
-      blockLabel = blockSnagLabel(block?.block_name || list.title, blockPlots.map((p) => p.plot_number));
+      blockLabel = block?.block_name ? blockSnagLabel(block.block_name, blockPlots.map((p) => p.plot_number)) : null;
     }
-    const plotLabel = list.plots ? `${list.plots.plot_number} – Snag List` : isBlockList ? `${blockLabel} – Snag List` : list.title;
+    const plotLabel = list.plots ? `${list.plots.plot_number} – Snag List` : isBlockList ? (blockLabel ? `${list.title} – ${blockLabel}` : list.title) : list.title;
 
     document.getElementById("listTitle").textContent = plotLabel;
     document.getElementById("projectSub").textContent = project.name;

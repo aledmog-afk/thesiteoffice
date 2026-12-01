@@ -68,12 +68,15 @@
     return item.snag_lists?.plots?.plot_number || null;
   }
   // v112: a block list's rows read as the block's name (editor-read
-  // blocks, else the list's own title — the block's name when the list
-  // was made), plus the item's own plot when it's tagged with one.
+  // blocks) and the list's title — a block can have several lists — or
+  // just the list's title for anyone who can't read blocks, plus the
+  // item's own plot when it's tagged with one.
   let blockNameById = {};
   let plotNumberById = {};
   function blockRowLabel(item) {
-    const name = blockNameById[item.snag_lists.block_id] || item.snag_lists.title || "Block";
+    const blockName = blockNameById[item.snag_lists.block_id];
+    const listTitle = item.snag_lists.title || "Block list";
+    const name = blockName ? `${blockName} · ${listTitle}` : listTitle;
     const tagged = item.plot_id ? plotNumberById[item.plot_id] : null;
     return tagged ? `${name} — Plot ${String(tagged).replace(/^\s*plot\s*/i, "").trim()}` : name;
   }

@@ -1,6 +1,6 @@
 // v112: block snag lists. A snag list covers one plot, one block or the
 // whole site — never a plot and a block; a block list's block must be on
-// the list's site; one list per block; an item on a block list can only
+// the list's site; a block can have several lists; an item on a block list can only
 // be tagged with one of that block's plots (a plot list's items only
 // with that plot, a site list's with that site's plots); and a company
 // (party) user gains nothing new. Real database, real non-superuser
@@ -79,9 +79,11 @@ test("someone outside the organisation can't make a list on the block at all", a
   await as(STRANGER, (c) => assert.rejects(insertList(c, fx.tudor, { title: "plain" }), (e) => isRlsError(e), "and RLS still refuses any list there (unchanged)"));
 });
 
-test("a block list works, one per block, and its block can't be changed afterwards", async () => {
-  fx.blockList = (await as(OWNER, (c) => insertList(c, fx.tudor, { blockId: fx.block, title: "Flats 14-19" }))).id;
-  await as(OWNER, (c) => assert.rejects(insertList(c, fx.tudor, { blockId: fx.block, title: "Second" }), (e) => e.code === "23505"));
+test("a block list works, a block can have several lists, and a list's block can't be changed afterwards", async () => {
+  fx.blockList = (await as(OWNER, (c) => insertList(c, fx.tudor, { blockId: fx.block, title: "Externals" }))).id;
+  fx.blockList2 = (await as(OWNER, (c) => insertList(c, fx.tudor, { blockId: fx.block, title: "1st fix" }))).id;
+  assert.notEqual(fx.blockList2, fx.blockList);
+  assert.deepEqual(await as(OWNER, (c) => col(c, "select title from public.snag_lists where block_id=$1 order by title", [fx.block])), ["1st fix", "Externals"], "two lists on one block, both visible to the editor");
   await as(OWNER, async (c) => {
     await assert.rejects(c.query("update public.snag_lists set block_id=$1 where id=$2", [fx.block2, fx.blockList]), /block can't be changed/);
     await assert.rejects(c.query("update public.snag_lists set block_id=null where id=$1", [fx.blockList]), /block can't be changed/);
@@ -153,7 +155,7 @@ test("deleting a block removes its block list and that list's snags (like its pl
   assert.ok(before > 0);
   const siteItems = (await sql("select count(*)::int n from public.snag_items where snag_list_id=$1", [fx.siteList])).rows[0].n;
   await as(OWNER, (c) => c.query("delete from public.blocks where id=$1", [fx.block]));
-  assert.equal((await sql("select count(*)::int n from public.snag_lists where id=$1", [fx.blockList])).rows[0].n, 0);
+  assert.equal((await sql("select count(*)::int n from public.snag_lists where block_id=$1 or id in ($2,$3)", [fx.block, fx.blockList, fx.blockList2])).rows[0].n, 0, "both of the block's lists go");
   assert.equal((await sql("select count(*)::int n from public.snag_items where snag_list_id=$1", [fx.blockList])).rows[0].n, 0);
   assert.equal((await sql("select count(*)::int n from public.snag_items where snag_list_id=$1", [fx.siteList])).rows[0].n, siteItems, "the site list keeps its snags (its Plot 15 one loses the tag with the plot)");
   assert.equal((await sql("select count(*)::int n from public.snag_items where snag_list_id=$1 and plot_id is not null", [fx.siteList])).rows[0].n, 0);

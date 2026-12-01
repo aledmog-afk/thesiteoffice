@@ -42,21 +42,21 @@
     </div>
   </div>
 
-  <!-- v112: one snag list per block of flats, for snagging the whole
-       block (e.g. externally) on the block's own drawings. Each item can
-       still be tagged with one of the block's plots. -->
+  <!-- v112: snag lists for a whole block of flats (as many as needed,
+       e.g. "Externals", "1st fix"), pinned on the block's own drawings.
+       Each item can still be tagged with one of the block's plots. -->
   <div id="blockListsSection" style="display:none;">
     <h3 class="display-font" style="font-size:1.1rem; margin-bottom:1rem;">Blocks</h3>
     <div class="card" style="margin-bottom:2rem;">
       <div class="table-wrap">
         <table>
           <thead>
-            <tr><th>Block</th><th>Open</th><th>Closed</th><th>Rejected</th><th>Overdue</th><th>Added</th></tr>
+            <tr><th>Block / List</th><th>Open</th><th>Closed</th><th>Rejected</th><th>Overdue</th><th>Added</th></tr>
           </thead>
           <tbody id="blockListRows"></tbody>
         </table>
       </div>
-      <p class="hint">Snag a whole block in one list — pinned on the block's own drawings, with each item optionally tagged to one of its plots.</p>
+      <p class="hint">Snag a whole block — use <strong>+ List</strong> on a block for a new titled list, pinned on the block's own drawings, with each item optionally tagged to one of its plots.</p>
     </div>
   </div>
 
@@ -126,32 +126,24 @@
   }
   document.getElementById("newGeneralListBtn").addEventListener("click", createGeneralList);
 
-  // v112: a block's list is made the first time someone opens it (only
-  // editors can; one per block, enforced by a unique index — if two
-  // people race, the loser just opens the winner's list). Titled with
-  // the block's name so readers who can't see blocks still get a name.
+  // v112: a new titled list for a whole block (only editors can create
+  // lists). Titled by hand like a general list, suggesting the block's
+  // name — readers who can't see blocks still get a name from it.
   let blockNameById = {};
-  async function openBlockList(blockId) {
-    const { data: existing, error: findErr } = await supabase.from("snag_lists").select("id").eq("block_id", blockId).maybeSingle();
-    if (findErr) { alert(`Could not open the block list: ${findErr.message}`); return; }
-    if (existing) { window.location.href = `snag-list-edit.html?id=${existing.id}`; return; }
+  async function createBlockList(blockId) {
+    const today = new Date().toLocaleDateString("en-GB", { day: "numeric", month: "short", year: "numeric" });
+    const title = prompt("List name:", `${blockNameById[blockId] || "Block"} - ${today}`);
+    if (!title || !title.trim()) return;
     const { data: { user } } = await supabase.auth.getUser();
     const { data: created, error } = await supabase
       .from("snag_lists")
-      .insert({ project_id: projectId, plot_id: null, block_id: blockId, title: blockNameById[blockId] || "Block", created_by: user.id })
+      .insert({ project_id: projectId, plot_id: null, block_id: blockId, title: title.trim(), created_by: user.id })
       .select()
       .single();
-    if (error) {
-      if (error.code === "23505") {
-        const { data: again } = await supabase.from("snag_lists").select("id").eq("block_id", blockId).maybeSingle();
-        if (again) { window.location.href = `snag-list-edit.html?id=${again.id}`; return; }
-      }
-      alert(`Could not create the block list: ${error.message}`);
-      return;
-    }
+    if (error) { alert(`Could not create list: ${error.message}`); return; }
     window.location.href = `snag-list-edit.html?id=${created.id}`;
   }
-  window.openBlockList = openBlockList;
+  window.createBlockList = createBlockList;
 
   async function load() {
     const { data: project } = await supabase.from("projects").select("name").eq("id", projectId).single();
@@ -197,34 +189,48 @@
     }
 
     // ─── Block lists (v112) ───────────────────────────────────────
-    const blockRows = [];
-    const blockListByBlock = {};
-    (lists || []).forEach((l) => { if (l.block_id) blockListByBlock[l.block_id] = l; });
+    // One heading row per block ("Flats 14-19 (Plots 14–19)", with
+    // + List), then that block's lists, newest first. Blocks are
+    // editor-read only: a snagging-only member gets just the blocks that
+    // already have lists, named from a list's title, and no + List.
     const plotNumbersByBlock = {};
     (plots || []).forEach((p) => { if (p.block_id) (plotNumbersByBlock[p.block_id] = plotNumbersByBlock[p.block_id] || []).push(p.plot_number); });
+    const listsByBlock = {};
+    (lists || []).forEach((l) => { if (l.block_id) (listsByBlock[l.block_id] = listsByBlock[l.block_id] || []).push(l); });
+    const blockGroups = [];
     (blocks || []).forEach((b) => {
       blockNameById[b.id] = b.block_name;
-      blockRows.push({ blockId: b.id, listId: blockListByBlock[b.id]?.id || null, label: blockSnagLabel(b.block_name, plotNumbersByBlock[b.id] || []), created: blockListByBlock[b.id]?.created_at || null });
+      blockGroups.push({ blockId: b.id, label: blockSnagLabel(b.block_name, plotNumbersByBlock[b.id] || []), canAdd: true });
     });
-    (lists || []).forEach((l) => {
-      if (l.block_id && !blockNameById[l.block_id]) blockRows.push({ blockId: l.block_id, listId: l.id, label: blockSnagLabel(l.title, plotNumbersByBlock[l.block_id] || []), created: l.created_at });
+    Object.keys(listsByBlock).forEach((blockId) => {
+      if (blockNameById[blockId]) return;
+      const oldest = listsByBlock[blockId].slice().sort((a, b) => a.created_at.localeCompare(b.created_at))[0];
+      blockGroups.push({ blockId, label: blockSnagLabel(oldest.title, plotNumbersByBlock[blockId] || []), canAdd: false });
     });
-    if (blockRows.length) {
-      blockRows.sort((a, b) => comparePlotNumbers(a.label, b.label));
+    if (blockGroups.length) {
+      blockGroups.sort((a, b) => comparePlotNumbers(a.label, b.label));
       document.getElementById("blockListsSection").style.display = "block";
-      document.getElementById("blockListRows").innerHTML = blockRows.map((r) => {
-        const c = (r.listId && counts[r.listId]) || { open: 0, closed: 0, rejected: 0, overdue: 0 };
-        const go = r.listId ? `window.location.href='snag-list-edit.html?id=${r.listId}'` : `openBlockList('${r.blockId}')`;
-        return `
-          <tr class="row-link" onclick="${go}">
-            <td><strong>${escapeHtml(r.label)}</strong></td>
+      document.getElementById("blockListRows").innerHTML = blockGroups.map((g) => {
+        const groupLists = (listsByBlock[g.blockId] || []).slice().sort((a, b) => b.created_at.localeCompare(a.created_at));
+        const head = `
+          <tr class="block-group-row" data-block-id="${g.blockId}">
+            <td colspan="6"><strong>${escapeHtml(g.label)}</strong>
+              ${g.canAdd ? `<button type="button" class="btn btn-outline btn-sm" style="margin-left:0.6rem;" onclick="createBlockList('${g.blockId}')">+ List</button>` : ""}
+              ${groupLists.length ? "" : `<span class="hint" style="margin-left:0.6rem;">No lists yet</span>`}
+            </td>
+          </tr>`;
+        return head + groupLists.map((l) => {
+          const c = counts[l.id] || { open: 0, closed: 0, rejected: 0, overdue: 0 };
+          return `
+          <tr class="row-link block-list-row" data-list-id="${l.id}" onclick="window.location.href='snag-list-edit.html?id=${l.id}'">
+            <td style="padding-left:1.5rem;">${escapeHtml(l.title)}</td>
             <td><span class="badge badge-red">${c.open}</span></td>
             <td><span class="badge badge-green">${c.closed}</span></td>
             <td><span class="badge badge-grey">${c.rejected}</span></td>
             <td>${c.overdue ? `<span class="badge badge-red">${c.overdue}</span>` : "—"}</td>
-            <td>${r.created ? formatDate(r.created.slice(0, 10)) : "—"}</td>
-          </tr>
-        `;
+            <td>${formatDate(l.created_at?.slice(0, 10))}</td>
+          </tr>`;
+        }).join("");
       }).join("");
     }
 

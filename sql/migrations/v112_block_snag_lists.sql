@@ -11,10 +11,10 @@
 -- their plot lists and snags, so its block list goes with it rather than
 -- silently turning into a site-wide list with no block.
 --
--- One list per block (unique index), the same rule as one list per plot
--- (snag_lists_plot_id_uidx). The unique index is also the block_id
--- lookup index. Nulls don't conflict, so plot and site lists are
--- untouched by it.
+-- Any number of lists per block (Adam/Aled: a block needs e.g. an
+-- external walk-round list and a 1st-fix list), each titled by hand —
+-- unlike plots, which keep exactly one auto-seeded list each
+-- (snag_lists_plot_id_uidx, unchanged). block_id gets a plain index.
 --
 -- Items on a block list may carry an optional plot tag in the EXISTING
 -- snag_items.plot_id column (v18: already used by site-wide lists), so
@@ -41,7 +41,11 @@
 alter table public.snag_lists add column if not exists block_id uuid references public.blocks(id) on delete cascade;
 alter table public.snag_lists drop constraint if exists snag_lists_plot_or_block_check;
 alter table public.snag_lists add constraint snag_lists_plot_or_block_check check (not (plot_id is not null and block_id is not null));
-create unique index if not exists snag_lists_block_id_uidx on public.snag_lists (block_id);
+-- Several lists per block are allowed (e.g. "Externals", "1st fix"),
+-- unlike one-per-plot: an earlier draft of v112 made this unique, so drop
+-- that index wherever it was created, and index block_id plainly.
+drop index if exists public.snag_lists_block_id_uidx;
+create index if not exists snag_lists_block_id_idx on public.snag_lists (block_id);
 
 -- A list's block (and plot) must be on the list's own site. A list's
 -- block can't be changed once set (nothing in the app re-points one, and

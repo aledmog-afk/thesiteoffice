@@ -20184,15 +20184,19 @@ create trigger trg_inspection_finding_photos_before_write
 -- of flats, pinned on the block's own drawings, with an optional
 -- per-item plot tag (the existing snag_items.plot_id) limited to the
 -- block's plots. See sql/migrations/v112_block_snag_lists.sql for the
--- full rationale (on-delete, one-list-per-block, plot-tag rules, no
--- RLS change) and the same block as a standalone, reviewable file —
+-- full rationale (on-delete, several lists per block, plot-tag rules,
+-- no RLS change) and the same block as a standalone, reviewable file —
 -- byte-identical here from the first statement on.
 -- ============================================================
 
 alter table public.snag_lists add column if not exists block_id uuid references public.blocks(id) on delete cascade;
 alter table public.snag_lists drop constraint if exists snag_lists_plot_or_block_check;
 alter table public.snag_lists add constraint snag_lists_plot_or_block_check check (not (plot_id is not null and block_id is not null));
-create unique index if not exists snag_lists_block_id_uidx on public.snag_lists (block_id);
+-- Several lists per block are allowed (e.g. "Externals", "1st fix"),
+-- unlike one-per-plot: an earlier draft of v112 made this unique, so drop
+-- that index wherever it was created, and index block_id plainly.
+drop index if exists public.snag_lists_block_id_uidx;
+create index if not exists snag_lists_block_id_idx on public.snag_lists (block_id);
 
 -- A list's block (and plot) must be on the list's own site. A list's
 -- block can't be changed once set (nothing in the app re-points one, and

@@ -50,8 +50,8 @@
     const project = list.projects;
     // v112: a block list prints its block and the block's plots, and a
     // Plot column for each item's optional plot tag ("Whole block" when
-    // untagged). blocks is editor-read only — anyone else gets the
-    // list's own title, which is the block's name.
+    // untagged). blocks is editor-read only — anyone else gets just the
+    // list's own title.
     const isBlockList = !list.plot_id && !!list.block_id;
     let blockLabel = null;
     const plotNumberById = {};
@@ -61,9 +61,9 @@
         supabase.from("plots").select("id, plot_number").eq("block_id", list.block_id),
       ]);
       (bPlots || []).forEach((p) => { plotNumberById[p.id] = p.plot_number; });
-      blockLabel = blockSnagLabel(block?.block_name || list.title, (bPlots || []).map((p) => p.plot_number));
+      blockLabel = block?.block_name ? blockSnagLabel(block.block_name, (bPlots || []).map((p) => p.plot_number)) : null;
     }
-    const plotLabel = list.plots ? `${list.plots.plot_number} – Snag List` : isBlockList ? `${blockLabel} – Snag List` : list.title;
+    const plotLabel = list.plots ? `${list.plots.plot_number} – Snag List` : isBlockList ? (blockLabel ? `${list.title} – ${blockLabel}` : list.title) : list.title;
 
     // Browsers take their "Save as PDF" filename straight from
     // document.title, so this is deliberately a filename, not a
@@ -74,7 +74,7 @@
     // "Plot 2" rather than a bare "2" (confirmed against live data) —
     // strip any existing "Plot" prefix first so it's never doubled.
     const plotNum = list.plots ? String(list.plots.plot_number).replace(/^\s*plot\s*/i, "").trim() : null;
-    document.title = list.plots ? `${project.name} - Plot ${plotNum}` : `${project.name} - ${isBlockList ? blockLabel : list.title}`;
+    document.title = list.plots ? `${project.name} - Plot ${plotNum}` : `${project.name} - ${isBlockList && blockLabel ? `${list.title} - ${blockLabel}` : list.title}`;
 
     renderHeader([
       { label: "Dashboard", href: "dashboard.html" },

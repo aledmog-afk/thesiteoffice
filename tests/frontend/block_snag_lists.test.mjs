@@ -1,8 +1,8 @@
 // v112: block snag lists in the UI. Runs each page's real inline script
 // under jsdom with a mocked supabase; app.js's real drawingCoversPlot()
 // and blockSnagLabel() come from the harness defaults.
-//   - snagging.html offers each block as "Flats 14-19 (Plots 14–19)" and
-//     makes the block's one list on first open;
+//   - snagging.html heads each block "Flats 14-19 (Plots 14–19)" over its
+//     lists (several per block) and makes a new titled one with + List;
 //   - snag-list-edit.html titles a block list by its block, limits the
 //     item Plot dropdown to the block's plots ("Whole block" = none), and
 //     pins on the block's drawings + the site drawing (plus a tagged
@@ -104,37 +104,59 @@ async function runSnagging(tables, log = {}) {
   return { document, window, loc };
 }
 
-test("snagging.html: each block is offered as 'Flats 14-19 (Plots 14–19)' from its real plot numbers, and a block list isn't shown as a general list", async () => {
+const BLOCK_LIST_2 = { id: "LB2nd", project_id: PROJECT, plot_id: null, block_id: "B1", title: "1st fix", created_at: "2026-12-01T11:00:00Z", party_id: null };
+const groupRows = (document) => [...document.querySelectorAll("#blockListRows tr")].map((r) =>
+  r.classList.contains("block-group-row") ? `# ${r.querySelector("strong").textContent.trim()}` : `${r.querySelector("td").textContent.trim()} [${r.dataset.listId}]`);
+
+test("snagging.html: each block heads its own lists ('Flats 14-19 (Plots 14–19)' from the real plot numbers), several per block, newest first, with counts; block lists aren't general lists", async () => {
   const { document } = await runSnagging({
     projects: [{ id: PROJECT, name: "Tudor Inn" }], plots: PLOTS, blocks: [BLOCK, BLOCK2],
-    snag_lists: [BLOCK_LIST, { id: "LG", project_id: PROJECT, plot_id: null, block_id: null, title: "Site walk", created_at: "2026-12-01T09:00:00Z" }],
+    snag_lists: [BLOCK_LIST, BLOCK_LIST_2, { id: "LG", project_id: PROJECT, plot_id: null, block_id: null, title: "Site walk", created_at: "2026-12-01T09:00:00Z" }],
     snag_items: [{ project_id: PROJECT, snag_list_id: "LB", status: "open", due_date: null }, { project_id: PROJECT, snag_list_id: "LB", status: "closed", due_date: null }],
   });
   assert.equal(document.getElementById("blockListsSection").style.display, "block");
-  const rows = [...document.querySelectorAll("#blockListRows tr")];
-  assert.deepEqual(rows.map((r) => r.querySelector("td").textContent.trim()), ["Flats 1-2 (Plot 1)", "Flats 14-19 (Plots 14–19)"]);
-  const b1 = rows[1].querySelectorAll("td");
-  assert.equal(b1[1].textContent.trim(), "1", "open count from the block list");
-  assert.equal(b1[2].textContent.trim(), "1", "closed count from the block list");
-  assert.match(rows[1].getAttribute("onclick"), /snag-list-edit\.html\?id=LB/, "a block with a list opens it");
-  assert.match(rows[0].getAttribute("onclick"), /openBlockList\('B2'\)/, "a block without one makes it on first open");
+  assert.deepEqual(groupRows(document), ["# Flats 1-2 (Plot 1)", "# Flats 14-19 (Plots 14–19)", "1st fix [LB2nd]", "Flats 14-19 [LB]"]);
+  const lb = document.querySelector('#blockListRows tr[data-list-id="LB"]').querySelectorAll("td");
+  assert.equal(lb[1].textContent.trim(), "1", "open count from that list");
+  assert.equal(lb[2].textContent.trim(), "1", "closed count from that list");
+  assert.match(document.querySelector('#blockListRows tr[data-list-id="LB"]').getAttribute("onclick"), /snag-list-edit\.html\?id=LB/);
+  const heads = [...document.querySelectorAll("#blockListRows tr.block-group-row")];
+  assert.ok(heads.every((h) => /createBlockList\('B[12]'\)/.test(h.querySelector("button").getAttribute("onclick"))), "every block has + List");
+  assert.match(heads[0].textContent, /No lists yet/);
   assert.deepEqual([...document.querySelectorAll("#generalListRows tr td strong")].map((e) => e.textContent), ["Site walk"]);
 });
 
-test("snagging.html: opening a block with no list yet creates its one list — block_id set, no plot, titled with the block's name", async () => {
+test("snagging.html: + List on a block that already has a list creates a second, titled one — block_id set, no plot, the typed title", async () => {
   const log = {};
-  const { window } = await runSnagging({ projects: [{ id: PROJECT, name: "Tudor Inn" }], plots: PLOTS, blocks: [BLOCK], snag_lists: [], snag_items: [] }, log);
-  await window.openBlockList("B1");
-  const ins = log.inserts.find((i) => i.table === "snag_lists");
-  assert.deepEqual({ ...ins.payload, created_by: undefined }, { project_id: PROJECT, plot_id: null, block_id: "B1", title: "Flats 14-19", created_by: undefined });
+  const prompts = [];
+  const { window } = await runPage(page("snagging.html"), extractScript(page("snagging.html")), {
+    ...common, __url: `https://example.com/tracker/snagging.html?project=${PROJECT}`, getParam: () => PROJECT, alert: () => {},
+    prompt: (msg, def) => { prompts.push(def); return "  Externals  "; },
+    supabase: makeSupabase({ projects: [{ id: PROJECT, name: "Tudor Inn" }], plots: PLOTS, blocks: [BLOCK], snag_lists: [BLOCK_LIST], snag_items: [] }, log),
+  });
+  await wait(30);
+  await window.createBlockList("B1");
+  assert.match(prompts[0], /^Flats 14-19 - /, "suggests the block's name");
+  const ins = log.inserts.filter((i) => i.table === "snag_lists");
+  assert.equal(ins.length, 1);
+  assert.deepEqual({ ...ins[0].payload, created_by: undefined }, { project_id: PROJECT, plot_id: null, block_id: "B1", title: "Externals", created_by: undefined });
 });
 
-test("snagging.html: a snagging-only member (can't read blocks) still sees an existing block list, by its title", async () => {
-  const { document } = await runSnagging({ projects: [{ id: PROJECT, name: "Tudor Inn" }], plots: PLOTS, blocks: [], snag_lists: [BLOCK_LIST], snag_items: [] });
-  const rows = [...document.querySelectorAll("#blockListRows tr")];
-  assert.equal(rows.length, 1);
-  assert.equal(rows[0].querySelector("td").textContent.trim(), "Flats 14-19 (Plots 14–19)");
-  assert.match(rows[0].getAttribute("onclick"), /id=LB/);
+test("snagging.html: cancelling the title prompt creates nothing", async () => {
+  const log = {};
+  const { window } = await runPage(page("snagging.html"), extractScript(page("snagging.html")), {
+    ...common, __url: `https://example.com/tracker/snagging.html?project=${PROJECT}`, getParam: () => PROJECT, alert: () => {}, prompt: () => null,
+    supabase: makeSupabase({ projects: [{ id: PROJECT, name: "Tudor Inn" }], plots: PLOTS, blocks: [BLOCK], snag_lists: [], snag_items: [] }, log),
+  });
+  await wait(30);
+  await window.createBlockList("B1");
+  assert.equal(log.inserts.length, 0);
+});
+
+test("snagging.html: a snagging-only member (can't read blocks) still sees a block's existing lists, grouped, with no + List", async () => {
+  const { document } = await runSnagging({ projects: [{ id: PROJECT, name: "Tudor Inn" }], plots: PLOTS, blocks: [], snag_lists: [BLOCK_LIST, BLOCK_LIST_2], snag_items: [] });
+  assert.deepEqual(groupRows(document), ["# Flats 14-19 (Plots 14–19)", "1st fix [LB2nd]", "Flats 14-19 [LB]"]);
+  assert.equal(document.querySelectorAll("#blockListRows button").length, 0);
 });
 
 test("snagging.html: a site with no blocks shows no Blocks section", async () => {
@@ -186,7 +208,7 @@ const pinOptions = (document) => [...document.getElementById("pinDrawingSelect")
 
 test("snag-list-edit.html: a block list is titled by its block and plots, and lists each item's plot ('Whole block' when untagged)", async () => {
   const { document } = await runEdit(editTables());
-  assert.equal(document.getElementById("listTitle").textContent, "Flats 14-19 (Plots 14–19) – Snag List");
+  assert.equal(document.getElementById("listTitle").textContent, "Flats 14-19 – Flats 14-19 (Plots 14–19)");
   assert.match(document.getElementById("tableHead").textContent, /Plot/);
   const plotCells = [...document.querySelectorAll("#snagRows tr")].map((r) => r.querySelectorAll("td")[2].textContent.trim());
   assert.deepEqual(plotCells, ["Whole block", "15"]);
@@ -229,9 +251,9 @@ test("snag-list-edit.html: saving a block list item sends its plot tag (or null 
   assert.equal(ins.payload.snag_list_id, "LB");
 });
 
-test("snag-list-edit.html: a member who can't read blocks still gets the block's name from the list title", async () => {
-  const { document } = await runEdit(editTables({ blocks: [] }));
-  assert.equal(document.getElementById("listTitle").textContent, "Flats 14-19 (Plots 14–19) – Snag List");
+test("snag-list-edit.html: a member who can't read blocks gets just the list's own title", async () => {
+  const { document } = await runEdit(editTables({ blocks: [], snag_lists: [{ ...blockListRow, title: "Externals" }] }));
+  assert.equal(document.getElementById("listTitle").textContent, "Externals");
 });
 
 // ─── drawing-view.html ───────────────────────────────────────────
@@ -307,21 +329,21 @@ test("snag-list-view.html: a block list's sheet is headed by its block and plots
     getOrgLogoUrl: async () => null, isSnagOutstanding: (s) => s.status === "open",
     SNAG_STATUS_LABEL: { open: "Open" }, SNAG_STATUS_BADGE: { open: "badge-red" },
     getDrawingPinsForSnagItems: async () => [], buildPinnedDrawingsHtml: () => "", getSitePhotoUrls: async () => new Map(),
-    supabase: makeSupabase(editTables()),
+    supabase: makeSupabase(editTables({ snag_lists: [{ ...blockListRow, title: "Externals" }] })),
   });
   await wait(30);
   const doc = document.getElementById("doc");
-  assert.equal(doc.querySelector("h1").textContent, "Flats 14-19 (Plots 14–19) – Snag List");
-  assert.equal(document.title, "Tudor Inn - Flats 14-19 (Plots 14–19)");
+  assert.equal(doc.querySelector("h1").textContent, "Externals – Flats 14-19 (Plots 14–19)");
+  assert.equal(document.title, "Tudor Inn - Externals - Flats 14-19 (Plots 14–19)");
   assert.deepEqual([...doc.querySelectorAll("thead th")].map((t) => t.textContent).slice(0, 2), ["#", "Plot"]);
   assert.deepEqual([...doc.querySelectorAll("tbody tr")].map((r) => r.querySelectorAll("td")[1].textContent.trim()), ["Whole block", "15"]);
 });
 
 // ─── snagging-report.html ────────────────────────────────────────
-test("snagging-report.html: block-list rows read as the block's name, plus the item's plot when tagged", async () => {
+test("snagging-report.html: block-list rows read as the block's name and list title, plus the item's plot when tagged", async () => {
   const items = [
-    { id: "r1", item_no: 1, status: "open", plot_id: null, location: "Roof", description: "Ridge", raised_date: "2026-12-01", snag_lists: { title: "Flats 14-19", plot_id: null, block_id: "B1", plots: null }, project_id: PROJECT },
-    { id: "r2", item_no: 2, status: "open", plot_id: "p15", location: "Bed", description: "Seal", raised_date: "2026-12-01", snag_lists: { title: "Flats 14-19", plot_id: null, block_id: "B1", plots: null }, project_id: PROJECT },
+    { id: "r1", item_no: 1, status: "open", plot_id: null, location: "Roof", description: "Ridge", raised_date: "2026-12-01", snag_lists: { title: "Externals", plot_id: null, block_id: "B1", plots: null }, project_id: PROJECT },
+    { id: "r2", item_no: 2, status: "open", plot_id: "p15", location: "Bed", description: "Seal", raised_date: "2026-12-01", snag_lists: { title: "Externals", plot_id: null, block_id: "B1", plots: null }, project_id: PROJECT },
     { id: "r3", item_no: 1, status: "open", plot_id: null, location: "Hall", description: "Scuff", raised_date: "2026-12-01", snag_lists: { title: "Plot 20", plot_id: "p20", block_id: null, plots: { plot_number: "Plot 20" } }, project_id: PROJECT },
   ];
   const { document } = await runPage(page("snagging-report.html"), extractScript(page("snagging-report.html")), {
@@ -332,5 +354,5 @@ test("snagging-report.html: block-list rows read as the block's name, plus the i
   });
   await wait(30);
   const labels = [...document.querySelectorAll("#doc tbody tr")].map((r) => r.querySelector("td").textContent.trim());
-  assert.deepEqual(labels, ["Plot 20", "Flats 14-19 (renamed)", "Flats 14-19 (renamed) — Plot 15"]);
+  assert.deepEqual(labels, ["Plot 20", "Flats 14-19 (renamed) · Externals", "Flats 14-19 (renamed) · Externals — Plot 15"]);
 });
