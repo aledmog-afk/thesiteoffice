@@ -125,7 +125,7 @@
 
 <script type="module">
   import { supabase } from "./js/supabase-client.js";
-  import { requireAuth, renderHeader, getParam, escapeHtml, formatDate, showError, clearError, getInspection, updateInspection, deleteInspection, getFindings, createFinding, updateFinding, resolveFinding, deleteFinding, createActionFromFinding, createSnagFromFinding, getFindingPhotos, addFindingPhoto, deleteFindingPhoto, comparePlotNumbers, INSPECTION_TYPES, INSPECTION_TYPE_LABEL, INSPECTION_STATUSES, INSPECTION_STATUS_LABEL, INSPECTION_STATUS_BADGE, INSPECTION_OVERALL_RESULTS, INSPECTION_OVERALL_RESULT_LABEL, INSPECTION_OVERALL_RESULT_BADGE, FINDING_SEVERITIES, FINDING_SEVERITY_LABEL, FINDING_SEVERITY_BADGE, FINDING_STATUSES, FINDING_STATUS_LABEL, FINDING_STATUS_BADGE, isFindingOutstanding, ACTION_PRIORITIES, ACTION_PRIORITY_LABEL, ACTION_STATUS_LABEL, ACTION_STATUS_BADGE, SNAG_PRIORITIES, SNAG_PRIORITY_LABEL, SNAG_STATUS_LABEL, SNAG_STATUS_BADGE, saveFileToDevice, deviceSavePhotoFilename, deviceSaveStatusLabel, generateInspectionPdfBlob, WEATHER_CONDITIONS, fetchWeatherConditions, mountTableEditor, RESOURCE_ADEQUACY, RESOURCE_ADEQUACY_BADGE, PLANT_RECORD_COLUMNS } from "./js/app.js";
+  import { requireAuth, fillSitePhotoImages, renderHeader, getParam, escapeHtml, formatDate, showError, clearError, getInspection, updateInspection, deleteInspection, getFindings, createFinding, updateFinding, resolveFinding, deleteFinding, createActionFromFinding, createSnagFromFinding, getFindingPhotos, addFindingPhoto, deleteFindingPhoto, comparePlotNumbers, INSPECTION_TYPES, INSPECTION_TYPE_LABEL, INSPECTION_STATUSES, INSPECTION_STATUS_LABEL, INSPECTION_STATUS_BADGE, INSPECTION_OVERALL_RESULTS, INSPECTION_OVERALL_RESULT_LABEL, INSPECTION_OVERALL_RESULT_BADGE, FINDING_SEVERITIES, FINDING_SEVERITY_LABEL, FINDING_SEVERITY_BADGE, FINDING_STATUSES, FINDING_STATUS_LABEL, FINDING_STATUS_BADGE, isFindingOutstanding, ACTION_PRIORITIES, ACTION_PRIORITY_LABEL, ACTION_STATUS_LABEL, ACTION_STATUS_BADGE, SNAG_PRIORITIES, SNAG_PRIORITY_LABEL, SNAG_STATUS_LABEL, SNAG_STATUS_BADGE, saveFileToDevice, deviceSavePhotoFilename, deviceSaveStatusLabel, generateInspectionPdfBlob, WEATHER_CONDITIONS, fetchWeatherConditions, mountTableEditor, RESOURCE_ADEQUACY, RESOURCE_ADEQUACY_BADGE, PLANT_RECORD_COLUMNS } from "./js/app.js";
 
   await requireAuth();
   const inspectionId = getParam("id");
@@ -554,8 +554,10 @@
             const plotName = p.plot_id ? (plotsById[p.plot_id] || "—") : null;
             const captionHtml = (plotName || p.description) ? `
               <div class="hint photo-caption">${plotName ? `<strong>${escapeHtml(plotName)}</strong>` : ""}${plotName && p.description ? " — " : ""}${p.description ? escapeHtml(p.description) : ""}</div>` : "";
+            // #110: never a raw storage key in src/href — fillSitePhotoImages()
+            // (renderFindings) signs these, or shows "Image unavailable".
             return `<div style="display:inline-block; vertical-align:top; margin:0 0.6rem 0.6rem 0; max-width:100px;">
-              <a href="${p.photo_url}" target="_blank"><img src="${p.photo_url}" alt=""></a>
+              <a data-site-photo-href="${escapeHtml(p.photo_url)}" target="_blank" rel="noopener"><img data-site-photo-src="${escapeHtml(p.photo_url)}" alt=""></a>
               ${captionHtml}
               ${saveHtml}
             </div>`;
@@ -580,6 +582,7 @@
   function renderFindings() {
     document.getElementById("findingsEmpty").style.display = findings.length ? "none" : "block";
     document.getElementById("findingsWrap").innerHTML = findings.map(findingCardHtml).join("");
+    fillSitePhotoImages(document.getElementById("findingsWrap"));
   }
 
   async function loadFindings() {

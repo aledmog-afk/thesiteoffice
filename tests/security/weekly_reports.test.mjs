@@ -176,21 +176,114 @@ test("locking: content cannot be edited while a report is issued", async () => {
   }
 });
 
-// Batch A item 1 finding: the database does NOT yet refuse DELETE of an
-// approved/issued report. weekly_reports_before_write() is a BEFORE
-// INSERT OR UPDATE trigger only, and "editors delete weekly_reports"
-// lets any project editor delete any report. The app itself has no
-// Delete-report button anywhere, so this is only reachable by calling
-// the API directly. Closing it needs a migration, which needs Aled's
-// sign-off first — so this is recorded as a `todo` (reported, never
-// fails the run) until that migration lands and flips it to a normal test.
-test("locking: an issued report cannot be deleted", { todo: "not enforced yet — needs a BEFORE DELETE guard (migration awaiting sign-off)" }, async () => {
+// v110: the RLS delete policy refuses deleting an approved/issued report
+// (weekly_reports_before_write() only ever covered INSERT/UPDATE). This
+// was #107's `todo` test; it's a normal test now.
+async function reportAt(client, status, projectId = fx.projA1) {
+  const r = await createReport(client, projectId);
+  const path = { draft: [], reviewed: ["reviewed"], approved: ["reviewed", "approved"], issued: ["reviewed", "approved", "issued"] }[status];
+  for (const s of path) await client.query("update public.weekly_reports set status = $2 where id = $1", [r.id, s]);
+  return r;
+}
+async function stillThere(id) {
+  const admin = adminClient(DB);
+  await admin.connect();
+  try { return (await admin.query("select 1 from public.weekly_reports where id = $1", [id])).rowCount === 1; } finally { await admin.end(); }
+}
+
+test("locking (v110): an issued report cannot be deleted", async () => {
   const ownerA = await userClient(DB, OWNER_A);
   try {
-    const r = await createReport(ownerA);
-    for (const s of ["reviewed", "approved", "issued"]) await ownerA.query("update public.weekly_reports set status = $2 where id = $1", [r.id, s]);
-    const res = await ownerA.query("delete from public.weekly_reports where id = $1", [r.id]).catch((e) => e);
-    assert.ok(res instanceof Error || res.rowCount === 0, "deleting an issued report must be refused");
+    const r = await reportAt(ownerA, "issued");
+    const res = await ownerA.query("delete from public.weekly_reports where id = $1", [r.id]);
+    assert.equal(res.rowCount, 0, "deleting an issued report must be refused");
+    assert.ok(await stillThere(r.id));
+  } finally {
+    await ownerA.end();
+  }
+});
+
+test("locking (v110): an approved report cannot be deleted, by the owner or a collaborator", async () => {
+  const ownerA = await userClient(DB, OWNER_A);
+  const collabA = await userClient(DB, COLLAB_A);
+  try {
+    const r = await reportAt(ownerA, "approved");
+    assert.equal((await ownerA.query("delete from public.weekly_reports where id = $1", [r.id])).rowCount, 0);
+    assert.equal((await collabA.query("delete from public.weekly_reports where id = $1", [r.id])).rowCount, 0);
+    assert.ok(await stillThere(r.id));
+  } finally {
+    await ownerA.end();
+    await collabA.end();
+  }
+});
+
+test("locking (v110): an editor can still delete a draft or reviewed report", async () => {
+  const ownerA = await userClient(DB, OWNER_A);
+  const collabA = await userClient(DB, COLLAB_A);
+  try {
+    const d = await reportAt(ownerA, "draft");
+    assert.equal((await collabA.query("delete from public.weekly_reports where id = $1", [d.id])).rowCount, 1);
+    const rv = await reportAt(ownerA, "reviewed");
+    assert.equal((await ownerA.query("delete from public.weekly_reports where id = $1", [rv.id])).rowCount, 1);
+  } finally {
+    await ownerA.end();
+    await collabA.end();
+  }
+});
+
+test("locking (v110): Revise still works on an issued report, and the reopened draft can then be deleted", async () => {
+  const ownerA = await userClient(DB, OWNER_A);
+  try {
+    const r = await reportAt(ownerA, "issued");
+    const revised = await ownerA.query("update public.weekly_reports set status = 'draft' where id = $1 returning status", [r.id]);
+    assert.equal(revised.rows[0].status, "draft");
+    assert.equal((await ownerA.query("delete from public.weekly_reports where id = $1", [r.id])).rowCount, 1);
+  } finally {
+    await ownerA.end();
+  }
+});
+
+test("locking (v110): non-editors still can't delete any report (snagging-only member, stranger)", async () => {
+  const ownerA = await userClient(DB, OWNER_A);
+  const snagA = await userClient(DB, SNAG_A);
+  const stranger = await userClient(DB, STRANGER);
+  try {
+    const r = await reportAt(ownerA, "draft");
+    assert.equal((await snagA.query("delete from public.weekly_reports where id = $1", [r.id])).rowCount, 0);
+    assert.equal((await stranger.query("delete from public.weekly_reports where id = $1", [r.id])).rowCount, 0);
+    assert.ok(await stillThere(r.id));
+  } finally {
+    await ownerA.end();
+    await snagA.end();
+    await stranger.end();
+  }
+});
+
+test("locking (v110): exactly one permissive DELETE policy on weekly_reports, carrying the status check", async () => {
+  const admin = adminClient(DB);
+  await admin.connect();
+  try {
+    const { rows } = await admin.query("select policyname, permissive, qual from pg_policies where schemaname = 'public' and tablename = 'weekly_reports' and cmd = 'DELETE'");
+    assert.equal(rows.length, 1, `expected one delete policy, got ${rows.map((r) => r.policyname).join(", ")}`);
+    assert.equal(rows[0].policyname, "editors delete weekly_reports");
+    assert.match(rows[0].qual, /is_project_editor\(project_id\)/);
+    assert.match(rows[0].qual, /approved/);
+    assert.match(rows[0].qual, /issued/);
+  } finally {
+    await admin.end();
+  }
+});
+
+test("locking (v110): deleting a whole project still cascades to its issued reports (RLS doesn't apply to FK cascades)", async () => {
+  const ownerA = await userClient(DB, OWNER_A);
+  try {
+    const projId = (await ownerA.query("insert into public.projects (name, org_id, created_by) values ('Cascade', $1, $2) returning id", [fx.orgA, OWNER_A])).rows[0].id;
+    const issued = await reportAt(ownerA, "issued", projId);
+    const approved = await reportAt(ownerA, "approved", projId);
+    const del = await ownerA.query("delete from public.projects where id = $1", [projId]);
+    assert.equal(del.rowCount, 1, "the owner can delete the project");
+    assert.equal(await stillThere(issued.id), false, "the issued report goes with the project");
+    assert.equal(await stillThere(approved.id), false, "the approved report goes with the project");
   } finally {
     await ownerA.end();
   }

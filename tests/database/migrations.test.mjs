@@ -1457,6 +1457,39 @@ test("v109: get_unattached_diary_entries() stays a single security definer funct
   }
 });
 
+test("v110: the weekly_reports delete policy stays a single status-guarded policy across repeated re-application", async () => {
+  const db = "tracker_test_v110_idempotent";
+  await createTestDatabase(db);
+  try {
+    const client = adminClient(db);
+    await client.connect();
+    await runSqlFile(client, MOCK_SETUP);
+    for (let i = 0; i < 3; i++) {
+      await runSqlFile(client, CURRENT_SCHEMA);
+    }
+    const migration = path.join(__dirname, "../../sql/migrations/v110_weekly_reports_locked_delete.sql");
+    await runSqlFile(client, migration);
+    await runSqlFile(client, migration);
+
+    const { rows } = await client.query("select policyname, qual from pg_policies where schemaname = 'public' and tablename = 'weekly_reports' and cmd = 'DELETE'");
+    assert.equal(rows.length, 1, "exactly one delete policy — never a leftover permissive one OR'd alongside");
+    assert.equal(rows[0].policyname, "editors delete weekly_reports");
+    assert.match(rows[0].qual, /is_project_editor\(project_id\)/);
+    assert.match(rows[0].qual, /'approved'/);
+    assert.match(rows[0].qual, /'issued'/);
+
+    // The standalone file and the schema.sql v110 section carry the same statements.
+    const fs = await import("node:fs");
+    const body = (txt) => txt.slice(txt.indexOf("drop policy if exists \"authenticated delete weekly_reports\""));
+    const schemaTxt = fs.readFileSync(CURRENT_SCHEMA, "utf8");
+    assert.equal(body(schemaTxt.slice(schemaTxt.indexOf("-- v110 ADDITIONS"))), body(fs.readFileSync(migration, "utf8")));
+
+    await client.end();
+  } finally {
+    await dropTestDatabase(db);
+  }
+});
+
 test("v91: a fresh install has zero platform_admins — nobody is a platform admin by default", async () => {
   const db = "tracker_test_v91_no_backfill";
   await createTestDatabase(db);

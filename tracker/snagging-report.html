@@ -39,7 +39,7 @@
 
 <script type="module">
   import { supabase } from "./js/supabase-client.js";
-  import { requireAuth, renderHeader, getParam, escapeHtml, formatDate, todayISO, getOrgLogoUrl, comparePlotNumbers, SNAG_STATUS_LABEL, getDrawingPinsForSnagItems, buildPinnedDrawingsHtml, getSitePhotoUrls } from "./js/app.js";
+  import { requireAuth, fillSitePhotoImages, renderHeader, getParam, escapeHtml, formatDate, todayISO, getOrgLogoUrl, comparePlotNumbers, SNAG_STATUS_LABEL, getDrawingPinsForSnagItems, buildPinnedDrawingsHtml, getSitePhotoUrls } from "./js/app.js";
 
   await requireAuth();
   const projectId = getParam("project");
@@ -165,7 +165,7 @@
               <tr>
                 <td><strong>${escapeHtml(rowGroupLabel(s))}</strong></td>
                 <td>${s.item_no}</td>
-                <td>${s.photo_url ? `<img src="${s.photo_url}">` : "—"}</td>
+                <td>${s.photo_url ? `<img data-site-photo-src="${escapeHtml(s.photo_url)}" alt="">` : "—"}</td>
                 <td>${escapeHtml(s.location) || "—"}</td>
                 <td>${escapeHtml(s.description)}</td>
                 <td>${escapeHtml(s.trade) || "—"}</td>
@@ -181,6 +181,8 @@
       </div>
       ${pinnedDrawingsHtml}
     `;
+    // Snag photos are raw site-photos keys: sign before they get a src.
+    await fillSitePhotoImages(document.getElementById("doc"));
 
     if (pinnedDrawingsHtml) {
       const imgs = [...document.querySelectorAll("[data-drawing-page-img]")];

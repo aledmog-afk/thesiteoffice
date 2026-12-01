@@ -65,7 +65,7 @@
 
 <script type="module">
   import { supabase } from "./js/supabase-client.js";
-  import { requireAuth, renderHeader, getParam, escapeHtml, showError, clearError, uploadImage, HS_STATUS_LABEL, HS_STATUS_BADGE, HS_SEVERITY_LABEL, HS_SEVERITY_BADGE, hsAuditScore } from "./js/app.js";
+  import { requireAuth, fillSitePhotoImages, renderHeader, getParam, escapeHtml, showError, clearError, uploadImage, HS_STATUS_LABEL, HS_STATUS_BADGE, HS_SEVERITY_LABEL, HS_SEVERITY_BADGE, hsAuditScore } from "./js/app.js";
 
   await requireAuth();
   const auditId = getParam("id");
@@ -109,7 +109,7 @@
         </td>
         <td><input type="text" class="item-notes-input" data-item-id="${item.id}" placeholder="Notes" value="${escapeHtml(item.notes) || ""}" style="min-width:140px;"></td>
         <td>
-          ${item.photo_url ? `<a href="${item.photo_url}" target="_blank">📷</a> ` : ""}
+          ${item.photo_url ? `<a data-site-photo-href="${escapeHtml(item.photo_url)}" target="_blank" rel="noopener">📷</a> ` : ""}
           <input type="file" accept="image/*" data-item-id="${item.id}" class="item-photo-input" style="max-width:110px; font-size:0.7rem;">
         </td>
       </tr>
@@ -127,6 +127,7 @@
       <tr><td class="display-font" colspan="5" style="background:var(--paper-soft); font-size:0.85rem; letter-spacing:0.02em;">${escapeHtml(section)}</td></tr>
       ${sectionItems.map(itemRowHtml).join("")}
     `).join("");
+    fillSitePhotoImages(document.getElementById("itemRows"));
     wireItemRows();
     scoreBadgeHtml();
   }
@@ -191,8 +192,9 @@
     document.getElementById("externalCard").style.display = "block";
     const row = document.getElementById("externalFileRow");
     row.innerHTML = audit.file_url
-      ? `<a class="file-link" href="${audit.file_url}" target="_blank">📄 ${escapeHtml(audit.file_name || "View file")}</a>`
+      ? `<a class="file-link" data-site-photo-href="${escapeHtml(audit.file_url)}" data-unavailable-text="File unavailable" target="_blank" rel="noopener">📄 ${escapeHtml(audit.file_name || "View file")}</a>`
       : `<span class="hint">No file uploaded yet.</span>`;
+    fillSitePhotoImages(row);
   }
 
   document.getElementById("externalReplaceInput")?.addEventListener("change", async (e) => {

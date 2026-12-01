@@ -410,6 +410,72 @@ export async function hydrateSitePhotos(root = document, client = supabase) {
   }
 }
 
+// Batch A item 7: render-time signing that never puts a raw key in the
+// DOM. hydrateSitePhotos() above rewrites a src AFTER it's been
+// inserted, by which point the browser has already requested the raw
+// key relative to the page (/tracker/<project>/reports/<uuid>.jpg ->
+// 404), and if signing fails the raw key just stays there. Instead, a
+// page renders <img data-site-photo-src="<stored ref>" alt=""> (no src
+// at all) and/or <a data-site-photo-href="<stored ref>">, then calls
+// this once: every reference under `root` is signed in one batch
+// (getSitePhotoUrls), and each element gets its signed URL. A non-
+// site-photos https:/data:image/blob: URL is used as it is. Anything
+// that can't be resolved shows "Image unavailable" (link: left without
+// an href), never the raw key. Same outcome as #104's drawings fix.
+export const IMAGE_UNAVAILABLE_TEXT = "Image unavailable";
+const DIRECT_IMAGE_URL_RE = /^(?:https:|data:image\/|blob:)/i;
+export async function fillSitePhotoImages(root = document, client = supabase) {
+  if (!root || !root.querySelectorAll) return;
+  const imgs = [...root.querySelectorAll("img[data-site-photo-src]")];
+  const links = [...root.querySelectorAll("a[data-site-photo-href]")];
+  if (!imgs.length && !links.length) return;
+  const refs = [
+    ...imgs.map((el) => el.getAttribute("data-site-photo-src")),
+    ...links.map((el) => el.getAttribute("data-site-photo-href")),
+  ].filter((r) => sitePhotoPath(r));
+  const signed = refs.length ? await getSitePhotoUrls(refs, client).catch(() => new Map()) : new Map();
+  const resolve = (ref) => (sitePhotoPath(ref) ? signed.get(ref) || null : (ref && DIRECT_IMAGE_URL_RE.test(ref) ? ref : null));
+  for (const img of imgs) {
+    const ref = img.getAttribute("data-site-photo-src");
+    if (ref === null) continue; // already filled by an overlapping call
+    img.removeAttribute("data-site-photo-src");
+    const src = resolve(ref);
+    if (src) {
+      img.setAttribute("data-site-photo-ref", ref);
+      img.setAttribute("src", src);
+    } else {
+      const box = img.ownerDocument.createElement("div");
+      box.className = "image-unavailable";
+      box.textContent = IMAGE_UNAVAILABLE_TEXT;
+      img.replaceWith(box);
+    }
+  }
+  for (const a of links) {
+    const ref = a.getAttribute("data-site-photo-href");
+    if (ref === null) continue;
+    a.removeAttribute("data-site-photo-href");
+    const href = resolve(ref);
+    if (href) {
+      a.setAttribute("data-site-photo-ref", ref);
+      a.setAttribute("href", href);
+    } else {
+      // Never fall back to the raw key in href (it 404s against the page's
+      // own origin). A file link (data-unavailable-text) also says so in
+      // its visible text, not only on hover.
+      const text = a.getAttribute("data-unavailable-text");
+      a.removeAttribute("href");
+      a.classList.add("link-unavailable");
+      a.setAttribute("title", text || IMAGE_UNAVAILABLE_TEXT);
+      if (text) {
+        const note = a.ownerDocument.createElement("span");
+        note.className = "hint";
+        note.textContent = ` (${text})`;
+        a.appendChild(note);
+      }
+    }
+  }
+}
+
 let sitePhotoObserverStarted = false;
 let sitePhotoHydrateQueued = false;
 export function startSitePhotoHydration(doc = typeof document !== "undefined" ? document : null, client = supabase) {
@@ -8279,6 +8345,21 @@ export const DRAWING_STOREYS = [
   { value: "FF", label: "First Floor" },
   { value: "SF", label: "Second Floor" },
 ];
+
+// Does this drawing cover this plot? The one coverage rule every pin
+// picker uses (snag-list-edit.html's pinDrawingsFor(), drawing-view.html's
+// snag list / open-snag choices): a site drawing covers every plot, a
+// plot_storey drawing covers its own plot, a block_storey drawing covers
+// the plots in its block. plotBlockId is the plot's plots.block_id (null
+// when the plot isn't in a block). No plot → only a site drawing covers it.
+export function drawingCoversPlot(drawing, plotId, plotBlockId) {
+  if (!drawing) return false;
+  if (drawing.scope === "site") return true;
+  if (!plotId) return false;
+  if (drawing.scope === "plot_storey") return !!drawing.plot_id && drawing.plot_id === plotId;
+  if (drawing.scope === "block_storey") return !!drawing.block_id && drawing.block_id === (plotBlockId || null);
+  return false;
+}
 
 // ─── pdf.js loading (vendored same-origin — see js/vendor/pdfjs/) ───
 // Loaded from a same-origin file, not esm.sh: confirmed this sandbox's
