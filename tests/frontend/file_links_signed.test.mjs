@@ -238,7 +238,7 @@ test("every page that renders a data-site-photo-href file link also imports and 
   for (const f of ["hs-audits.html", "hs-audit-detail.html", "plot-detail.html", "block-detail.html", "drawings.html", "monthly-report-view.html"]) {
     const src = fs.readFileSync(path.join(dir, f), "utf8");
     assert.match(src, /data-unavailable-text="File unavailable"/, `${f} renders file links through the signing path`);
-    assert.match(src, /import\s*\{[^}]*\bfillSitePhotoImages\b[^}]*\}\s*from\s*"\.\/js\/app\.js"/, `${f} imports fillSitePhotoImages`);
+    assert.match(src, /import\s*\{[^}]*\bfillSitePhotoImages\b[^}]*\}\s*from\s*"\.\/js\/app\.js(?:\?v=[0-9a-z]+)?"/, `${f} imports fillSitePhotoImages`);
     assert.match(src, /fillSitePhotoImages\(/, `${f} calls fillSitePhotoImages`);
   }
 });

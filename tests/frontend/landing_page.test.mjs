@@ -28,7 +28,7 @@ test("landing: a plain The Site Office front page whose sign-in link reaches the
   assert.match(doc.title, /The Site Office/);
   assert.equal(doc.getElementById("signInLink").getAttribute("href"), "/tracker/login.html");
   assert.equal(doc.querySelector('link[rel="canonical"]').getAttribute("href"), "https://thesiteoffice.uk/");
-  assert.ok(doc.querySelector('link[rel="stylesheet"][href="/tracker/css/app.css"]'), "uses the app's shared stylesheet");
+  assert.ok(doc.querySelector('link[rel="stylesheet"][href^="/tracker/css/app.css?v="]'), "uses the app's shared stylesheet (version-stamped, see scripts/stamp-asset-version.mjs)");
 });
 
 test("landing: no personal branding, no shop and no contact email on the public pages", () => {

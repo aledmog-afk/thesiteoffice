@@ -6,7 +6,8 @@
     "test": "node --test",
     "test:frontend": "node --test \"tests/auth/*.test.mjs\" \"tests/frontend/*.test.mjs\" \"tests/uploads/*.test.mjs\"",
     "test:database": "node --test \"tests/database/*.test.mjs\"",
-    "test:security": "node --test \"tests/security/*.test.mjs\""
+    "test:security": "node --test \"tests/security/*.test.mjs\"",
+    "stamp": "node scripts/stamp-asset-version.mjs"
   },
   "devDependencies": {
     "jsdom": "30.0.1",
