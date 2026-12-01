@@ -410,6 +410,61 @@ export async function hydrateSitePhotos(root = document, client = supabase) {
   }
 }
 
+// Batch A item 7: render-time signing that never puts a raw key in the
+// DOM. hydrateSitePhotos() above rewrites a src AFTER it's been
+// inserted, by which point the browser has already requested the raw
+// key relative to the page (/tracker/<project>/reports/<uuid>.jpg ->
+// 404), and if signing fails the raw key just stays there. Instead, a
+// page renders <img data-site-photo-src="<stored ref>" alt=""> (no src
+// at all) and/or <a data-site-photo-href="<stored ref>">, then calls
+// this once: every reference under `root` is signed in one batch
+// (getSitePhotoUrls), and each element gets its signed URL. A non-
+// site-photos https:/data:image/blob: URL is used as it is. Anything
+// that can't be resolved shows "Image unavailable" (link: left without
+// an href), never the raw key. Same outcome as #104's drawings fix.
+export const IMAGE_UNAVAILABLE_TEXT = "Image unavailable";
+const DIRECT_IMAGE_URL_RE = /^(?:https:|data:image\/|blob:)/i;
+export async function fillSitePhotoImages(root = document, client = supabase) {
+  if (!root || !root.querySelectorAll) return;
+  const imgs = [...root.querySelectorAll("img[data-site-photo-src]")];
+  const links = [...root.querySelectorAll("a[data-site-photo-href]")];
+  if (!imgs.length && !links.length) return;
+  const refs = [
+    ...imgs.map((el) => el.getAttribute("data-site-photo-src")),
+    ...links.map((el) => el.getAttribute("data-site-photo-href")),
+  ].filter((r) => sitePhotoPath(r));
+  const signed = refs.length ? await getSitePhotoUrls(refs, client).catch(() => new Map()) : new Map();
+  const resolve = (ref) => (sitePhotoPath(ref) ? signed.get(ref) || null : (ref && DIRECT_IMAGE_URL_RE.test(ref) ? ref : null));
+  for (const img of imgs) {
+    const ref = img.getAttribute("data-site-photo-src");
+    if (ref === null) continue; // already filled by an overlapping call
+    img.removeAttribute("data-site-photo-src");
+    const src = resolve(ref);
+    if (src) {
+      img.setAttribute("data-site-photo-ref", ref);
+      img.setAttribute("src", src);
+    } else {
+      const box = img.ownerDocument.createElement("div");
+      box.className = "image-unavailable";
+      box.textContent = IMAGE_UNAVAILABLE_TEXT;
+      img.replaceWith(box);
+    }
+  }
+  for (const a of links) {
+    const ref = a.getAttribute("data-site-photo-href");
+    if (ref === null) continue;
+    a.removeAttribute("data-site-photo-href");
+    const href = resolve(ref);
+    if (href) {
+      a.setAttribute("data-site-photo-ref", ref);
+      a.setAttribute("href", href);
+    } else {
+      a.removeAttribute("href");
+      a.setAttribute("title", IMAGE_UNAVAILABLE_TEXT);
+    }
+  }
+}
+
 let sitePhotoObserverStarted = false;
 let sitePhotoHydrateQueued = false;
 export function startSitePhotoHydration(doc = typeof document !== "undefined" ? document : null, client = supabase) {

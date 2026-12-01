@@ -8,7 +8,7 @@
 // drawing image to actually load before window.print() fires.
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { extractScript, runPage, wait } from "../lib/jsdom-harness.mjs";
+import { extractScript, runPage, wait, loadFillSitePhotoImages } from "../lib/jsdom-harness.mjs";
 
 const PAGE = new URL("../../tracker/snagging-report.html", import.meta.url).pathname;
 
@@ -175,4 +175,19 @@ test("snagging-report.html (v109): a pinned drawing that can't be signed never g
   const img = document.querySelector("[data-drawing-page-img]");
   assert.ok(img, "the pinned drawing block still renders");
   assert.equal(img.getAttribute("src"), "");
+});
+
+// ─── Snag photos are signed, never a raw key (batch A item 7) ─────
+
+test("snagging-report.html: a stored snag photo key is signed before display; an unsignable one shows 'Image unavailable'", async () => {
+  const key = "5fca74f2-976a-47f1-9cd3-f68e655d5e41/snags/aaaaaaaa-bbbb-cccc-dddd-000000000001.jpg";
+  const store = { project: { id: "p1", name: "Test Site", org_id: "org1", main_contractor_email: "mc@test.com", contract_ref: null }, snags: [snag("s1", { photo_url: key })] };
+  const ok = await runPage(PAGE, extractScript(PAGE), ctx(store));
+  await wait(40);
+  assert.equal(ok.document.querySelector("#doc img").getAttribute("src"), `https://signed.example/${key}?token=t`);
+
+  const bad = await runPage(PAGE, extractScript(PAGE), ctx(store, { fillSitePhotoImages: loadFillSitePhotoImages(async () => new Map()) }));
+  await wait(40);
+  assert.equal(bad.document.querySelectorAll("#doc img").length, 0);
+  assert.equal(bad.document.querySelector("#doc .image-unavailable").textContent, "Image unavailable");
 });

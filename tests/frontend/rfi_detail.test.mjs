@@ -345,3 +345,13 @@ test("Existing: RFI not found shows a clear message instead of crashing", async 
   await wait(30);
   assert.equal(document.getElementById("pageTitle").textContent, "RFI not found");
 });
+
+// ─── Source photo is signed, never a raw key (batch A item 7) ─────
+
+test("Create (from a weekly-report photo): a raw stored key in photo_url is signed before it's shown", async () => {
+  const key = "5fca74f2-976a-47f1-9cd3-f68e655d5e41/reports/78b4346f-11c5-45ce-81af-400000000001.jpg";
+  const url = `rfi-detail.html?new=1&project=p1&weekly_report_id=wr1&photo_id=photo1&photo_url=${encodeURIComponent(key)}&category=Roofing&caption=Cracked`;
+  const { document } = await runNew(url);
+  await wait(40);
+  assert.equal(document.getElementById("sourcePhotoImg").getAttribute("src"), `https://signed.example/${key}?token=t`);
+});
