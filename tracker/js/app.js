@@ -5285,15 +5285,78 @@ export function computeProgrammeComplete(activities) {
   return totalWeight > 0 ? (doneWeight / totalWeight) * 100 : null;
 }
 
+// ─── Friendly check-constraint messages (programme_activities) ─────
+// The database stays the authority: these CHECK constraints (sql/
+// schema.sql's programme_activities table, plus v99's exclude-source
+// check) reject a bad row with Postgres error 23514 and a message like
+// 'new row for relation "programme_activities" violates check
+// constraint "programme_activities_check"', which means nothing to a
+// site manager. Postgres auto-named the three unnamed date checks
+// _check/_check1/_check2 in declaration order (confirmed against live).
+// Each known constraint gets its own message; anything else falls back
+// to a generic one rather than the raw text.
+export const PROGRAMME_ACTIVITY_CHECK_MESSAGES = {
+  programme_activities_check: "Planned finish can't be before planned start.",
+  programme_activities_check1: "Forecast finish can't be before forecast start.",
+  programme_activities_check2: "Actual finish can't be before actual start.",
+  programme_activities_percent_complete_check: "% complete must be between 0 and 100.",
+  programme_activities_status_check: "That isn't a valid activity status.",
+  programme_activities_exclude_source_check: "That isn't a valid 'counts towards progress' setting.",
+};
+export const PROGRAMME_ACTIVITY_CHECK_FALLBACK = "One of this activity's values isn't allowed. Check its dates are in order (each finish on or after its start) and % complete is between 0 and 100.";
+
+// Returns a friendly Error for a 23514 check violation, or the original
+// error untouched for anything else (RLS, network, trigger messages
+// that are already written for people, etc.).
+export function friendlyProgrammeActivityError(err) {
+  if (!err) return err;
+  const text = `${err.message || ""} ${err.details || ""}`;
+  const isCheck = String(err.code || "") === "23514" || /violates check constraint/i.test(text);
+  if (!isCheck) return err;
+  const m = text.match(/check constraint "([^"]+)"/i);
+  const message = (m && PROGRAMME_ACTIVITY_CHECK_MESSAGES[m[1]]) || PROGRAMME_ACTIVITY_CHECK_FALLBACK;
+  const friendly = new Error(message);
+  friendly.code = err.code || "23514";
+  friendly.constraint = m ? m[1] : null;
+  friendly.cause = err;
+  return friendly;
+}
+
+// Client-side mirror of the three date checks, so the form can say
+// what's wrong before submitting. `isNew` applies the insert-time
+// default programme_activities_before_write() adds (a blank forecast
+// start/finish becomes the planned one), and `today` covers the
+// trigger stamping a blank actual_finish with today when an activity
+// becomes complete — both would otherwise trip a check the user never
+// saw. Returns the first problem as a message, or null when the dates
+// are fine. The database still decides; this is feedback only.
+export function validateProgrammeActivityDates(fields, { isNew = false, becomingComplete = false, today = todayISO() } = {}) {
+  const forecastStart = fields.forecast_start || (isNew ? fields.planned_start : null) || null;
+  const forecastFinish = fields.forecast_finish || (isNew ? fields.planned_finish : null) || null;
+  const actualFinish = fields.actual_finish || (becomingComplete ? today : null) || null;
+  if (fields.planned_start && fields.planned_finish && fields.planned_finish < fields.planned_start) {
+    return PROGRAMME_ACTIVITY_CHECK_MESSAGES.programme_activities_check;
+  }
+  if (forecastStart && forecastFinish && forecastFinish < forecastStart) {
+    return PROGRAMME_ACTIVITY_CHECK_MESSAGES.programme_activities_check1;
+  }
+  if (fields.actual_start && actualFinish && actualFinish < fields.actual_start) {
+    return fields.actual_finish
+      ? PROGRAMME_ACTIVITY_CHECK_MESSAGES.programme_activities_check2
+      : "Actual start is in the future, so this can't be marked complete today. Set an actual finish on or after the actual start, or correct the actual start.";
+  }
+  return null;
+}
+
 export async function createProgrammeActivity(programmeId, fields) {
   const { data, error } = await supabase.from("programme_activities").insert({ programme_id: programmeId, ...fields }).select("*, plots(plot_number)").single();
-  if (error) throw error;
+  if (error) throw friendlyProgrammeActivityError(error);
   return data;
 }
 
 export async function updateProgrammeActivity(activityId, fields) {
   const { data, error } = await supabase.from("programme_activities").update(fields).eq("id", activityId).select("*, plots(plot_number)").single();
-  if (error) throw error;
+  if (error) throw friendlyProgrammeActivityError(error);
   return data;
 }
 
@@ -5899,7 +5962,13 @@ export function buildImportReconciliation(rows, existingActivities, plotIdByNumb
 // other rows in the same batch from committing.
 export async function importProgrammeActivities(programmeId, rows) {
   const { data, error } = await supabase.rpc("import_programme_activities", { p_programme_id: programmeId, p_rows: rows });
-  if (error) throw error;
+  if (error) {
+    // The import runs as one transaction, so a check violation on any
+    // row rolls the whole batch back — say so, as well as what's wrong.
+    const friendly = friendlyProgrammeActivityError(error);
+    if (friendly !== error) friendly.message = `Nothing was imported. ${friendly.message} Fix the dates in the spreadsheet (or on the existing activity) and import again.`;
+    throw friendly;
+  }
   return data;
 }
 

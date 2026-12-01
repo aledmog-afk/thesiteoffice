@@ -63,6 +63,7 @@ export async function runPage(htmlPath, scriptSrc, context = {}) {
     listProgrammeActivities: async () => [],
     computeProgrammeComplete: DEFAULT_COMPUTE_PROGRAMME_COMPLETE,
     fillSitePhotoImages: DEFAULT_FILL_SITE_PHOTO_IMAGES,
+    validateProgrammeActivityDates: DEFAULT_VALIDATE_PROGRAMME_ACTIVITY_DATES,
     // v94: dashboard.html's own tile drill-down needs this directly.
     categoriseProgrammeActivity: DEFAULT_CATEGORISE_PROGRAMME_ACTIVITY,
     // v104/v105: any page that pages a query past PostgREST's 1,000-row
@@ -76,6 +77,9 @@ export async function runPage(htmlPath, scriptSrc, context = {}) {
     // v100: weekly-report-form.html/weekly-report-view.html need this
     // directly whenever they render any system position.
     isWeeklyReportProgrammeRevisionsCalculated: DEFAULT_IS_PROGRAMME_REVISIONS_CALCULATED,
+    // weekly-report-view.html hides Edit on a locked report, so it now
+    // needs this directly too — same one-liner as app.js's own.
+    isWeeklyReportLocked: (report) => report.status === "approved" || report.status === "issued",
     ...context,
   };
   const ctx = vm.createContext(fullContext);
@@ -154,6 +158,24 @@ export function loadFillSitePhotoImages(sign = async (refs) => new Map(refs.map(
   return (root) => fill(root, null);
 }
 const DEFAULT_FILL_SITE_PHOTO_IMAGES = loadFillSitePhotoImages();
+
+// The real validateProgrammeActivityDates() (batch A item 5) plus the
+// message map it reads — programme.html imports it, so every existing
+// programme.html test gets the real check by default. Callers always
+// pass `today`, so the todayISO() stub here is only a safety net.
+export function loadValidateProgrammeActivityDates() {
+  const src = fs.readFileSync(new URL("../../tracker/js/app.js", import.meta.url), "utf8");
+  const map = src.match(/export const PROGRAMME_ACTIVITY_CHECK_MESSAGES = [\s\S]*?\n\};\n/);
+  const fn = src.match(/export function validateProgrammeActivityDates\([\s\S]*?\n\}\n/);
+  if (!map || !fn) return () => null;
+  return new Function(`
+    function todayISO() { return new Date().toISOString().slice(0, 10); }
+    ${map[0].replace(/^export /, "")}
+    ${fn[0].replace(/^export /, "")}
+    return validateProgrammeActivityDates;
+  `)();
+}
+const DEFAULT_VALIDATE_PROGRAMME_ACTIVITY_DATES = loadValidateProgrammeActivityDates();
 
 // The real fetchAllRows() (v104/v105 pagination helper) — extracted the
 // same way, no private dependencies. Used as runPage()'s default

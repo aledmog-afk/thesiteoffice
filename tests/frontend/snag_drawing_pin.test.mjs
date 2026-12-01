@@ -61,7 +61,7 @@ function makeSupabase(store) {
         single: async () => (table === "snag_lists" ? { data: store.snagList, error: null } : { data: null, error: null }),
         then(resolve) {
           if (table === "snag_items") return resolve({ data: store.snags, error: null });
-          if (table === "plots") return resolve({ data: [], error: null });
+          if (table === "plots") return resolve({ data: store.plots || [], error: null });
           resolve({ data: [], error: null });
         },
       };
@@ -77,8 +77,8 @@ function generalList() {
   return { id: "list1", project_id: "p1", plot_id: null, title: "Site Walk", projects: { id: "p1", name: "Test Site" }, plots: null };
 }
 
-function drawing({ id, scope, plotId = null, storey = null, title, hasPage = true }) {
-  return { id, scope, plot_id: plotId, block_id: null, storey, title, current_page: hasPage ? { id: `page-${id}`, image_url: `path/to/${id}.jpg` } : null };
+function drawing({ id, scope, plotId = null, blockId = null, storey = null, title, hasPage = true }) {
+  return { id, scope, plot_id: plotId, block_id: blockId, storey, title, current_page: hasPage ? { id: `page-${id}`, image_url: `path/to/${id}.jpg` } : null };
 }
 
 async function run(store, overrides = {}) {
@@ -259,14 +259,15 @@ test("Drawing Pin: a plot-specific list with exactly one storey drawing auto-sel
   assert.equal(document.getElementById("pinCanvasImg").src.includes("dGF"), true, "the auto-selected drawing's image must already be showing");
 });
 
-test("Drawing Pin: a plot-specific list with multiple storeys offers a storey picker, all under 'This plot'", async () => {
+test("Drawing Pin: a plot-specific list with multiple storeys offers a storey picker, all under 'This plot', with the site drawing under 'Site-wide'", async () => {
   const snag = { id: "s1", item_no: 1, location: "Kitchen", description: "Crack in wall", priority: "medium", status: "open" };
   const store = { snagList: plotSpecificList(), snags: [snag] };
   const { document, window } = await run(store, {
     getProjectDrawings: async () => [
       drawing({ id: "dGF", scope: "plot_storey", plotId: "plotA", storey: "GF", title: "Plot 5" }),
       drawing({ id: "dFF", scope: "plot_storey", plotId: "plotA", storey: "FF", title: "Plot 5" }),
-      drawing({ id: "dSite", scope: "site", title: "Site Layout" }), // a different plot/scope — must not appear preferred
+      drawing({ id: "dSite", scope: "site", title: "Site Layout" }), // covers every plot — offered, but after the plot's own
+      drawing({ id: "dOther", scope: "plot_storey", plotId: "plotZ", storey: "GF", title: "Plot 99" }), // another plot — never offered
     ],
   });
   await wait(30);
@@ -277,12 +278,14 @@ test("Drawing Pin: a plot-specific list with multiple storeys offers a storey pi
   const thisPlotGroup = [...select.querySelectorAll("optgroup")].find((g) => g.label === "This plot");
   assert.ok(thisPlotGroup, "a 'This plot' group must exist");
   assert.deepEqual([...thisPlotGroup.querySelectorAll("option")].map((o) => o.value).sort(), ["dFF", "dGF"]);
-  const otherGroup = [...select.querySelectorAll("optgroup")].find((g) => g.label === "Other drawings");
-  assert.ok(otherGroup, "the site drawing must still be offered, just not preferred");
-  assert.deepEqual([...otherGroup.querySelectorAll("option")].map((o) => o.value), ["dSite"]);
+  const siteGroup = [...select.querySelectorAll("optgroup")].find((g) => g.label === "Site-wide");
+  assert.ok(siteGroup, "the site drawing must still be offered, just not preferred");
+  assert.deepEqual([...siteGroup.querySelectorAll("option")].map((o) => o.value), ["dSite"]);
+  assert.ok(![...select.options].some((o) => o.value === "dOther"), "another plot's drawing must never be offered");
+  assert.equal(select.querySelectorAll("optgroup[label='Other drawings']").length, 0);
 });
 
-test("Drawing Pin: general list, item has its own plot tag — prefers that plot's drawings but still allows choosing another", async () => {
+test("Drawing Pin: general list, item has its own plot tag — offers only that plot's drawings, never another plot's", async () => {
   const snag = { id: "s1", item_no: 1, location: "External", description: "Fence damaged", priority: "medium", status: "open", plot_id: "plotB" };
   const store = { snagList: generalList(), snags: [snag] };
   const { document, window } = await run(store, {
@@ -298,15 +301,17 @@ test("Drawing Pin: general list, item has its own plot tag — prefers that plot
   const select = document.getElementById("pinDrawingSelect");
   const thisPlotGroup = [...select.querySelectorAll("optgroup")].find((g) => g.label === "This plot");
   assert.deepEqual([...thisPlotGroup.querySelectorAll("option")].map((o) => o.value), ["dPlotB"]);
-  const otherGroup = [...select.querySelectorAll("optgroup")].find((g) => g.label === "Other drawings");
-  assert.deepEqual([...otherGroup.querySelectorAll("option")].map((o) => o.value), ["dPlotC"], "a different plot's drawing must still be choosable, not hidden");
+  assert.deepEqual([...select.options].map((o) => o.value), ["dPlotB"], "a different plot's drawing must not be offered");
 });
 
-test("Drawing Pin: general list, item has no plot tag at all — shows every current drawing, with no 'This plot' group", async () => {
+test("Drawing Pin: general list, item has no plot tag at all — offers the site-wide drawing only, with no 'This plot' group", async () => {
   const snag = { id: "s1", item_no: 1, location: "External", description: "General site issue", priority: "medium", status: "open", plot_id: null };
   const store = { snagList: generalList(), snags: [snag] };
   const { document, window } = await run(store, {
-    getProjectDrawings: async () => [drawing({ id: "dSite", scope: "site", title: "Site Layout" })],
+    getProjectDrawings: async () => [
+      drawing({ id: "dSite", scope: "site", title: "Site Layout" }),
+      drawing({ id: "dPlot1", scope: "plot_storey", plotId: "plot1", storey: "GF", title: "Plot 1" }),
+    ],
   });
   await wait(30);
   await window.editSnag("s1");
@@ -381,14 +386,37 @@ test("Drawing Pin: an already-pinned snag shows read-only pinned status, never a
 // v109: a plot with no drawings of its own must never preselect another
 // plot's drawing — the default is a "No drawings for this plot" option,
 // with other drawings still listed under "Other drawings" to pick by hand.
-test("Drawing Pin (v109): plot-specific list whose plot has no drawings — defaults to 'No drawings for this plot', nothing preselected or shown", async () => {
+test("Drawing Pin (batch A): plot-specific list whose plot has no drawings, and only other plots do — shows 'No drawings for this plot yet.', never another plot's drawing", async () => {
   const snag = { id: "s1", item_no: 1, location: "Kitchen", description: "Crack in wall", priority: "medium", status: "open" };
   const store = { snagList: plotSpecificList("plot13"), snags: [snag] };
   const signed = [];
   const { document, window } = await run(store, {
     getProjectDrawings: async () => [
       drawing({ id: "dPlot1", scope: "plot_storey", plotId: "plot1", storey: "GF", title: "Plot 1" }),
-      drawing({ id: "dPlot2", scope: "plot_storey", plotId: "plot2", storey: "GF", title: "Plot 2" }),
+      drawing({ id: "dPlot2", scope: "plot_storey", plotId: "plot2", storey: "FF", title: "Plot 2" }),
+    ],
+    getSitePhotoUrl: async (ref) => { signed.push(ref); return `https://signed.example/${ref}`; },
+  });
+  await wait(30);
+  await window.editSnag("s1");
+  await wait(30);
+
+  assert.equal(document.getElementById("pinPicker").style.display, "none", "nothing to choose from, so no picker");
+  assert.equal(document.getElementById("noDrawingsHint").style.display, "block");
+  assert.equal(document.getElementById("noDrawingsHint").textContent, "No drawings for this plot yet.");
+  assert.equal([...document.getElementById("pinDrawingSelect").options].some((o) => o.value === "dPlot1" || o.value === "dPlot2"), false);
+  assert.equal(document.getElementById("pinCanvasImg").hasAttribute("src"), false, "no other plot's drawing may be shown");
+  assert.deepEqual(signed, []);
+});
+
+test("Drawing Pin (batch A): a plot with no drawings of its own still offers the site-wide drawing, with 'No drawings for this plot' preselected", async () => {
+  const snag = { id: "s1", item_no: 1, location: "Kitchen", description: "Crack in wall", priority: "medium", status: "open" };
+  const store = { snagList: plotSpecificList("plot13"), snags: [snag] };
+  const signed = [];
+  const { document, window } = await run(store, {
+    getProjectDrawings: async () => [
+      drawing({ id: "dPlot1", scope: "plot_storey", plotId: "plot1", storey: "GF", title: "Plot 1" }),
+      drawing({ id: "dSite", scope: "site", title: "Site Layout" }),
     ],
     getSitePhotoUrl: async (ref) => { signed.push(ref); return `https://signed.example/${ref}`; },
   });
@@ -400,19 +428,62 @@ test("Drawing Pin (v109): plot-specific list whose plot has no drawings — defa
   assert.equal(document.getElementById("pinPicker").style.display, "block");
   assert.equal(select.value, "", "no drawing may be preselected");
   assert.equal(select.selectedOptions[0].textContent, "No drawings for this plot");
-  assert.equal(select.querySelectorAll("optgroup[label='This plot']").length, 0);
-  const otherGroup = select.querySelector("optgroup[label='Other drawings']");
-  assert.deepEqual([...otherGroup.querySelectorAll("option")].map((o) => o.value), ["dPlot1", "dPlot2"], "other plots' drawings stay available to choose by hand");
-  assert.equal(document.getElementById("pinCanvasImg").hasAttribute("src"), false, "no other plot's drawing may be shown");
+  assert.deepEqual([...select.options].map((o) => o.value), ["", "dSite"], "only the site-wide drawing, never Plot 1's");
+  assert.equal(document.getElementById("pinCanvasImg").hasAttribute("src"), false);
   assert.deepEqual(signed, []);
 
   document.getElementById("pinCanvas").dispatchEvent(new window.MouseEvent("click", { bubbles: true, clientX: 5, clientY: 5 }));
   assert.equal(document.getElementById("savePinBtn").disabled, true, "nothing to pin on until a drawing is chosen");
 
-  select.value = "dPlot2";
+  select.value = "dSite";
   fireEvent(select, "change");
   await wait(10);
-  assert.equal(document.getElementById("pinCanvasImg").getAttribute("src"), "https://signed.example/path/to/dPlot2.jpg");
+  assert.equal(document.getElementById("pinCanvasImg").getAttribute("src"), "https://signed.example/path/to/dSite.jpg");
+});
+
+test("Drawing Pin (batch A): a plot in a block is offered its block's storey drawings too, but not another block's", async () => {
+  const snag = { id: "s1", item_no: 1, location: "Hall", description: "Scuff", priority: "low", status: "open" };
+  const list = plotSpecificList("plotF1");
+  list.plots.block_id = "blockA";
+  const store = { snagList: list, snags: [snag] };
+  const { document, window } = await run(store, {
+    getProjectDrawings: async () => [
+      drawing({ id: "dBlockA", scope: "block_storey", blockId: "blockA", storey: "GF", title: "Block A" }),
+      drawing({ id: "dBlockB", scope: "block_storey", blockId: "blockB", storey: "GF", title: "Block B" }),
+    ],
+  });
+  await wait(30);
+  await window.editSnag("s1");
+  await wait(30);
+  const select = document.getElementById("pinDrawingSelect");
+  const blockGroup = select.querySelector("optgroup[label=\"This plot's block\"]");
+  assert.ok(blockGroup);
+  assert.deepEqual([...blockGroup.querySelectorAll("option")].map((o) => o.value), ["dBlockA"]);
+  assert.ok(![...select.options].some((o) => o.value === "dBlockB"), "another block's drawing must not be offered");
+});
+
+test("Drawing Pin (batch A): general list — changing the item's plot while adding re-filters the drawings to the new plot", async () => {
+  const store = { snagList: generalList(), snags: [], plots: [{ id: "plot1", plot_number: "1", block_id: null }, { id: "plot2", plot_number: "2", block_id: null }] };
+  const { document } = await run(store, {
+    getProjectDrawings: async () => [
+      drawing({ id: "dPlot1", scope: "plot_storey", plotId: "plot1", storey: "GF", title: "Plot 1" }),
+      drawing({ id: "dPlot2", scope: "plot_storey", plotId: "plot2", storey: "GF", title: "Plot 2" }),
+    ],
+  });
+  await wait(30);
+  document.getElementById("newSnagBtn").click();
+  await wait(10);
+  assert.equal(document.getElementById("noDrawingsHint").style.display, "block", "no plot chosen yet and no site drawing");
+  const itemPlot = document.getElementById("itemPlot");
+  itemPlot.value = "plot2";
+  fireEvent(itemPlot, "change");
+  await wait(10);
+  assert.equal(document.getElementById("pinPicker").style.display, "block");
+  assert.deepEqual([...document.getElementById("pinDrawingSelect").options].map((o) => o.value), ["dPlot2"]);
+  itemPlot.value = "plot1";
+  fireEvent(itemPlot, "change");
+  await wait(10);
+  assert.deepEqual([...document.getElementById("pinDrawingSelect").options].map((o) => o.value), ["dPlot1"]);
 });
 
 test("Drawing Pin (v109): adding to a plot with no drawings doesn't stage a pin on another plot's drawing", async () => {
@@ -425,9 +496,9 @@ test("Drawing Pin (v109): adding to a plot with no drawings doesn't stage a pin 
   await wait(30);
   document.getElementById("newSnagBtn").click();
   await wait(10);
-  const select = document.getElementById("pinDrawingSelect");
-  assert.equal(select.value, "");
-  assert.equal(select.selectedOptions[0].textContent, "No drawings for this plot");
+  assert.equal(document.getElementById("noDrawingsHint").textContent, "No drawings for this plot yet.");
+  assert.equal(document.getElementById("pinPicker").style.display, "none");
+  assert.equal([...document.getElementById("pinDrawingSelect").options].some((o) => o.value === "dPlot1"), false);
   assert.equal(document.getElementById("pinCanvasImg").hasAttribute("src"), false);
 });
 

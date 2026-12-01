@@ -31,7 +31,7 @@
 
 <script type="module">
   import { supabase } from "./js/supabase-client.js";
-  import { requireAuth, fillSitePhotoImages, renderHeader, getParam, escapeHtml, formatDate, getOrgLogoUrl, formatGBP, showError, clearError, PHOTO_COMPLIANCE_BADGE, RESOURCE_ADEQUACY_BADGE, RISK_IMPACT_BADGE, STATUTORY_OUTCOME_BADGE, WEEKLY_REPORT_STATUS_LABEL, WEEKLY_REPORT_STATUS_BADGE, validWeeklyReportStatusTransitions, reviewWeeklyReport, approveWeeklyReport, issueWeeklyReport, reviseWeeklyReport, CONTROL_LEVEL_BADGE, getRfiLinksForWeeklyReport, normalisePlotToken, attachReportCommercialNotes, getWeeklyReportDiaryEntries, isWeeklyReportEarlyWarningsCalculated, isWeeklyReportProgrammeRevisionsCalculated, generateProgrammeChangesPdfBlob, saveFileToDevice, deviceSaveStatusLabel } from "./js/app.js";
+  import { requireAuth, fillSitePhotoImages, renderHeader, getParam, escapeHtml, formatDate, getOrgLogoUrl, formatGBP, showError, clearError, PHOTO_COMPLIANCE_BADGE, RESOURCE_ADEQUACY_BADGE, RISK_IMPACT_BADGE, STATUTORY_OUTCOME_BADGE, WEEKLY_REPORT_STATUS_LABEL, WEEKLY_REPORT_STATUS_BADGE, validWeeklyReportStatusTransitions, isWeeklyReportLocked, reviewWeeklyReport, approveWeeklyReport, issueWeeklyReport, reviseWeeklyReport, CONTROL_LEVEL_BADGE, getRfiLinksForWeeklyReport, normalisePlotToken, attachReportCommercialNotes, getWeeklyReportDiaryEntries, isWeeklyReportEarlyWarningsCalculated, isWeeklyReportProgrammeRevisionsCalculated, generateProgrammeChangesPdfBlob, saveFileToDevice, deviceSaveStatusLabel } from "./js/app.js";
 
   await requireAuth();
   const reportId = getParam("id");
@@ -394,6 +394,11 @@
     document.getElementById("approveBtn").style.display = next.includes("approved") ? "inline-flex" : "none";
     document.getElementById("issueBtn").style.display = next.includes("issued") ? "inline-flex" : "none";
     document.getElementById("reviseBtn").style.display = next.includes("draft") ? "inline-flex" : "none";
+    // An approved/issued report's content is locked server-side
+    // (weekly_reports_before_write()), so offering Edit would only lead
+    // to a form that can't be saved. Revise (above) is the one way back
+    // to an editable draft, and it re-runs this function to bring Edit back.
+    document.getElementById("editLink").style.display = isWeeklyReportLocked(r) ? "none" : "";
   }
 
   async function transitionStatus(fn) {

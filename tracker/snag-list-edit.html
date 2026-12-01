@@ -195,6 +195,7 @@
   let deviceSaveStatus = null;
   let isGeneralList = false;
   let plotsById = {};
+  let plotBlockById = {}; // plot id -> block id (or null), so the pin picker can offer the plot's own block drawings
   let members = []; // { user_id, email, role } — every project member is a legitimate snag assignee
   let actionsById = {}; // linked actions.id -> {status, due_date} for the badge, keyed once per load
   let myRole = null; // owner/collaborator/snagging — verification is editor-only
@@ -203,7 +204,7 @@
   // v87: drawing pin state for the currently-edited snag. projectDrawings
   // is loaded once per page load (every current drawing for the
   // project); pinDrawingOptions is the filtered/ordered subset offered
-  // for THIS snag (plot-storey-preferred, see pinDrawingsFor()).
+  // for THIS snag (only drawings that cover its plot, see pinDrawingsFor()).
   let projectDrawings = [];
   let pinDrawingOptions = [];
   let selectedPinDrawing = null;
@@ -389,11 +390,21 @@
   // candidates before falling back to every other current drawing in
   // the project. Only drawings with a page actually assigned
   // (current_page) are pinnable at all.
+  // Only drawings that actually cover this snag's location are offered —
+  // never another plot's (Tudor Inn > Plot 13 used to list Plots 1–5):
+  //   - the plot's own storey drawings;
+  //   - its block's storey drawings, when the plot is in a block;
+  //   - the site-wide drawing, since that covers every plot and is the
+  //     one place a plot without its own drawings can still be pinned.
+  // A snag with no plot (a general list's "External / Site-wide" item)
+  // gets the site-wide drawing only; picking a plot re-filters.
   function pinDrawingsFor(plotId) {
     const pinnable = projectDrawings.filter((d) => d.current_page);
-    const preferred = plotId ? pinnable.filter((d) => d.scope === "plot_storey" && d.plot_id === plotId) : [];
-    const rest = pinnable.filter((d) => !preferred.includes(d));
-    return { preferred, rest };
+    const blockId = plotId ? (plotBlockById[plotId] || null) : null;
+    const plotDrawings = plotId ? pinnable.filter((d) => d.scope === "plot_storey" && d.plot_id === plotId) : [];
+    const blockDrawings = blockId ? pinnable.filter((d) => d.scope === "block_storey" && d.block_id === blockId) : [];
+    const siteDrawings = pinnable.filter((d) => d.scope === "site");
+    return { plotDrawings, blockDrawings, siteDrawings, projectHasDrawings: pinnable.length > 0 };
   }
 
   function drawingLabel(d) {
@@ -464,21 +475,29 @@
   function renderPinPicker(plotId, showSaveButton) {
     const picker = document.getElementById("pinPicker");
     const noDrawingsHint = document.getElementById("noDrawingsHint");
-    const { preferred, rest } = pinDrawingsFor(plotId);
-    pinDrawingOptions = [...preferred, ...rest];
+    const { plotDrawings, blockDrawings, siteDrawings, projectHasDrawings } = pinDrawingsFor(plotId);
+    pinDrawingOptions = [...plotDrawings, ...blockDrawings, ...siteDrawings];
     if (!pinDrawingOptions.length) {
+      noDrawingsHint.textContent = !projectHasDrawings
+        ? "No drawings uploaded for this project yet."
+        : plotId
+          ? "No drawings for this plot yet."
+          : "No site-wide drawing yet. Choose a plot to pin on its drawings.";
       noDrawingsHint.style.display = "block";
       picker.style.display = "none";
+      selectedPinDrawing = null;
       return;
     }
     noDrawingsHint.style.display = "none";
 
     const select = document.getElementById("pinDrawingSelect");
-    const plotHasNoDrawings = Boolean(plotId) && !preferred.length;
+    const plotHasNoDrawings = Boolean(plotId) && !plotDrawings.length;
+    const group = (label, list) => list.length ? `<optgroup label="${label}">${list.map((d) => `<option value="${d.id}">${escapeHtml(drawingLabel(d))}</option>`).join("")}</optgroup>` : "";
     select.innerHTML =
       (plotHasNoDrawings ? `<option value="">No drawings for this plot</option>` : "") +
-      (preferred.length ? `<optgroup label="This plot">${preferred.map((d) => `<option value="${d.id}">${escapeHtml(drawingLabel(d))}</option>`).join("")}</optgroup>` : "") +
-      (rest.length ? `<optgroup label="Other drawings">${rest.map((d) => `<option value="${d.id}">${escapeHtml(drawingLabel(d))}</option>`).join("")}</optgroup>` : "");
+      group("This plot", plotDrawings) +
+      group("This plot's block", blockDrawings) +
+      group("Site-wide", siteDrawings);
     const initialId = plotHasNoDrawings ? "" : pinDrawingOptions[0].id;
     select.value = initialId;
     selectPinDrawing(initialId);
@@ -488,6 +507,18 @@
       : "Tap the drawing to drop a pin for this item — it's saved together with it.";
     picker.style.display = "block";
   }
+
+  // General lists: the plot is chosen on the form, so re-filter the
+  // drawings whenever it changes — unless this item already has a pin
+  // (read-only), in which case the picker isn't showing at all.
+  document.getElementById("itemPlot").addEventListener("change", () => {
+    if (!isGeneralList || document.getElementById("pinWrap").style.display === "none") return;
+    const pickerShowing = document.getElementById("pinPicker").style.display !== "none" || document.getElementById("noDrawingsHint").style.display !== "none";
+    if (!pickerShowing) return;
+    const editingId = document.getElementById("editingId").value;
+    pendingPinCoords = null;
+    renderPinPicker(document.getElementById("itemPlot").value || null, Boolean(editingId));
+  });
 
   // Entry point — called from openForEdit() only. An existing snag may
   // already have a pin (read-only, v74 has no update/delete); a
@@ -1097,6 +1128,7 @@
     if (error) { document.getElementById("listTitle").textContent = "Snag list not found"; return; }
     snagList = list;
     isGeneralList = !snagList.plot_id;
+    if (list.plots) plotBlockById[list.plots.id] = list.plots.block_id || null;
     const project = list.projects;
     const plotLabel = list.plots ? `${list.plots.plot_number} – Snag List` : list.title;
 
@@ -1127,10 +1159,10 @@
     if (isGeneralList) {
       const { data: plots } = await supabase
         .from("plots")
-        .select("id, plot_number")
+        .select("id, plot_number, block_id")
         .eq("project_id", snagList.project_id);
       const sorted = (plots || []).slice().sort((a, b) => comparePlotNumbers(a.plot_number, b.plot_number));
-      sorted.forEach((p) => { plotsById[p.id] = p.plot_number; });
+      sorted.forEach((p) => { plotsById[p.id] = p.plot_number; plotBlockById[p.id] = p.block_id || null; });
       const itemPlot = document.getElementById("itemPlot");
       sorted.forEach((p) => {
         const opt = document.createElement("option");
