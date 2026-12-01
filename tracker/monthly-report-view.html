@@ -25,7 +25,7 @@
 
 <script type="module">
   import { supabase } from "./js/supabase-client.js";
-  import { requireAuth, renderHeader, getParam, escapeHtml, formatDate, getOrgLogoUrl, formatGBP, RAG_LABEL, renderProgressBlock, RISK_IMPACT_BADGE, attachReportCommercialNotes } from "./js/app.js";
+  import { requireAuth, fillSitePhotoImages, renderHeader, getParam, escapeHtml, formatDate, getOrgLogoUrl, formatGBP, RAG_LABEL, renderProgressBlock, RISK_IMPACT_BADGE, attachReportCommercialNotes } from "./js/app.js";
 
   await requireAuth();
   const reportId = getParam("id");
@@ -250,10 +250,11 @@
         <div class="doc-section">
           <h3>Site Photos</h3>
           <div class="photo-grid">
-            ${photos.map(p => `<div class="photo-thumb"><img src="${p.url}" alt=""></div>`).join("")}
+            ${photos.map(p => `<div class="photo-thumb"><img data-site-photo-src="${escapeHtml(p.url || "")}" alt=""></div>`).join("")}
           </div>
         </div>` : ""}
     `;
+    await fillSitePhotoImages(document.getElementById("doc"));
   }
 
   load();

@@ -38,7 +38,7 @@
   <div class="card" id="sourceCard" style="display:none; margin-bottom:1.5rem;">
     <h3 class="card-heading" style="margin-bottom:0.8rem;">Source: Weekly Report Photo</h3>
     <div class="rfi-source-card">
-      <img id="sourcePhotoImg" src="" alt="">
+      <img id="sourcePhotoImg" alt="">
       <div>
         <p class="hint" id="sourceReportLine" style="margin:0 0 0.3rem;"></p>
         <p class="hint" id="sourceCategoryLine" style="margin:0 0 0.3rem;"></p>
@@ -110,7 +110,7 @@
 
 <script type="module">
   import { supabase } from "./js/supabase-client.js";
-  import { requireAuth, renderHeader, getParam, escapeHtml, formatDate, showError, clearError, comparePlotNumbers, RFI_STATUS_LABEL, RFI_STATUS_BADGE, RFI_PRIORITIES, RFI_PRIORITY_LABEL, RFI_PRIORITY_BADGE, validRfiStatusTransitions, getRfi, createRfi, updateRfi, answerRfi, closeRfi, reopenRfi, createRfiFromWeeklyReportPhoto, getRfiEvidence } from "./js/app.js";
+  import { requireAuth, fillSitePhotoImages, renderHeader, getParam, escapeHtml, formatDate, showError, clearError, comparePlotNumbers, RFI_STATUS_LABEL, RFI_STATUS_BADGE, RFI_PRIORITIES, RFI_PRIORITY_LABEL, RFI_PRIORITY_BADGE, validRfiStatusTransitions, getRfi, createRfi, updateRfi, answerRfi, closeRfi, reopenRfi, createRfiFromWeeklyReportPhoto, getRfiEvidence } from "./js/app.js";
 
   await requireAuth();
   const rfiId = getParam("id");
@@ -249,7 +249,7 @@
         : `<a href="weekly-report-view.html?id=${link.weekly_report_id}">Weekly report</a>`;
       return `
         <div class="rfi-evidence-item">
-          ${link.photo_url ? `<img src="${link.photo_url}" alt="">` : ""}
+          ${link.photo_url ? `<img data-site-photo-src="${escapeHtml(link.photo_url)}" alt="">` : ""}
           <div>
             <p style="margin:0 0 0.3rem;">${reportLine}</p>
             ${link.category ? `<p class="hint" style="margin:0 0 0.2rem;">${escapeHtml(link.category)}</p>` : ""}
@@ -293,6 +293,7 @@
     });
     document.getElementById("evidenceEmpty").style.display = enriched.length ? "none" : "block";
     document.getElementById("evidenceWrap").innerHTML = enriched.map(evidenceItemHtml).join("");
+    fillSitePhotoImages(document.getElementById("evidenceWrap"));
   }
 
   // ─── Details form (create + edit) ────────────────────────────────
@@ -340,7 +341,12 @@
   function applySourceContext() {
     if (!sourceContext) return;
     document.getElementById("sourceCard").style.display = "block";
-    if (sourceContext.photoUrl) document.getElementById("sourcePhotoImg").src = sourceContext.photoUrl;
+    // photo_url arrives as the photo's stored (raw) key — sign it rather
+    // than putting the key straight into src.
+    if (sourceContext.photoUrl) {
+      document.getElementById("sourcePhotoImg").setAttribute("data-site-photo-src", sourceContext.photoUrl);
+      fillSitePhotoImages(document.getElementById("sourcePhotoImg").parentElement);
+    }
     document.getElementById("sourceCategoryLine").textContent = sourceContext.category ? `Category: ${sourceContext.category}` : "";
     document.getElementById("sourceCaptionLine").textContent = sourceContext.caption ? `Caption: ${sourceContext.caption}` : "";
     supabase.from("weekly_reports").select("week_starting").eq("id", sourceContext.weeklyReportId).single().then(({ data }) => {

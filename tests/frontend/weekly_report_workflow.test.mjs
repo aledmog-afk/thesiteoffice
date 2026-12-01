@@ -13,7 +13,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import fs from "node:fs";
-import { extractScript, runPage, fireEvent, wait } from "../lib/jsdom-harness.mjs";
+import { extractScript, runPage, fireEvent, wait, loadFillSitePhotoImages } from "../lib/jsdom-harness.mjs";
 
 const FORM_HTML = new URL("../../tracker/weekly-report-form.html", import.meta.url).pathname;
 const VIEW_HTML = new URL("../../tracker/weekly-report-view.html", import.meta.url).pathname;
@@ -673,4 +673,57 @@ test("weekly-report-view.html: a reason kept for a warning no longer in the curr
   await wait(30);
   const doc = document.getElementById("doc").innerHTML;
   assert.doesNotMatch(doc, /Should stay hidden/, "a note for a warning that's no longer listed must never render on its own");
+});
+
+// ─── Report photos are signed, never a raw key (batch A item 7) ───
+
+// The three photos on Red Dragon's issued report f244c517 (23-27 Nov)
+// are stored as raw site-photos keys like these.
+const RD_KEYS = ["78b4346f", "61fedf51", "cce22502"].map((u, i) => `5fca74f2-976a-47f1-9cd3-f68e655d5e41/reports/${u}-11c5-45ce-81af-40000000000${i}.jpg`);
+const RD_PHOTOS = RD_KEYS.map((url, i) => ({ id: `ph${i}`, url, plot_area: "Plot 3", category: "Brickwork", compliance_status: "", caption: `Photo ${i}` }));
+
+test("weekly-report-view.html: stored photo keys are signed before display — no <img> ever has the raw key (Red Dragon 23-27 Nov)", async () => {
+  const issued = { id: "r1", project_id: "p1", week_starting: "2026-11-23", week_ending: "2026-11-27", status: "issued", programme_status: "on-track", projects: SAMPLE_PROJECT, photos: RD_PHOTOS };
+  const { document } = await runView(issued, { getRfiLinksForWeeklyReport: async () => new Map(), normalisePlotToken: (s) => String(s).toLowerCase() });
+  await wait(40);
+  const imgs = [...document.querySelectorAll("#doc .photo-card img")];
+  assert.equal(imgs.length, 3);
+  imgs.forEach((img, i) => assert.equal(img.getAttribute("src"), `https://signed.example/${RD_KEYS[i]}?token=t`));
+  assert.ok(![...document.querySelectorAll("img")].some((img) => (img.getAttribute("src") || "").startsWith("5fca74f2")), "never a raw key in src");
+});
+
+test("weekly-report-view.html: a photo that can't be signed shows 'Image unavailable' instead", async () => {
+  const issued = { id: "r1", project_id: "p1", week_starting: "2026-11-23", week_ending: "2026-11-27", status: "issued", programme_status: "on-track", projects: SAMPLE_PROJECT, photos: RD_PHOTOS };
+  const { document } = await runView(issued, { getRfiLinksForWeeklyReport: async () => new Map(), normalisePlotToken: (s) => String(s).toLowerCase(), fillSitePhotoImages: loadFillSitePhotoImages(async () => new Map()) });
+  await wait(40);
+  assert.equal(document.querySelectorAll("#doc .photo-card img").length, 0);
+  assert.deepEqual([...document.querySelectorAll("#doc .photo-card .image-unavailable")].map((e) => e.textContent), ["Image unavailable", "Image unavailable", "Image unavailable"]);
+  assert.ok(document.querySelectorAll("#doc .photo-card-caption").length === 3, "the captions/tags still show");
+});
+
+test("weekly-report-form.html: an existing report's stored photo keys are signed in the editor too, never put raw into src", async () => {
+  const existingReport = {
+    id: "r1", project_id: "p1", week_starting: "2026-11-23", week_ending: "2026-11-27",
+    status: "draft", prepared_by: "Jane", programme_status: "on-track",
+    weather_days: [], commercial_items: [], labour_records: [], risk_items: [], statutory_milestones: [], photos: RD_PHOTOS,
+    system_position: samplePosition(),
+  };
+  const { document } = await runForm({ reportId: "r1", existingReport, extra: { getRfiLinksForWeeklyReport: async () => new Map(), escapeHtml: (s) => String(s ?? "").replace(/"/g, "&quot;") } });
+  await wait(40);
+  const imgs = [...document.querySelectorAll("#photoGallery img")];
+  assert.equal(imgs.length, 3);
+  imgs.forEach((img, i) => assert.equal(img.getAttribute("src"), `https://signed.example/${RD_KEYS[i]}?token=t`));
+});
+
+test("weekly-report-form.html: a stored photo that can't be signed shows 'Image unavailable' in the editor", async () => {
+  const existingReport = {
+    id: "r1", project_id: "p1", week_starting: "2026-11-23", week_ending: "2026-11-27",
+    status: "draft", prepared_by: "Jane", programme_status: "on-track",
+    weather_days: [], commercial_items: [], labour_records: [], risk_items: [], statutory_milestones: [], photos: RD_PHOTOS.slice(0, 1),
+    system_position: samplePosition(),
+  };
+  const { document } = await runForm({ reportId: "r1", existingReport, extra: { getRfiLinksForWeeklyReport: async () => new Map(), fillSitePhotoImages: loadFillSitePhotoImages(async () => new Map()) } });
+  await wait(40);
+  assert.equal(document.querySelectorAll("#photoGallery img").length, 0);
+  assert.equal(document.querySelector("#photoGallery .image-unavailable").textContent, "Image unavailable");
 });

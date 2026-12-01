@@ -7,7 +7,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import fs from "node:fs";
-import { extractScript, runPage, wait } from "../lib/jsdom-harness.mjs";
+import { extractScript, runPage, wait, loadFillSitePhotoImages } from "../lib/jsdom-harness.mjs";
 
 const HTML = new URL("../../tracker/snag-list-view.html", import.meta.url).pathname;
 
@@ -58,7 +58,7 @@ function makeSupabase(store) {
   };
 }
 
-async function run(snags, snagList = makeSnagList()) {
+async function run(snags, snagList = makeSnagList(), extra = {}) {
   return runPage(HTML, extractScript(HTML), {
     __url: "https://example.com/snag-list-view.html?id=l1",
     supabase: makeSupabase({ snagList, snags }),
@@ -71,6 +71,7 @@ async function run(snags, snagList = makeSnagList()) {
     getOrgLogoUrl: async () => null,
     isSnagOutstanding: (s) => !["closed", "rejected"].includes(s.status),
     SNAG_STATUS_LABEL, SNAG_STATUS_BADGE,
+    ...extra,
   });
 }
 
@@ -211,4 +212,23 @@ test("document.title doesn't double up 'Plot' when plot_number already includes 
   const { document } = await run([snagWithPhoto("s1", 1)], snagList);
   await wait(30);
   assert.equal(document.title, "Test Site - Plot 23");
+});
+
+// ─── Snag photos are signed, never a raw key (batch A item 7) ─────
+
+const SNAG_KEY = (n) => `5fca74f2-976a-47f1-9cd3-f68e655d5e41/snags/aaaaaaaa-bbbb-cccc-dddd-00000000000${n}.jpg`;
+
+test("snag-list-view.html: stored snag photo keys are signed in both the table and the round-up — never a raw key in src", async () => {
+  const { document } = await run([snagWithPhoto("s1", 1, { photo_url: SNAG_KEY(1) }), snagWithPhoto("s2", 2, { photo_url: SNAG_KEY(2) })]);
+  await wait(40);
+  const srcs = [...document.querySelectorAll("#doc img")].map((i) => i.getAttribute("src"));
+  assert.equal(srcs.length, 4, "2 table thumbnails + 2 round-up photos");
+  assert.ok(srcs.every((s) => s.startsWith("https://signed.example/5fca74f2")), srcs.join(", "));
+});
+
+test("snag-list-view.html: a snag photo that can't be signed shows 'Image unavailable'", async () => {
+  const { document } = await run([snagWithPhoto("s1", 1, { photo_url: SNAG_KEY(1) })], makeSnagList(), { fillSitePhotoImages: loadFillSitePhotoImages(async () => new Map()) });
+  await wait(40);
+  assert.equal(document.querySelectorAll("#doc img").length, 0);
+  assert.equal(document.querySelectorAll("#doc .image-unavailable").length, 2);
 });

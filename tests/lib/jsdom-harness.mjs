@@ -62,6 +62,7 @@ export async function runPage(htmlPath, scriptSrc, context = {}) {
     getActiveProgramme: async () => null,
     listProgrammeActivities: async () => [],
     computeProgrammeComplete: DEFAULT_COMPUTE_PROGRAMME_COMPLETE,
+    fillSitePhotoImages: DEFAULT_FILL_SITE_PHOTO_IMAGES,
     // v94: dashboard.html's own tile drill-down needs this directly.
     categoriseProgrammeActivity: DEFAULT_CATEGORISE_PROGRAMME_ACTIVITY,
     // v104/v105: any page that pages a query past PostgREST's 1,000-row
@@ -130,6 +131,29 @@ function loadComputeProgrammeComplete() {
   `)();
 }
 const DEFAULT_COMPUTE_PROGRAMME_COMPLETE = loadComputeProgrammeComplete();
+
+// The real fillSitePhotoImages() (batch A item 7) and the real
+// sitePhotoPath() it relies on, extracted from tracker/js/app.js, with
+// getSitePhotoUrls() swapped for `sign` — by default a fake signer that
+// "signs" every path to https://signed.example/<path>?token=t. Pages
+// that show stored photos call it after rendering; a test that wants
+// signing to fail passes loadFillSitePhotoImages(async () => new Map()).
+export function loadFillSitePhotoImages(sign = async (refs) => new Map(refs.map((r) => [r, `https://signed.example/${r}?token=t`]))) {
+  const src = fs.readFileSync(new URL("../../tracker/js/app.js", import.meta.url), "utf8");
+  const pick = (re) => { const m = src.match(re); return m ? m[0].replace(/^export /, "") : null; };
+  const parts = [
+    pick(/const SITE_PHOTO_PUBLIC_MARKER = .*\n/),
+    pick(/const SITE_PHOTO_BARE_PATH_RE =\n.*\n/),
+    pick(/export function sitePhotoPath\([\s\S]*?\n\}\n/),
+    pick(/export const IMAGE_UNAVAILABLE_TEXT = .*\n/),
+    pick(/const DIRECT_IMAGE_URL_RE = .*\n/),
+    pick(/export async function fillSitePhotoImages\([\s\S]*?\n\}\n/),
+  ];
+  if (parts.some((p) => !p)) return async () => {};
+  const fill = new Function("getSitePhotoUrls", `${parts.join("\n")}\nreturn fillSitePhotoImages;`)(sign);
+  return (root) => fill(root, null);
+}
+const DEFAULT_FILL_SITE_PHOTO_IMAGES = loadFillSitePhotoImages();
 
 // The real fetchAllRows() (v104/v105 pagination helper) — extracted the
 // same way, no private dependencies. Used as runPage()'s default

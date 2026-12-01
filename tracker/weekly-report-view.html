@@ -31,7 +31,7 @@
 
 <script type="module">
   import { supabase } from "./js/supabase-client.js";
-  import { requireAuth, renderHeader, getParam, escapeHtml, formatDate, getOrgLogoUrl, formatGBP, showError, clearError, PHOTO_COMPLIANCE_BADGE, RESOURCE_ADEQUACY_BADGE, RISK_IMPACT_BADGE, STATUTORY_OUTCOME_BADGE, WEEKLY_REPORT_STATUS_LABEL, WEEKLY_REPORT_STATUS_BADGE, validWeeklyReportStatusTransitions, reviewWeeklyReport, approveWeeklyReport, issueWeeklyReport, reviseWeeklyReport, CONTROL_LEVEL_BADGE, getRfiLinksForWeeklyReport, normalisePlotToken, attachReportCommercialNotes, getWeeklyReportDiaryEntries, isWeeklyReportEarlyWarningsCalculated, isWeeklyReportProgrammeRevisionsCalculated, generateProgrammeChangesPdfBlob, saveFileToDevice, deviceSaveStatusLabel } from "./js/app.js";
+  import { requireAuth, fillSitePhotoImages, renderHeader, getParam, escapeHtml, formatDate, getOrgLogoUrl, formatGBP, showError, clearError, PHOTO_COMPLIANCE_BADGE, RESOURCE_ADEQUACY_BADGE, RISK_IMPACT_BADGE, STATUTORY_OUTCOME_BADGE, WEEKLY_REPORT_STATUS_LABEL, WEEKLY_REPORT_STATUS_BADGE, validWeeklyReportStatusTransitions, reviewWeeklyReport, approveWeeklyReport, issueWeeklyReport, reviseWeeklyReport, CONTROL_LEVEL_BADGE, getRfiLinksForWeeklyReport, normalisePlotToken, attachReportCommercialNotes, getWeeklyReportDiaryEntries, isWeeklyReportEarlyWarningsCalculated, isWeeklyReportProgrammeRevisionsCalculated, generateProgrammeChangesPdfBlob, saveFileToDevice, deviceSaveStatusLabel } from "./js/app.js";
 
   await requireAuth();
   const reportId = getParam("id");
@@ -217,7 +217,7 @@
       <div class="photo-gallery">
         ${list.map((p) => `
           <div class="photo-card">
-            <img src="${p.url}" alt="">
+            <img data-site-photo-src="${escapeHtml(p.url || "")}" alt="">
             <div class="photo-card-body">
               ${p.plot_area ? `<div class="photo-card-tag">${escapeHtml(p.plot_area)}</div>` : ""}
               ${p.category ? `<div class="photo-card-category">${escapeHtml(p.category)}</div>` : ""}
@@ -539,6 +539,9 @@
 
       ${photoGallerySection(photos, r.project_id, r.id, rfiLinksByPhotoId, plotIdByName)}
     `;
+    // Photos are stored as raw site-photos keys: sign them before they
+    // get a src at all (never a raw key, "Image unavailable" on failure).
+    await fillSitePhotoImages(document.getElementById("doc"));
   }
 
   load();

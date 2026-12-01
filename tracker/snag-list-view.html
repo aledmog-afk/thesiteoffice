@@ -29,7 +29,7 @@
 
 <script type="module">
   import { supabase } from "./js/supabase-client.js";
-  import { requireAuth, renderHeader, getParam, escapeHtml, formatDate, todayISO, getOrgLogoUrl, isSnagOutstanding, SNAG_STATUS_LABEL, SNAG_STATUS_BADGE, getDrawingPinsForSnagItems, buildPinnedDrawingsHtml, getSitePhotoUrls } from "./js/app.js";
+  import { requireAuth, fillSitePhotoImages, renderHeader, getParam, escapeHtml, formatDate, todayISO, getOrgLogoUrl, isSnagOutstanding, SNAG_STATUS_LABEL, SNAG_STATUS_BADGE, getDrawingPinsForSnagItems, buildPinnedDrawingsHtml, getSitePhotoUrls } from "./js/app.js";
 
   await requireAuth();
   const listId = getParam("id");
@@ -117,7 +117,7 @@
           <div class="photo-roundup-group">
             ${group.map(s => `
               <div class="photo-card">
-                <img src="${s.photo_url}" alt="">
+                <img data-site-photo-src="${escapeHtml(s.photo_url)}" alt="">
                 <div class="photo-card-body">
                   <div class="photo-card-tag">#${s.item_no} — ${escapeHtml(s.location)}</div>
                   <span class="badge ${SNAG_STATUS_BADGE[s.status]}">${escapeHtml(SNAG_STATUS_LABEL[s.status] || s.status)}</span>
@@ -153,7 +153,7 @@
             ${(snags || []).map(s => `
               <tr>
                 <td>${s.item_no}</td>
-                <td>${s.photo_url ? `<img src="${s.photo_url}">` : "—"}</td>
+                <td>${s.photo_url ? `<img data-site-photo-src="${escapeHtml(s.photo_url)}" alt="">` : "—"}</td>
                 <td>${escapeHtml(s.location)}</td>
                 <td>${escapeHtml(s.description)}</td>
                 <td>${escapeHtml(s.trade) || "—"}</td>
@@ -170,6 +170,8 @@
       ${roundupHtml}
       ${pinnedDrawingsHtml}
     `;
+    // Snag photos are raw site-photos keys: sign before they get a src.
+    await fillSitePhotoImages(document.getElementById("doc"));
 
     if (pinnedDrawingsHtml) {
       const imgs = [...document.querySelectorAll("[data-drawing-page-img]")];
