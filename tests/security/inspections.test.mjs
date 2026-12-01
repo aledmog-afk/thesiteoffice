@@ -65,7 +65,7 @@ before(async () => {
   )).rows[0].id;
   await ownerB.end();
 
-  // v110: a real plot on each of projA1 and projA2 — used to prove a
+  // v111: a real plot on each of projA1 and projA2 — used to prove a
   // finding photo's own plot_id must belong to the SAME project.
   const ownerA2 = await userClient(DB, OWNER_A);
   const plotA1 = (await ownerA2.query("insert into public.plots (project_id, plot_number) values ($1,'Plot 1') returning id", [projA1])).rows[0].id;
@@ -216,9 +216,9 @@ test("CRUD: evidence photo rows respect project scoping", async () => {
   }
 });
 
-// v110: each photo can carry its own description + plot_id, separate
+// v111: each photo can carry its own description + plot_id, separate
 // from the finding's own single plot_id.
-test("v110: an editor can tag a photo with its own description and a real plot on the SAME project", async () => {
+test("v111: an editor can tag a photo with its own description and a real plot on the SAME project", async () => {
   const ownerA = await userClient(DB, OWNER_A);
   try {
     const finding = await ownerA.query(
@@ -236,7 +236,7 @@ test("v110: an editor can tag a photo with its own description and a real plot o
   }
 });
 
-test("v110: a photo's plot_id must belong to the SAME project as the photo itself — cross-project is rejected, not silently accepted", async () => {
+test("v111: a photo's plot_id must belong to the SAME project as the photo itself — cross-project is rejected, not silently accepted", async () => {
   const ownerA = await userClient(DB, OWNER_A);
   try {
     const finding = await ownerA.query(
@@ -255,7 +255,7 @@ test("v110: a photo's plot_id must belong to the SAME project as the photo itsel
   }
 });
 
-test("v110: a photo's plot_id must reference a real, existing plot — a made-up id is rejected", async () => {
+test("v111: a photo's plot_id must reference a real, existing plot — a made-up id is rejected", async () => {
   const ownerA = await userClient(DB, OWNER_A);
   try {
     const finding = await ownerA.query(
@@ -274,7 +274,7 @@ test("v110: a photo's plot_id must reference a real, existing plot — a made-up
   }
 });
 
-test("v110: a photo with no plot_id at all is still perfectly valid — the new columns are optional, same as before this migration existed", async () => {
+test("v111: a photo with no plot_id at all is still perfectly valid — the new columns are optional, same as before this migration existed", async () => {
   const ownerA = await userClient(DB, OWNER_A);
   try {
     const finding = await ownerA.query(
@@ -292,7 +292,7 @@ test("v110: a photo with no plot_id at all is still perfectly valid — the new 
   }
 });
 
-test("v110: a snagging-only member still cannot add a finding photo at all — the existing editors-only insert policy is untouched by the new columns", async () => {
+test("v111: a snagging-only member still cannot add a finding photo at all — the existing editors-only insert policy is untouched by the new columns", async () => {
   const ownerA = await userClient(DB, OWNER_A);
   const finding = await ownerA.query(
     "insert into public.inspection_findings (project_id, inspection_id, title) values ($1,$2,'For snagger test') returning id",
@@ -314,7 +314,7 @@ test("v110: a snagging-only member still cannot add a finding photo at all — t
   }
 });
 
-test("v110: there is still no UPDATE policy on inspection_finding_photos — not even an editor can edit a photo's description/plot_id after upload, must delete and re-add", async () => {
+test("v111: there is still no UPDATE policy on inspection_finding_photos — not even an editor can edit a photo's description/plot_id after upload, must delete and re-add", async () => {
   const ownerA = await userClient(DB, OWNER_A);
   try {
     const finding = await ownerA.query(

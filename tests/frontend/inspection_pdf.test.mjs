@@ -250,7 +250,7 @@ test("PDF: a finding with no photos shows no photo grid at all (not an empty one
   assert.equal(pages, 1, "no photos and one short finding must never spill onto a second page");
 });
 
-// v110: each photo's own description/plot_id — the finding's own
+// v111: each photo's own description/plot_id — the finding's own
 // plot_id (tested above) tags the FINDING, not each individual photo
 // under it, so this is a separate, per-photo tag printed next to that
 // one photo's thumbnail via plotLabel(photo.plot_id).

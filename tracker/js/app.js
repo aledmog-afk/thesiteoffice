@@ -1217,7 +1217,7 @@ export async function getFindingPhotos(findingId) {
   return data || [];
 }
 
-// v110: description/plotId tag this ONE photo (a finding can cover
+// v111: description/plotId tag this ONE photo (a finding can cover
 // several plots at once, or none — its own single plot_id tags the
 // FINDING, not each individual photo under it). Both optional, and
 // set once here — there's deliberately no update function, same
@@ -8104,7 +8104,7 @@ export function buildInspectionPdfDocument({ jsPDFCtor, inspection, findings, fi
     if (photos.length) {
       const thumb = 80;
       const gap = 10;
-      const captionH = 20; // v110: reserved per row for each photo's own description/plot tag, even when blank — keeps every row's height uniform
+      const captionH = 20; // v111: reserved per row for each photo's own description/plot tag, even when blank — keeps every row's height uniform
       const perRow = Math.max(1, Math.floor((INSP_PDF_CONTENT_WIDTH + gap) / (thumb + gap)));
       const rows = Math.ceil(photos.length / perRow);
       ensureSpace(rows * (thumb + captionH + gap) + 10);
@@ -8123,7 +8123,7 @@ export function buildInspectionPdfDocument({ jsPDFCtor, inspection, findings, fi
           doc.setDrawColor(210, 210, 210);
           doc.rect(x, py, thumb, thumb);
         }
-        // v110: this ONE photo's own description/plot tag — a finding's
+        // v111: this ONE photo's own description/plot tag — a finding's
         // single plot_id (shown in the band above) tags the finding, not
         // each individual photo under it, so this is printed separately.
         const plotName = photo && photo.plot_id ? plotLabel(photo.plot_id) : null;
@@ -8175,7 +8175,7 @@ export async function generateInspectionPdfBlob(inspectionId) {
   const findingPhotos = {};
   await Promise.all(findings.map(async (f, i) => {
     const photos = photoLists[i] || [];
-    // v110: each photo's own description/plot_id carried alongside the
+    // v111: each photo's own description/plot_id carried alongside the
     // loaded image data, so buildInspectionPdfDocument() can print that
     // ONE photo's own tag rather than only the finding's.
     findingPhotos[f.id] = await Promise.all(photos.map(async (p) => ({ ...(await loadImageDataUrl(p.photo_url)), description: p.description, plot_id: p.plot_id })));

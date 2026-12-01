@@ -348,7 +348,7 @@ test("Inspections: tables, indexes, triggers and RLS policies are idempotent acr
     assert.equal(findingTriggers.rows[0].n, 2, "exactly 2 triggers on inspection_findings (before-write + audit), never duplicated");
 
     const photoTriggers = await client.query("select count(*)::int as n from pg_trigger where tgrelid = 'public.inspection_finding_photos'::regclass and tgname like 'trg_%'");
-    assert.equal(photoTriggers.rows[0].n, 1, "v110: exactly 1 trigger (before-write, validating plot_id's own project) — still no audit trigger, never duplicated");
+    assert.equal(photoTriggers.rows[0].n, 1, "v111: exactly 1 trigger (before-write, validating plot_id's own project) — still no audit trigger, never duplicated");
 
     const inspectionPolicies = await client.query("select count(*)::int as n from pg_policies where tablename = 'inspections'");
     assert.equal(inspectionPolicies.rows[0].n, 7) /* v62: + 3 capability policies */;
@@ -360,7 +360,7 @@ test("Inspections: tables, indexes, triggers and RLS policies are idempotent acr
     assert.equal(photoPolicies.rows[0].n, 7, "[v62: + 4 capability policies] inspection_finding_photos has select/insert/delete only, no update policy");
 
     const indexes = await client.query("select count(*)::int as n from pg_indexes where tablename in ('inspections', 'inspection_findings', 'inspection_finding_photos') and indexname like '%_idx'");
-    assert.equal(indexes.rows[0].n, 12, "3 on inspections + 6 on inspection_findings + 3 on inspection_finding_photos (external DB review, v56, added org_id_idx/plot_id_idx/project_id_idx; v110 added plot_idx), never duplicated");
+    assert.equal(indexes.rows[0].n, 12, "3 on inspections + 6 on inspection_findings + 3 on inspection_finding_photos (external DB review, v56, added org_id_idx/plot_id_idx/project_id_idx; v111 added plot_idx), never duplicated");
 
     await client.end();
   } finally {

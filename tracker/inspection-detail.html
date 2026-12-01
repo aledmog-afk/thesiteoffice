@@ -144,7 +144,7 @@
   let snagByFinding = {}; // finding.id -> its (first) linked snag_items row, for the link box below
   let editors = [];
   let plotsById = {}; // plot.id -> plot_number, for showing/picking plot context on findings
-  let sortedPlots = []; // [{id, plot_number}] — v110: reused to build each finding's own per-photo plot picker, same list findingPlot already uses
+  let sortedPlots = []; // [{id, plot_number}] — v111: reused to build each finding's own per-photo plot picker, same list findingPlot already uses
 
   document.getElementById("inspectionType").innerHTML = INSPECTION_TYPES.map((t) => `<option value="${t}">${INSPECTION_TYPE_LABEL[t]}</option>`).join("");
   document.getElementById("status").innerHTML = INSPECTION_STATUSES.map((s) => `<option value="${s}">${INSPECTION_STATUS_LABEL[s]}</option>`).join("");
@@ -413,7 +413,7 @@
     if (!file) return;
     clearError(errorBox);
     input.disabled = true;
-    // v110: this photo's own description/plot, read from the pair of
+    // v111: this photo's own description/plot, read from the pair of
     // fields sitting next to "Add Photo" at the moment the file is
     // picked — set once here, same "delete and re-add to fix" rule as
     // every other photo attachment on this page; renderFindings() below
@@ -548,7 +548,7 @@
                 <button type="button" class="btn btn-outline btn-sm" onclick="saveFindingPhotoToDevice('${f.id}', '${p.id}')" ${state.status === "saving" ? "disabled" : ""}>Save to Device</button>
                 <div class="hint">${escapeHtml(deviceSaveStatusLabel(state.status))}</div>
               </div>` : "";
-            // v110: this ONE photo's own plot/description tag — the
+            // v111: this ONE photo's own plot/description tag — the
             // finding's own single plot_id (shown above) tags the
             // finding, not each individual photo under it.
             const plotName = p.plot_id ? (plotsById[p.plot_id] || "—") : null;

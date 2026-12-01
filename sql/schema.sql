@@ -20071,7 +20071,7 @@ revoke all on function public.get_unattached_diary_entries(uuid, date, date) fro
 grant execute on function public.get_unattached_diary_entries(uuid, date, date) to authenticated;
 
 -- ============================================================
--- v110 ADDITIONS — Inspection finding photos: per-photo description +
+-- v111 ADDITIONS — Inspection finding photos: per-photo description +
 -- plot tag.
 --
 -- Mirrors weekly report's own photo-gallery convention (each photo
@@ -20094,7 +20094,7 @@ grant execute on function public.get_unattached_diary_entries(uuid, date, date) 
 -- project can never tag a photo with another project's plot, even
 -- though the bare foreign key alone would only have required the plot
 -- to exist somewhere. See
--- sql/migrations/v110_inspection_finding_photo_tags.sql for the same
+-- sql/migrations/v111_inspection_finding_photo_tags.sql for the same
 -- block as a standalone, reviewable file — byte-identical here.
 -- ============================================================
 
