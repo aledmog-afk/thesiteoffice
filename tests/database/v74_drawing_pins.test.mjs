@@ -178,10 +178,10 @@ test("drawings_scope_consistent: block_storey scope requires both block_id and s
   await owner.end();
 });
 
-test("storey only accepts GF/FF/SF", async () => {
+test("storey rejects a value outside the allowed list (GF/FF/SF/TF/4F)", async () => {
   const owner = await userClient(DB, OWNER);
   await assert.rejects(
-    owner.query("insert into public.drawings (project_id, scope, plot_id, storey, title) values ($1,'plot_storey',$2,'TF','x')", [fx.projA, fx.plot]),
+    owner.query("insert into public.drawings (project_id, scope, plot_id, storey, title) values ($1,'plot_storey',$2,'XF','x')", [fx.projA, fx.plot]),
     /check/i
   );
   await owner.end();

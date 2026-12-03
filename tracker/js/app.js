@@ -1,4 +1,4 @@
-import { supabase } from "./supabase-client.js?v=8eaeaea03d";
+import { supabase } from "./supabase-client.js?v=3201250f31";
 
 // ─── Pagination ─────────────────────────────────────────────────
 // PostgREST (Supabase's own query layer) caps a single response at
@@ -8344,7 +8344,19 @@ export const DRAWING_STOREYS = [
   { value: "GF", label: "Ground Floor" },
   { value: "FF", label: "First Floor" },
   { value: "SF", label: "Second Floor" },
+  { value: "TF", label: "Third Floor" },
+  { value: "4F", label: "Fourth Floor" },
 ];
+
+// Floor order for pin pickers and any other storey lists: GF, FF, SF,
+// TF, 4F. Unknown codes sort after the known ones.
+export function compareDrawingStoreys(a, b) {
+  const rank = (value) => {
+    const i = DRAWING_STOREYS.findIndex((s) => s.value === value);
+    return i === -1 ? DRAWING_STOREYS.length : i;
+  };
+  return rank(a) - rank(b);
+}
 
 // Does this drawing cover this plot? The one coverage rule every pin
 // picker uses (snag-list-edit.html's pinDrawingsFor(), drawing-view.html's
