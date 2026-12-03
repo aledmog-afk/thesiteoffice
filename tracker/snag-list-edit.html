@@ -3,12 +3,12 @@
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
-<script src="js/theme-init.js?v=8eaeaea03d"></script>
+<script src="js/theme-init.js?v=3201250f31"></script>
 <link rel="icon" type="image/svg+xml" href="favicon.svg">
 <title>Snag List – The Site Office</title>
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link href="https://fonts.googleapis.com/css2?family=Barlow+Condensed:wght@600;700;800&family=Barlow:wght@400;500;600&display=swap" rel="stylesheet">
-<link rel="stylesheet" href="css/app.css?v=8eaeaea03d">
+<link rel="stylesheet" href="css/app.css?v=3201250f31">
 </head>
 <body>
 <div id="site-header"></div>
@@ -172,10 +172,10 @@
 <input type="file" id="completionPhotoInput" accept="image/*" style="display:none;">
 
 <script type="module">
-  import { supabase } from "./js/supabase-client.js?v=8eaeaea03d";
-  import { requireAuth, fillSitePhotoImages, renderHeader, getParam, escapeHtml, formatDate, showError, clearError, uploadImage, todayISO, comparePlotNumbers, SNAG_PRIORITIES, SNAG_PRIORITY_LABEL, SNAG_PRIORITY_BADGE, SNAG_STATUS_LABEL, SNAG_STATUS_BADGE, SNAG_ROOMS, SNAG_TRADES, getOrgCustomTrades, addOrgCustomTrade, getOrgCustomSnagDescriptions, addOrgCustomSnagDescription, categoriseSnag, assignSnag, verifySnag, unverifySnag, completeSnagWithPhoto, closeSnagWithEvidence, submitSnagForReview, approveSnagReview, rejectSnagReview, getSnagPhotos, addSnagPhoto, deleteSnagPhoto, getSnagCompletionPhotoCounts, createActionFromSnag, ACTION_STATUS_LABEL, ACTION_STATUS_BADGE, saveFileToDevice, deviceSavePhotoFilename, deviceSaveStatusLabel, moveSnagItemsToPlot, getProjectDrawings, getSnagDrawingPin, getDrawing, createDrawingPin, DRAWING_STOREYS, getSitePhotoUrl } from "./js/app.js?v=8eaeaea03d";
+  import { supabase } from "./js/supabase-client.js?v=3201250f31";
+  import { requireAuth, fillSitePhotoImages, renderHeader, getParam, escapeHtml, formatDate, showError, clearError, uploadImage, todayISO, comparePlotNumbers, SNAG_PRIORITIES, SNAG_PRIORITY_LABEL, SNAG_PRIORITY_BADGE, SNAG_STATUS_LABEL, SNAG_STATUS_BADGE, SNAG_ROOMS, SNAG_TRADES, getOrgCustomTrades, addOrgCustomTrade, getOrgCustomSnagDescriptions, addOrgCustomSnagDescription, categoriseSnag, assignSnag, verifySnag, unverifySnag, completeSnagWithPhoto, closeSnagWithEvidence, submitSnagForReview, approveSnagReview, rejectSnagReview, getSnagPhotos, addSnagPhoto, deleteSnagPhoto, getSnagCompletionPhotoCounts, createActionFromSnag, ACTION_STATUS_LABEL, ACTION_STATUS_BADGE, saveFileToDevice, deviceSavePhotoFilename, deviceSaveStatusLabel, moveSnagItemsToPlot, getProjectDrawings, getSnagDrawingPin, getDrawing, createDrawingPin, DRAWING_STOREYS, getSitePhotoUrl } from "./js/app.js?v=3201250f31";
 
-  import { drawingCoversPlot, blockSnagLabel } from "./js/app.js?v=8eaeaea03d";
+  import { drawingCoversPlot, blockSnagLabel } from "./js/app.js?v=3201250f31";
   await requireAuth();
   const listId = getParam("id");
   if (!listId) window.location.href = "dashboard.html";
@@ -413,8 +413,13 @@
     const pinnable = projectDrawings.filter((d) => d.current_page);
     const blockId = plotId ? (plotBlockById[plotId] || null) : (isBlockList ? snagList.block_id : null);
     const covers = (d) => drawingCoversPlot(d, plotId, blockId);
-    const plotDrawings = pinnable.filter((d) => d.scope === "plot_storey" && covers(d));
-    const blockDrawings = pinnable.filter((d) => d.scope === "block_storey" && covers(d));
+    const storeyRank = (d) => {
+      const i = DRAWING_STOREYS.findIndex((s) => s.value === d.storey);
+      return i === -1 ? DRAWING_STOREYS.length : i;
+    };
+    const byStorey = (a, b) => storeyRank(a) - storeyRank(b);
+    const plotDrawings = pinnable.filter((d) => d.scope === "plot_storey" && covers(d)).sort(byStorey);
+    const blockDrawings = pinnable.filter((d) => d.scope === "block_storey" && covers(d)).sort(byStorey);
     const siteDrawings = pinnable.filter((d) => d.scope === "site");
     return { plotDrawings, blockDrawings, siteDrawings, projectHasDrawings: pinnable.length > 0 };
   }

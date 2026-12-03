@@ -3,12 +3,12 @@
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
-<script src="js/theme-init.js?v=8eaeaea03d"></script>
+<script src="js/theme-init.js?v=3201250f31"></script>
 <link rel="icon" type="image/svg+xml" href="favicon.svg">
 <title>Drawings & Layouts – The Site Office</title>
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link href="https://fonts.googleapis.com/css2?family=Barlow+Condensed:wght@600;700;800&family=Barlow:wght@400;500;600&display=swap" rel="stylesheet">
-<link rel="stylesheet" href="css/app.css?v=8eaeaea03d">
+<link rel="stylesheet" href="css/app.css?v=3201250f31">
 </head>
 <body>
 <div id="site-header"></div>
@@ -88,11 +88,11 @@
 </div>
 
 <script type="module">
-  import { supabase } from "./js/supabase-client.js?v=8eaeaea03d";
+  import { supabase } from "./js/supabase-client.js?v=3201250f31";
   import {
     requireAuth, fillSitePhotoImages, renderHeader, getParam, escapeHtml, showError, clearError, uploadDrawing, formatDate, todayISO,
     getProjectDrawings, uploadAndRasterizeDrawing, assignDrawingPage, DRAWING_STOREYS, getSitePhotoUrls,
-  } from "./js/app.js?v=8eaeaea03d";
+  } from "./js/app.js?v=3201250f31";
 
   await requireAuth();
   const projectId = getParam("project");
@@ -134,18 +134,32 @@
         : `<p style="color:var(--ink-soft); font-size:0.9rem;"><a href="drawing-view.html?id=${d.id}">Site layout</a> — image unavailable.</p>`;
   }
 
+  // Houses stay uncluttered: Third and Fourth tiles only appear once a
+  // drawing exists for that storey. Ground, First and Second always
+  // show, empty or not. The upload destinations still offer all five,
+  // so a plot's third or fourth floor can be added in the first place.
+  function plotStoreysToShow(plotId) {
+    return DRAWING_STOREYS.filter((s) =>
+      s.value === "GF" || s.value === "FF" || s.value === "SF" ||
+      drawingFor("plot_storey", plotId, null, s.value)
+    );
+  }
+
   function renderPlots() {
     const grid = document.getElementById("plotGrid");
     if (!plots.length) { grid.innerHTML = ""; document.getElementById("plotEmptyState").style.display = "block"; return; }
     document.getElementById("plotEmptyState").style.display = "none";
-    grid.innerHTML = plots.map((p) => `
-      <div class="card">
+    grid.innerHTML = plots.map((p) => {
+      const storeys = plotStoreysToShow(p.id);
+      return `
+      <div class="card" data-plot-id="${escapeHtml(p.id)}">
         <strong>${escapeHtml(p.plot_number)}</strong>
-        <div class="grid" style="grid-template-columns:repeat(3, 1fr); gap:0.5rem; margin-top:0.6rem;">
-          ${DRAWING_STOREYS.map((s) => tile(drawingFor("plot_storey", p.id, null, s.value), s.value)).join("")}
+        <div class="grid" style="grid-template-columns:repeat(${storeys.length}, 1fr); gap:0.5rem; margin-top:0.6rem;">
+          ${storeys.map((s) => tile(drawingFor("plot_storey", p.id, null, s.value), s.value)).join("")}
         </div>
       </div>
-    `).join("");
+    `;
+    }).join("");
   }
 
   function renderBlocks() {
@@ -153,9 +167,9 @@
     if (!blocks.length) { grid.innerHTML = ""; document.getElementById("blockEmptyState").style.display = "block"; return; }
     document.getElementById("blockEmptyState").style.display = "none";
     grid.innerHTML = blocks.map((b) => `
-      <div class="card">
+      <div class="card" data-block-id="${escapeHtml(b.id)}">
         <strong>${escapeHtml(b.block_name)}</strong>
-        <div class="grid" style="grid-template-columns:repeat(3, 1fr); gap:0.5rem; margin-top:0.6rem;">
+        <div class="grid" style="grid-template-columns:repeat(${DRAWING_STOREYS.length}, 1fr); gap:0.5rem; margin-top:0.6rem;">
           ${DRAWING_STOREYS.map((s) => tile(drawingFor("block_storey", null, b.id, s.value), s.value)).join("")}
         </div>
       </div>

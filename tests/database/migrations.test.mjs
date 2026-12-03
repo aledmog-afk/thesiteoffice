@@ -1604,6 +1604,65 @@ test("v112: re-running on a database that already has the earlier draft's unique
   }
 });
 
+test("v113: widening drawings.storey to GF/FF/SF/TF/4F stays a single check across repeated re-application", async () => {
+  const db = "tracker_test_v113_idempotent";
+  await createTestDatabase(db);
+  const client = adminClient(db);
+  await client.connect();
+  try {
+    await runSqlFile(client, MOCK_SETUP);
+    for (let i = 0; i < 3; i++) {
+      await runSqlFile(client, CURRENT_SCHEMA);
+    }
+    const migration = path.join(__dirname, "../../sql/migrations/v113_drawing_storeys.sql");
+    await runSqlFile(client, migration);
+    await runSqlFile(client, migration);
+
+    const checks = await client.query("select conname, pg_get_constraintdef(oid) as def from pg_constraint where conrelid = 'public.drawings'::regclass and conname = 'drawings_storey_check'");
+    assert.equal(checks.rows.length, 1, "exactly one storey check, never duplicated");
+    assert.match(checks.rows[0].def, /TF/);
+    assert.match(checks.rows[0].def, /4F/);
+    assert.match(checks.rows[0].def, /GF/);
+
+    // The standalone file and schema.sql's v113 section carry the same statements.
+    const fs = await import("node:fs");
+    const body = (txt) => txt.slice(txt.indexOf("alter table public.drawings drop constraint if exists drawings_storey_check"));
+    const schemaTxt = fs.readFileSync(CURRENT_SCHEMA, "utf8");
+    assert.ok(body(schemaTxt.slice(schemaTxt.indexOf("-- v113 ADDITIONS"))).startsWith(body(fs.readFileSync(migration, "utf8")).trimEnd()));
+  } finally {
+    await client.end();
+    await dropTestDatabase(db);
+  }
+});
+
+test("v113: re-running on a database that still has the old GF/FF/SF-only check replaces it, so TF and 4F are accepted", async () => {
+  const db = "tracker_test_v113_old_constraint";
+  await createTestDatabase(db);
+  const client = adminClient(db);
+  await client.connect();
+  try {
+    await runSqlFile(client, MOCK_SETUP);
+    await runSqlFile(client, CURRENT_SCHEMA);
+    await client.query("alter table public.drawings drop constraint if exists drawings_storey_check");
+    await client.query("alter table public.drawings add constraint drawings_storey_check check (storey in ('GF', 'FF', 'SF'))");
+    const before = await client.query("select pg_get_constraintdef(oid) as def from pg_constraint where conrelid = 'public.drawings'::regclass and conname = 'drawings_storey_check'");
+    assert.equal(before.rows.length, 1);
+    assert.doesNotMatch(before.rows[0].def, /TF/);
+
+    const migration = path.join(__dirname, "../../sql/migrations/v113_drawing_storeys.sql");
+    await runSqlFile(client, migration);
+    await runSqlFile(client, migration);
+
+    const after = await client.query("select pg_get_constraintdef(oid) as def from pg_constraint where conrelid = 'public.drawings'::regclass and conname = 'drawings_storey_check'");
+    assert.equal(after.rows.length, 1);
+    assert.match(after.rows[0].def, /TF/);
+    assert.match(after.rows[0].def, /4F/);
+  } finally {
+    await client.end();
+    await dropTestDatabase(db);
+  }
+});
+
 test("v91: a fresh install has zero platform_admins — nobody is a platform admin by default", async () => {
   const db = "tracker_test_v91_no_backfill";
   await createTestDatabase(db);
