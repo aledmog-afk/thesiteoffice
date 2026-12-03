@@ -20301,3 +20301,14 @@ drop trigger if exists trg_snag_items_plot_tag_check on public.snag_items;
 create trigger trg_snag_items_plot_tag_check
   before insert or update on public.snag_items
   for each row execute function public.snag_items_plot_tag_check();
+
+-- ============================================================
+-- v113 ADDITIONS — Drawings: allow Third (TF) and Fourth (4F)
+-- floor, in addition to Ground, First and Second (GF, FF, SF).
+-- See sql/migrations/v113_drawing_storeys.sql for the rationale
+-- and the same block as a standalone, reviewable file —
+-- byte-identical here from the first statement on.
+-- ============================================================
+
+alter table public.drawings drop constraint if exists drawings_storey_check;
+alter table public.drawings add constraint drawings_storey_check check (storey in ('GF', 'FF', 'SF', 'TF', '4F'));
