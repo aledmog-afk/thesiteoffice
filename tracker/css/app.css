@@ -450,6 +450,22 @@ a.link-unavailable { color: var(--ink-soft); cursor: default; text-decoration: n
      round-up above. */
   .pinned-drawing-print { break-inside: avoid; page-break-inside: avoid; }
   .pinned-drawing-print:not(:last-child) { break-after: page; page-break-after: always; }
+
+  /* Snag-list "Save as PDF" was dropping the pin fill: the PDF is the
+     browser's print of snag-list-view.html, and .pin / .pin-numbered
+     are HTML dots whose colour is a CSS background. Browsers strip
+     backgrounds unless told not to, leaving a grey shadow. Keep the
+     fill; a dark outline and bold dark numbers stay readable even if
+     a printer still drops colour. */
+  .pin, .pin-numbered {
+    -webkit-print-color-adjust: exact;
+    print-color-adjust: exact;
+    background: #ffbf00;
+    border: 3px solid #111;
+    color: #111;
+    font-weight: 800;
+    box-shadow: none;
+  }
 }
 
 /* ─── SHARED LAYOUT CLASSES (item 15) ────────────── */
