@@ -35,6 +35,7 @@ function baseContext(overrides = {}) {
     formatDate: (d) => d,
     showError: (el, err) => { el.textContent = (err && err.message) || String(err); el.style.display = "block"; },
     clearError: (el) => { el.textContent = ""; el.style.display = "none"; },
+    friendlyDbErrorMessage: (err) => (err && err.message) || String(err),
     PROGRAMME_STATUS_LABEL: { draft: "Draft", active: "Active", archived: "Archived" },
     listProgrammes: async () => [{ id: "prog-1", name: "Main Programme", status: "active" }],
     listProgrammeActivities: async () => [],
@@ -390,6 +391,22 @@ test("programme-import.html: a Documents-retention failure does not undo or hide
   await until(() => document.getElementById("resultCard").style.display === "block");
   assert.match(document.getElementById("resultHeading").textContent, /completed successfully/i);
   assert.match(document.getElementById("retainCopyStatus").textContent, /storage quota exceeded/);
+});
+
+// PR1 (open bugs): a raw RLS/check-constraint message from this
+// secondary "save a copy" step used to reach the screen verbatim —
+// proves the page actually calls friendlyDbErrorMessage() (not just
+// err.message directly) by using a mock that visibly rewrites it.
+test("programme-import.html: a Documents-retention failure's message is translated via friendlyDbErrorMessage(), not shown raw", async () => {
+  const { context } = baseContext({
+    createDocument: async () => { throw new Error("new row violates row-level security policy for table \"documents\""); },
+    friendlyDbErrorMessage: (err) => `TRANSLATED: ${err.message}`,
+  });
+  const { document, window } = await runPage(HTML_PATH, scriptSrc, context);
+  await advanceToPreview(document, window);
+  fireEvent(document.getElementById("confirmImportBtn"), "click");
+  await until(() => document.getElementById("resultCard").style.display === "block");
+  assert.match(document.getElementById("retainCopyStatus").textContent, /TRANSLATED: new row violates row-level security/);
 });
 
 // ─── v100: Download changes (PDF) on the result screen ─────────────

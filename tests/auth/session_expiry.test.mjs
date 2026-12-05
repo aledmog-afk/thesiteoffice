@@ -24,7 +24,13 @@ function section(startMarker, endMarker) {
 }
 
 const SHOW_ERROR_SRC = section("const SESSION_LOST_ERROR_RE", "export function clearError");
-const COMMERCIAL_MSG_SRC = section("export function commercialErrorMessage", "export function showCommercialError");
+// commercialErrorMessage() now delegates its RLS/foreign-key/check-
+// constraint/network translation to the shared friendlyDbErrorMessage()
+// (also used by showError() above, via SHOW_ERROR_SRC) rather than
+// duplicating those regexes — pull both so the extracted function has
+// everything it calls in scope.
+const FRIENDLY_DB_MSG_SRC = section("export function friendlyDbErrorMessage", "export function clearError");
+const COMMERCIAL_MSG_SRC = FRIENDLY_DB_MSG_SRC + "\n" + section("export function commercialErrorMessage", "export function showCommercialError");
 
 function loadShowError(window, supabase) {
   return new Function("window", "supabase", `${SHOW_ERROR_SRC}\nreturn showError;`)(window, supabase);
@@ -66,13 +72,12 @@ test("showError(): the same error while still genuinely signed in is shown as-is
   assert.equal(el.textContent, ANON_RPC_ERROR.message);
 });
 
-test("showError(): ordinary errors are unchanged (no session lookup, no redirect)", async () => {
+test("showError(): a plain string error is shown exactly as-is (no session lookup, no redirect)", async () => {
   const window = { location: { href: "" } };
   let looked = false;
   const supabase = { auth: { getSession: async () => { looked = true; return { data: { session: null } }; } } };
   const el = fakeEl();
   const showError = loadShowError(window, supabase);
-  showError(el, { message: "new row violates row-level security policy for table \"snag_items\"" });
   showError(el, "Those passwords don't match.");
   await settle();
   assert.equal(looked, false);
@@ -81,10 +86,45 @@ test("showError(): ordinary errors are unchanged (no session lookup, no redirect
   assert.equal(el.style.display, "block");
 });
 
+// PR1 (open bugs): raw Postgres error shapes used to reach the screen
+// verbatim on every form except programme activities (which already
+// had its own friendlyProgrammeActivityError()) and the Commercial
+// module (commercialErrorMessage()). showError() — called by nearly
+// every other form in the app — now applies the same baseline
+// translation via the shared friendlyDbErrorMessage(), so e.g. a
+// snag/plot/gate/finding form hitting a CHECK constraint shows a
+// plain-English message too, not "violates check constraint ...".
+test("showError(): a raw RLS/check-constraint/foreign-key error is translated, not shown verbatim", async () => {
+  const window = { location: { href: "" } };
+  const supabase = { auth: { getSession: async () => ({ data: { session: null } }) } };
+  const showError = loadShowError(window, supabase);
+
+  const rls = fakeEl();
+  showError(rls, { message: "new row violates row-level security policy for table \"snag_items\"" });
+  assert.equal(rls.textContent, "You don't have permission to do that.");
+
+  const check = fakeEl();
+  showError(check, { code: "23514", message: "new row for relation \"plots\" violates check constraint \"plots_progress_pct_check\"" });
+  assert.equal(check.textContent, "That value isn't valid — please check what you've entered and try again.");
+
+  const fk = fakeEl();
+  showError(fk, { message: "insert or update on table \"snag_items\" violates foreign key constraint \"snag_items_plot_id_fkey\"" });
+  assert.equal(fk.textContent, "That record couldn't be found — it may have been deleted or is no longer available.");
+
+  const net = fakeEl();
+  showError(net, { message: "Failed to fetch" });
+  assert.equal(net.textContent, "Network error — please check your connection and try again.");
+});
+
 test("commercialErrorMessage(): 'permission denied for function' becomes a session-expired message, not raw SQL", () => {
   const fn = new Function("console", `${COMMERCIAL_MSG_SRC}\nreturn commercialErrorMessage;`)({ error() {} });
   assert.match(fn({ message: "permission denied for function can_view_commercial" }), /session has expired/i);
   assert.equal(fn({ message: "permission denied for table commercial_events" }), "You don't have permission to do that.");
+});
+
+test("commercialErrorMessage(): a check-constraint violation is translated the same way friendlyDbErrorMessage() translates it for every other form", () => {
+  const fn = new Function("console", `${COMMERCIAL_MSG_SRC}\nreturn commercialErrorMessage;`)({ error() {} });
+  assert.equal(fn({ message: "violates check constraint \"commercial_events_cost_impact_check\"" }), "That value isn't valid — please check what you've entered and try again.");
 });
 
 test("every protected page awaits requireAuth() before its own queries (so requireAuth()'s never-resolving no-session path really halts the page)", () => {

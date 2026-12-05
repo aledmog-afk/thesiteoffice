@@ -3,12 +3,12 @@
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
-<script src="js/theme-init.js?v=9d21d20cb7"></script>
+<script src="js/theme-init.js?v=25c87fb76c"></script>
 <link rel="icon" type="image/svg+xml" href="favicon.svg">
 <title>Import Programme – The Site Office</title>
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link href="https://fonts.googleapis.com/css2?family=Barlow+Condensed:wght@600;700;800&family=Barlow:wght@400;500;600&display=swap" rel="stylesheet">
-<link rel="stylesheet" href="css/app.css?v=9d21d20cb7">
+<link rel="stylesheet" href="css/app.css?v=25c87fb76c">
 <style>
   .step-track { display: flex; align-items: center; flex-wrap: wrap; gap: 0.4rem; margin-bottom: 1.5rem; }
   .step-node { display: flex; align-items: center; gap: 0.5rem; font-size: 0.82rem; color: var(--ink-soft); }
@@ -174,8 +174,8 @@
 </div>
 
 <script type="module">
-  import { supabase } from "./js/supabase-client.js?v=9d21d20cb7";
-  import { requireAuth, renderHeader, getParam, escapeHtml, formatDate, showError, clearError, PROGRAMME_STATUS_LABEL, listProgrammes, listProgrammeActivities, validateImportFile, readWorkbookFile, splitSheetHeaderAndRows, suggestColumnMapping, mapRowsToImportRows, buildImportReconciliation, importProgrammeActivities, createDocument, generateProgrammeChangesPdfBlob, saveFileToDevice, deviceSaveStatusLabel } from "./js/app.js?v=9d21d20cb7";
+  import { supabase } from "./js/supabase-client.js?v=25c87fb76c";
+  import { requireAuth, renderHeader, getParam, escapeHtml, formatDate, showError, clearError, friendlyDbErrorMessage, PROGRAMME_STATUS_LABEL, listProgrammes, listProgrammeActivities, validateImportFile, readWorkbookFile, splitSheetHeaderAndRows, suggestColumnMapping, mapRowsToImportRows, buildImportReconciliation, importProgrammeActivities, createDocument, generateProgrammeChangesPdfBlob, saveFileToDevice, deviceSaveStatusLabel } from "./js/app.js?v=25c87fb76c";
 
   await requireAuth();
   const projectId = getParam("project");
@@ -590,7 +590,12 @@
         }, state.file);
         retainStatus.textContent = "A copy of this file was saved to Documents.";
       } catch (err) {
-        retainStatus.textContent = `The import itself succeeded, but saving a copy to Documents failed: ${err.message || err}`;
+        // PR1 (open bugs): a secondary step after an already-successful
+        // import, with system-generated fields unlikely to trip a
+        // check constraint — but an RLS/foreign-key message would
+        // still leak unmasked here, so this gets the same baseline
+        // translation as every other form now does.
+        retainStatus.textContent = `The import itself succeeded, but saving a copy to Documents failed: ${err.message ? friendlyDbErrorMessage(err) : err}`;
       }
     } else {
       retainStatus.textContent = "";

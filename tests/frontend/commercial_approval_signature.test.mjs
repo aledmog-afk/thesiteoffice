@@ -42,11 +42,12 @@ function extractFunction(name) {
   if (!m) throw new Error(`${name} not found in app.js`);
   return m[0].replace(/^export /, "");
 }
-const { escapeHtml, formatCommercialGBP, formatDate } = new Function(`
+const { escapeHtml, formatCommercialGBP, formatDate, friendlyDbErrorMessage } = new Function(`
   ${extractFunction("escapeHtml")}
   ${extractFunction("formatDate")}
   ${extractFunction("formatCommercialGBP")}
-  return { escapeHtml, formatDate, formatCommercialGBP };
+  ${extractFunction("friendlyDbErrorMessage")}
+  return { escapeHtml, formatDate, formatCommercialGBP, friendlyDbErrorMessage };
 `)();
 
 function makeApprovalRequest(overrides = {}) {
@@ -101,7 +102,7 @@ async function run(request, token = "test-token-123") {
     __url: `https://example.com/commercial-approval.html?token=${token}`,
     supabase,
     SUPABASE_URL: "https://example.invalid",
-    escapeHtml, formatDate, formatCommercialGBP,
+    escapeHtml, formatDate, formatCommercialGBP, friendlyDbErrorMessage,
     // Not one of the globals tests/lib/jsdom-harness.mjs's vm context
     // provides by default (only URL/crypto/setTimeout are) — the page
     // itself needs it to read its own ?token= query param.

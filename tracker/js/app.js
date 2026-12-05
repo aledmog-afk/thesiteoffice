@@ -1,4 +1,4 @@
-import { supabase } from "./supabase-client.js?v=9d21d20cb7";
+import { supabase } from "./supabase-client.js?v=25c87fb76c";
 
 // ─── Pagination ─────────────────────────────────────────────────
 // PostgREST (Supabase's own query layer) caps a single response at
@@ -178,8 +178,38 @@ export function showError(el, err) {
     }).catch(() => { el.textContent = msg; });
     return;
   }
-  el.textContent = msg;
+  el.textContent = friendlyDbErrorMessage(err);
   el.style.display = "block";
+}
+
+// A feature with its own more specific per-constraint wording (e.g.
+// programme activities' friendlyProgrammeActivityError below, which
+// names the actual date rule a 23514 tripped) still translates its
+// own error FIRST — this is only the baseline every other call to
+// showError() above falls back to, so a raw Postgres shape never
+// reaches the screen just because a form's own save handler doesn't
+// have a bespoke translator. Covers the same raw shapes
+// commercialErrorMessage() already handled for the Commercial module
+// alone (RLS silently blocking access, a broken foreign key, ANY
+// check constraint or invalid-input-syntax error — not just
+// programme_activities' three date ones, since plenty of other
+// tables have their own CHECK constraints too — and a dropped network
+// request), generalised so every other form gets the same baseline.
+export function friendlyDbErrorMessage(err) {
+  const msg = (err && err.message) ? err.message : String(err);
+  if (/row-level security|permission denied for (table|relation)/i.test(msg)) {
+    return "You don't have permission to do that.";
+  }
+  if (/violates foreign key constraint/i.test(msg)) {
+    return "That record couldn't be found — it may have been deleted or is no longer available.";
+  }
+  if (/violates check constraint|invalid input syntax/i.test(msg)) {
+    return "That value isn't valid — please check what you've entered and try again.";
+  }
+  if (/Failed to fetch|NetworkError|ERR_INTERNET|network/i.test(msg)) {
+    return "Network error — please check your connection and try again.";
+  }
+  return msg;
 }
 
 export function clearError(el) {
@@ -683,6 +713,7 @@ export function renderHeader(crumbs = []) {
     <div class="header-inner">
       <a href="dashboard.html" class="brand">THE SITE <span>OFFICE</span></a>
       <nav class="crumbs">${crumbHtml}</nav>
+      <a href="help.html" class="btn btn-ghost btn-sm">Help</a>
       <a href="settings.html" class="btn btn-ghost btn-sm">Settings</a>
       <button id="signOutBtn" class="btn btn-ghost btn-sm">Sign out</button>
     </div>
@@ -6409,24 +6440,15 @@ export function commercialCapabilities(rawRole) {
 export function commercialErrorMessage(err) {
   const msg = (err && err.message) ? err.message : String(err);
   console.error("Commercial module error:", err);
-  if (/row-level security|permission denied for (table|relation)/i.test(msg)) {
-    return "You don't have permission to do that.";
-  }
   // v59: only a request sent without a user session can hit this — see
   // showError() above.
   if (/permission denied for function|JWT expired/i.test(msg)) {
     return "Your session has expired. Please sign in again.";
   }
-  if (/violates foreign key constraint/i.test(msg)) {
-    return "That record couldn't be found — it may have been deleted or is no longer available.";
-  }
-  if (/violates check constraint|invalid input syntax/i.test(msg)) {
-    return "That value isn't valid — please check what you've entered and try again.";
-  }
-  if (/Failed to fetch|NetworkError|ERR_INTERNET|network/i.test(msg)) {
-    return "Network error — please check your connection and try again.";
-  }
-  return msg;
+  // Everything else raw/unfriendly (RLS, a broken foreign key, a check
+  // constraint, a dropped network request) shares the same baseline
+  // wording every other form's showError() falls back to.
+  return friendlyDbErrorMessage(err);
 }
 
 export function showCommercialError(el, err) {
