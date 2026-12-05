@@ -252,8 +252,66 @@ test("Site Details: with an active programme, 'Programme complete' renders the w
   await wait(40);
   const el = document.getElementById("programmeCompleteDisplay");
   assert.equal(el.style.display, "block");
-  assert.match(el.textContent, /Programme complete: 75% \(1 of 2 counted activities\)/);
+  // PR2: "complete" now disambiguates this completion ratio (how many
+  // of the countable activities are actually done) from the separate
+  // inclusion ratio (how many of all activities count at all) — see
+  // the "123 of 152 counted" test below for that one, only shown when
+  // something's genuinely excluded (neither activity here is).
+  assert.match(el.textContent, /Programme complete: 75% \(1 of 2 counted activities complete\)/);
+  assert.doesNotMatch(el.textContent, /excluded/, "nothing is cancelled/excluded/summary here, so no exclusion note");
   assert.match(document.getElementById("progressDisplay").innerHTML, /38\.4/, "the stored Actual Progress figure stays exactly as before");
+});
+
+test("Site Details: 'Programme complete' also explains the inclusion ratio when something is genuinely excluded — '123 of 152 counted (29 excluded)'", async () => {
+  const sb = mockSupabase({
+    singles: { projects: PROJECT_BASE },
+    rpc: { get_my_role: { data: "owner", error: null }, get_project_members: { data: [], error: null } },
+  });
+  const activities = [
+    { id: "a1", status: "complete", percent_complete: 100, is_milestone: false, planned_start: "2026-01-01", planned_finish: "2026-01-11" },
+    { id: "a2", status: "cancelled", percent_complete: 0 },
+    { id: "a3", status: "in_progress", exclude_from_progress: true },
+  ];
+  const { document } = await runPage(page("project.html"), extractScript(page("project.html")), {
+    ...projectContext(sb),
+    getActiveProgramme: async () => ({ id: "prog1", project_id: "p1", status: "active" }),
+    listProgrammeActivities: async () => activities,
+  });
+  await wait(40);
+  const el = document.getElementById("programmeCompleteDisplay");
+  assert.match(el.textContent, /Programme complete: 100% \(1 of 1 counted activities complete\) — 1 of 3 counted \(2 excluded as cancelled\/summary rows\)/);
+});
+
+test("Site Details: the Programme tile's own activity count is scoped to the ACTIVE programme, not every activity across every programme ever", async () => {
+  const sb = mockSupabase({
+    singles: { projects: PROJECT_BASE },
+    rpc: { get_my_role: { data: "owner", error: null }, get_project_members: { data: [], error: null } },
+  });
+  const activities = [
+    { id: "a1", status: "complete", percent_complete: 100, is_milestone: false, planned_start: "2026-01-01", planned_finish: "2026-01-11" },
+    { id: "a2", status: "cancelled" },
+    { id: "a3", status: "in_progress" },
+  ];
+  const { document } = await runPage(page("project.html"), extractScript(page("project.html")), {
+    ...projectContext(sb),
+    getActiveProgramme: async () => ({ id: "prog1", project_id: "p1", status: "active" }),
+    listProgrammeActivities: async () => activities,
+  });
+  await wait(40);
+  assert.equal(document.getElementById("programmeActivitiesCount").textContent, "3", "every activity on the active programme, counted or not");
+});
+
+test("Site Details: with no active programme at all, the Programme tile reads 0, not a stale all-time total", async () => {
+  const sb = mockSupabase({
+    singles: { projects: PROJECT_BASE },
+    rpc: { get_my_role: { data: "owner", error: null }, get_project_members: { data: [], error: null } },
+  });
+  const { document } = await runPage(page("project.html"), extractScript(page("project.html")), {
+    ...projectContext(sb),
+    getActiveProgramme: async () => null,
+  });
+  await wait(40);
+  assert.equal(document.getElementById("programmeActivitiesCount").textContent, "0");
 });
 
 test("Site Details: an active programme with nothing countable (e.g. everything cancelled) also stays hidden, not a misleading 0%", async () => {

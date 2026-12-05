@@ -3,12 +3,12 @@
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
-<script src="js/theme-init.js?v=9d21d20cb7"></script>
+<script src="js/theme-init.js?v=a57ec74103"></script>
 <link rel="icon" type="image/svg+xml" href="favicon.svg">
 <title>Site – The Site Office</title>
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link href="https://fonts.googleapis.com/css2?family=Barlow+Condensed:wght@600;700;800&family=Barlow:wght@400;500;600&display=swap" rel="stylesheet">
-<link rel="stylesheet" href="css/app.css?v=9d21d20cb7">
+<link rel="stylesheet" href="css/app.css?v=a57ec74103">
 </head>
 <body>
 <div id="site-header"></div>
@@ -102,7 +102,7 @@
       <div class="tile-icon">✅</div>
       <div class="tile-name">Plot Handovers</div>
       <div class="tile-stats">
-        <div><strong id="plotsCount">–</strong>plots</div>
+        <div><strong id="plotsCount">–</strong></div>
         <div><strong id="gatesApprovedCount">–</strong>gates approved</div>
       </div>
     </a>
@@ -226,7 +226,7 @@
         </div>
       </div>
       <div class="form-grid">
-        <div class="field"><label for="baselinePct">Planned / baseline progress (%)</label><input type="number" id="baselinePct" min="0" max="100" step="1"></div>
+        <div class="field"><label for="baselinePct">Planned / baseline progress (%)</label><input type="number" id="baselinePct" min="0" max="100" step="1"><p class="hint">Typed by hand — where the programme says the site should be today. Never calculated from the Programme module or anywhere else, so it's always your call to update.</p></div>
         <div class="field">
           <label for="totalPlots">Total plots on site</label>
           <input type="number" id="totalPlots" min="1" step="1" placeholder="e.g. 22">
@@ -338,8 +338,8 @@
 </div>
 
 <script type="module">
-  import { supabase } from "./js/supabase-client.js?v=9d21d20cb7";
-  import { requireAuth, renderHeader, getParam, escapeHtml, formatDate, formatDateTime, showError, clearError, RAG_LABEL, renderProgressBlock, geocodePostcode, generateMissingPlots, EXTERNAL_WORKS_TAG, BUILD_MILESTONES, externalWorksStale, externalWorksShareSet, externalWorksSuggestions, EXTERNAL_WORKS_STALE_DAYS, historyActorName, normalisedPackageShare, monthStartISO, getProjectControlSummary, getAttentionActions, getMemberEmailMap, CONTROL_LEVEL_BADGE, ACTION_PRIORITY_LABEL, ACTION_PRIORITY_BADGE, ACTION_STATUS_LABEL, ACTION_STATUS_BADGE, ACTION_DUE_LABEL, ACTION_DUE_BADGE, isFindingOutstanding, categoriseSnag, isSnagOutstanding, getProjectPlotReadiness, getMyCommercialRole, commercialCapabilities, getMyToolboxTalkRole, toolboxTalkCapabilities, getModuleRolesCatalog, getProjectModuleRoles, setProjectModuleRole, getCommercialOwnerAccessUserIds, getActiveProgramme, listProgrammeActivities, computeProgrammeComplete } from "./js/app.js?v=9d21d20cb7";
+  import { supabase } from "./js/supabase-client.js?v=a57ec74103";
+  import { requireAuth, renderHeader, getParam, escapeHtml, formatDate, formatDateTime, showError, clearError, RAG_LABEL, renderProgressBlock, geocodePostcode, generateMissingPlots, EXTERNAL_WORKS_TAG, BUILD_MILESTONES, externalWorksStale, externalWorksShareSet, externalWorksSuggestions, EXTERNAL_WORKS_STALE_DAYS, historyActorName, normalisedPackageShare, monthStartISO, getProjectControlSummary, getAttentionActions, getMemberEmailMap, CONTROL_LEVEL_BADGE, ACTION_PRIORITY_LABEL, ACTION_PRIORITY_BADGE, ACTION_STATUS_LABEL, ACTION_STATUS_BADGE, ACTION_DUE_LABEL, ACTION_DUE_BADGE, isFindingOutstanding, categoriseSnag, isSnagOutstanding, getProjectPlotReadiness, getMyCommercialRole, commercialCapabilities, getMyToolboxTalkRole, toolboxTalkCapabilities, getModuleRolesCatalog, getProjectModuleRoles, setProjectModuleRole, getCommercialOwnerAccessUserIds, getActiveProgramme, listProgrammeActivities, computeProgrammeComplete, countableProgrammeActivities, describeProgrammeActivityCounting, siteUnitsSummaryFromCounts } from "./js/app.js?v=a57ec74103";
 
   await requireAuth();
   const projectId = getParam("id");
@@ -368,6 +368,8 @@
 
   let project = null;
   let plotsCount = 0;
+  let standaloneCount = 0;
+  let blocksCount = 0;
   let currentUserId = null;
   let myRole = null;
   const factsView = document.getElementById("factsView");
@@ -874,8 +876,12 @@
     clearError(pageErrorBox);
     try {
       const created = await generateMissingPlots(projectId, project.total_plots);
+      // generateMissingPlots() only ever creates standalone houses
+      // (never flats), so standaloneCount/blocksCount's own split is
+      // unaffected — just add the new ones to both totals.
       plotsCount += created;
-      document.getElementById("plotsCount").textContent = plotsCount;
+      standaloneCount += created;
+      document.getElementById("plotsCount").textContent = siteUnitsSummaryFromCounts(standaloneCount, plotsCount - standaloneCount, blocksCount);
       updateGeneratePlotsButton();
     } catch (err) {
       showError(pageErrorBox, err);
@@ -1113,16 +1119,34 @@
   async function loadProgrammeComplete() {
     try {
       const programme = await getActiveProgramme(projectId);
+      // PR2 (make the figures agree): the "Programme" tile used to show
+      // a plain count of EVERY activity ever created on ANY programme
+      // (active or long archived) via its own separate, unfiltered
+      // query — a genuinely different population from this display's
+      // own "counted" figure below (the active programme's own
+      // countable activities), so the two numbers could disagree with
+      // nothing on screen explaining why. The tile is now this same
+      // function's own active-programme activities, so both figures on
+      // this page are drawn from the one real population.
+      const programmeActivities = programme ? await listProgrammeActivities(programme.id) : [];
+      document.getElementById("programmeActivitiesCount").textContent = programmeActivities.length;
       if (!programme) return;
-      const programmeActivities = await listProgrammeActivities(programme.id);
       const pct = computeProgrammeComplete(programmeActivities);
       if (pct === null) return;
-      // v99/v101: counted against what the figure is actually weighted
-      // over (not cancelled, not excluded, not a summary/rollup row),
-      // not the full activity count.
-      const counted = programmeActivities.filter((a) => a.status !== "cancelled" && !a.exclude_from_progress && !a.is_summary);
+      // v99/v101: completeCount/counted.length is a COMPLETION ratio
+      // (how many of the countable activities are actually done) —
+      // counting.excluded (v111) is the separate INCLUSION ratio (how
+      // many of the active programme's activities count towards
+      // progress at all), e.g. "123 of 152 counted (29 excluded)".
+      // Both are shown so neither number looks unexplained next to
+      // the other.
+      const counted = countableProgrammeActivities(programmeActivities);
       const completeCount = counted.filter((a) => a.status === "complete").length;
-      document.getElementById("programmeCompleteDisplay").textContent = `Programme complete: ${pct.toFixed(0)}% (${completeCount} of ${counted.length} counted activities)`;
+      const counting = describeProgrammeActivityCounting(programmeActivities);
+      const countingNote = counting.excluded > 0
+        ? ` — ${counting.counted} of ${counting.total} counted (${counting.excluded} excluded as cancelled/summary rows)`
+        : "";
+      document.getElementById("programmeCompleteDisplay").textContent = `Programme complete: ${pct.toFixed(0)}% (${completeCount} of ${counted.length} counted activities complete)${countingNote}`;
       document.getElementById("programmeCompleteDisplay").style.display = "block";
     } catch {
       // Supplementary figure only — leave it hidden on any failure
@@ -1165,11 +1189,18 @@
     loadToolboxTalksTile();
     loadProgrammeComplete();
 
-    const [{ count: reportCount }, { count: monthlyReportCount }, { data: snags }, { count: fetchedPlotsCount }, { data: gates }, { data: commercials }, { count: drawingsCount }, { data: hsAudits }, { data: actions }, { data: findings }, { data: rfis }, { data: queries }, { count: documentsCount }, { count: programmeActivitiesCount }] = await Promise.all([
+    const [{ count: reportCount }, { count: monthlyReportCount }, { data: snags }, { data: plotRows }, { count: fetchedBlocksCount }, { data: gates }, { data: commercials }, { count: drawingsCount }, { data: hsAudits }, { data: actions }, { data: findings }, { data: rfis }, { data: queries }, { count: documentsCount }] = await Promise.all([
       supabase.from("weekly_reports").select("id", { count: "exact", head: true }).eq("project_id", projectId),
       supabase.from("monthly_reports").select("id", { count: "exact", head: true }).eq("project_id", projectId),
       supabase.from("snag_items").select("status, due_date, priority").eq("project_id", projectId),
-      supabase.from("plots").select("id", { count: "exact", head: true }).eq("project_id", projectId),
+      // PR2 (make the figures agree): block_id too, not just id — this
+      // tile's own wording (siteUnitsSummary()) needs to tell standalone
+      // plots apart from flats-inside-a-block, the same split
+      // site-progress-report.html already makes, so the two pages never
+      // call the same real site "22 plots" on one and "0 plots" on the
+      // other again.
+      supabase.from("plots").select("id, block_id").eq("project_id", projectId),
+      supabase.from("blocks").select("id", { count: "exact", head: true }).eq("project_id", projectId),
       supabase.from("quality_gates").select("status").eq("project_id", projectId),
       supabase.from("commercial_items").select("status").eq("project_id", projectId),
       supabase.from("drawings").select("id", { count: "exact", head: true }).eq("project_id", projectId).eq("status", "current"),
@@ -1179,15 +1210,16 @@
       supabase.from("rfis").select("status").eq("project_id", projectId),
       supabase.from("general_queries").select("status").eq("project_id", projectId),
       supabase.from("documents").select("id", { count: "exact", head: true }).eq("project_id", projectId),
-      supabase.from("programme_activities").select("id", { count: "exact", head: true }).eq("project_id", projectId),
     ]);
     document.getElementById("reportCount").textContent = reportCount ?? 0;
     document.getElementById("monthlyReportCount").textContent = monthlyReportCount ?? 0;
     document.getElementById("openSnagCount").textContent = (snags || []).filter(s => isSnagOutstanding(s)).length;
     document.getElementById("closedSnagCount").textContent = (snags || []).filter(s => s.status === "closed").length;
     document.getElementById("overdueSnagCount").textContent = (snags || []).filter(s => categoriseSnag(s).overdue).length;
-    plotsCount = fetchedPlotsCount ?? 0;
-    document.getElementById("plotsCount").textContent = plotsCount;
+    plotsCount = (plotRows || []).length;
+    standaloneCount = (plotRows || []).filter((p) => !p.block_id).length;
+    blocksCount = fetchedBlocksCount ?? 0;
+    document.getElementById("plotsCount").textContent = siteUnitsSummaryFromCounts(standaloneCount, plotsCount - standaloneCount, blocksCount);
     const applicableGates = (gates || []).filter(g => g.status !== "not_applicable");
     document.getElementById("gatesApprovedCount").textContent = `${applicableGates.filter(g => g.status === "approved").length} / ${applicableGates.length}`;
     document.getElementById("commercialsPendingCount").textContent = (commercials || []).filter(c => c.status === "pending_client_review").length;
@@ -1199,7 +1231,6 @@
     document.getElementById("rfisOpenCount").textContent = (rfis || []).filter(r => ["open", "answered"].includes(r.status)).length;
     document.getElementById("queriesOpenCount").textContent = (queries || []).filter(q => q.status !== "closed").length;
     document.getElementById("documentsCount").textContent = documentsCount ?? 0;
-    document.getElementById("programmeActivitiesCount").textContent = programmeActivitiesCount ?? 0;
     updateGeneratePlotsButton();
   }
 

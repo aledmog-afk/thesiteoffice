@@ -3,12 +3,12 @@
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
-<script src="js/theme-init.js?v=9d21d20cb7"></script>
+<script src="js/theme-init.js?v=a57ec74103"></script>
 <link rel="icon" type="image/svg+xml" href="favicon.svg">
 <title>Actions – The Site Office</title>
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link href="https://fonts.googleapis.com/css2?family=Barlow+Condensed:wght@600;700;800&family=Barlow:wght@400;500;600&display=swap" rel="stylesheet">
-<link rel="stylesheet" href="css/app.css?v=9d21d20cb7">
+<link rel="stylesheet" href="css/app.css?v=a57ec74103">
 </head>
 <body>
 <div id="site-header"></div>
@@ -82,8 +82,8 @@
 </div>
 
 <script type="module">
-  import { supabase } from "./js/supabase-client.js?v=9d21d20cb7";
-  import { requireAuth, renderHeader, getParam, escapeHtml, formatDate, showError, clearError, ACTION_STATUSES, ACTION_STATUS_LABEL, ACTION_STATUS_BADGE, ACTION_PRIORITIES, ACTION_PRIORITY_LABEL, ACTION_PRIORITY_BADGE, ACTION_DUE_LABEL, ACTION_DUE_BADGE, actionDueState, validActionStatusTransitions, getProjectParties, listActions, createAction, updateAction, deleteAction } from "./js/app.js?v=9d21d20cb7";
+  import { supabase } from "./js/supabase-client.js?v=a57ec74103";
+  import { requireAuth, renderHeader, getParam, escapeHtml, formatDate, showError, clearError, ACTION_STATUSES, ACTION_STATUS_LABEL, ACTION_STATUS_BADGE, ACTION_PRIORITIES, ACTION_PRIORITY_LABEL, ACTION_PRIORITY_BADGE, ACTION_DUE_LABEL, ACTION_DUE_BADGE, actionDueState, validActionStatusTransitions, getProjectParties, listActions, createAction, updateAction, deleteAction } from "./js/app.js?v=a57ec74103";
 
   await requireAuth();
   const projectId = getParam("project");
