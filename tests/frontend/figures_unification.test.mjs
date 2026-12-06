@@ -26,12 +26,13 @@ const { siteUnitsSummaryFromCounts, siteUnitsSummary } = new Function(`
   return { siteUnitsSummaryFromCounts, siteUnitsSummary };
 `)();
 
-const { countableProgrammeActivities, describeProgrammeActivityCounting, computeProgrammeComplete } = new Function(`
+const { countableProgrammeActivities, describeProgrammeActivityCounting, programmeCountingNote, computeProgrammeComplete } = new Function(`
   ${extractFunction("countableProgrammeActivities")}
   ${extractFunction("describeProgrammeActivityCounting")}
+  ${extractFunction("programmeCountingNote")}
   ${extractFunction("programmeActivityDurationWeight")}
   ${extractFunction("computeProgrammeComplete")}
-  return { countableProgrammeActivities, describeProgrammeActivityCounting, computeProgrammeComplete };
+  return { countableProgrammeActivities, describeProgrammeActivityCounting, programmeCountingNote, computeProgrammeComplete };
 `)();
 
 const { renderProgressBlock } = new Function(`
@@ -46,6 +47,12 @@ const WEEKLY_REPORT_PROGRAMME_STATUS_LABEL = new Function(`
 const WEEKLY_REPORT_PROGRAMME_STATUS_BADGE = new Function(`
   ${extractConst("WEEKLY_REPORT_PROGRAMME_STATUS_BADGE")}
   return WEEKLY_REPORT_PROGRAMME_STATUS_BADGE;
+`)();
+const { weeklyReportProgrammeStatusLabel } = new Function(`
+  ${extractConst("WEEKLY_REPORT_PROGRAMME_STATUS_LABEL")}
+  ${extractConst("WEEKLY_REPORT_PROGRAMME_STATUS_LABEL_ISSUED")}
+  ${extractFunction("weeklyReportProgrammeStatusLabel")}
+  return { weeklyReportProgrammeStatusLabel };
 `)();
 const PLOT_STAGE_SOURCE_LABEL = new Function(`
   ${extractConst("PLOT_STAGE_SOURCE_LABEL")}
@@ -114,6 +121,30 @@ test("describeProgrammeActivityCounting(): an empty/missing list is all zeroes, 
   assert.deepEqual(describeProgrammeActivityCounting(undefined), { total: 0, counted: 0, excluded: 0 });
 });
 
+// Review fix on PR2: the first wording ("N excluded as cancelled/summary
+// rows") named only the automatic reason, but on Red Dragon live most
+// of the gap is manual unticks in "Counts?", not cancelled/summary
+// rows at all — so the note must cover both possible reasons, never
+// claim a specific one.
+test("programmeCountingNote(): names BOTH possible reasons a row isn't counted, never just the automatic one", () => {
+  const counting = describeProgrammeActivityCounting([
+    { status: "complete" },
+    { status: "cancelled" },
+    { status: "in_progress", exclude_from_progress: true },
+  ]);
+  assert.equal(programmeCountingNote(counting), ` — 1 of 3 counted (2 not counted: auto-excluded or unticked in "Counts?")`);
+});
+
+test("programmeCountingNote(): empty string when nothing is excluded, so the sentence doesn't appear at all", () => {
+  const counting = describeProgrammeActivityCounting([{ status: "complete" }, { status: "in_progress" }]);
+  assert.equal(programmeCountingNote(counting), "");
+});
+
+test("programmeCountingNote(): a null/undefined counting object is treated as nothing excluded, not a crash", () => {
+  assert.equal(programmeCountingNote(null), "");
+  assert.equal(programmeCountingNote(undefined), "");
+});
+
 test("countableProgrammeActivities(): is the exact same filter computeProgrammeComplete() already used, not a second drifting copy", () => {
   const activities = [
     { status: "complete", percent_complete: 100 },
@@ -168,6 +199,24 @@ test("WEEKLY_REPORT_PROGRAMME_STATUS_BADGE: has a colour for every value the lab
   for (const key of Object.keys(WEEKLY_REPORT_PROGRAMME_STATUS_LABEL)) {
     assert.ok(WEEKLY_REPORT_PROGRAMME_STATUS_BADGE[key], `missing a badge colour for "${key}"`);
   }
+});
+
+// Review fix: wording must not retroactively change for a report
+// that's already gone out the door (status 'issued') — it keeps
+// whatever it said at the time, even as the live/new-report wording
+// above gets unified.
+test("weeklyReportProgrammeStatusLabel(): a live (not yet issued) report always gets the new, unified wording", () => {
+  assert.equal(weeklyReportProgrammeStatusLabel("on-track", "draft"), "On Programme");
+  assert.equal(weeklyReportProgrammeStatusLabel("on-track", "reviewed"), "On Programme");
+  assert.equal(weeklyReportProgrammeStatusLabel("on-track", "approved"), "On Programme");
+  assert.equal(weeklyReportProgrammeStatusLabel("ahead", "draft"), "Ahead of Programme");
+  assert.equal(weeklyReportProgrammeStatusLabel("behind", "draft"), "Behind Programme");
+});
+
+test("weeklyReportProgrammeStatusLabel(): an ISSUED report is frozen to the old, pre-unification wording", () => {
+  assert.equal(weeklyReportProgrammeStatusLabel("on-track", "issued"), "On track");
+  assert.equal(weeklyReportProgrammeStatusLabel("ahead", "issued"), "Ahead of programme");
+  assert.equal(weeklyReportProgrammeStatusLabel("behind", "issued"), "Behind programme");
 });
 
 // ─── PLOT_STAGE_SOURCE_LABEL / BLOCK_STAGE_SOURCE_LABEL — "Old grid",

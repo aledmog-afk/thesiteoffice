@@ -1,4 +1,4 @@
-import { supabase } from "./supabase-client.js?v=a57ec74103";
+import { supabase } from "./supabase-client.js?v=a12b4eeaee";
 
 // ─── Pagination ─────────────────────────────────────────────────
 // PostgREST (Supabase's own query layer) caps a single response at
@@ -752,6 +752,21 @@ export function renderProgressBlock(baselinePct, actualPct, ragStatus) {
 // judgement rather than a baseline-vs-actual number.
 export const WEEKLY_REPORT_PROGRAMME_STATUS_LABEL = { ahead: "Ahead of Programme", "on-track": "On Programme", behind: "Behind Programme" };
 export const WEEKLY_REPORT_PROGRAMME_STATUS_BADGE = { ahead: "badge-blue", "on-track": "badge-green", behind: "badge-red" };
+
+// Review fix: once a report is actually issued (sent out to
+// stakeholders), its wording must stop moving — someone may have a
+// printed/emailed copy that said "On track", and the report re-opened
+// later on screen must say the same thing, not retroactively relabel
+// itself to the new "On Programme" wording. The badge COLOUR is
+// unchanged either way (it always matched between the two wordings);
+// only the ISSUED-report label text is frozen to what the app used to
+// show before this unification. New/live (not-yet-issued) reports
+// always get the new, unified wording above.
+export const WEEKLY_REPORT_PROGRAMME_STATUS_LABEL_ISSUED = { ahead: "Ahead of programme", "on-track": "On track", behind: "Behind programme" };
+export function weeklyReportProgrammeStatusLabel(programmeStatus, reportStatus) {
+  const map = reportStatus === "issued" ? WEEKLY_REPORT_PROGRAMME_STATUS_LABEL_ISSUED : WEEKLY_REPORT_PROGRAMME_STATUS_LABEL;
+  return map[programmeStatus] || programmeStatus;
+}
 
 // ─── Organisation ───────────────────────────────────────────────
 // Returns the id of an organisation the signed-in user is an ADMIN of
@@ -5366,6 +5381,20 @@ export function describeProgrammeActivityCounting(activities) {
   const total = (activities || []).length;
   const counted = countableProgrammeActivities(activities).length;
   return { total, counted, excluded: total - counted };
+}
+
+// Review fix: the first wording here ("N excluded as cancelled/summary
+// rows") named only the AUTOMATIC reason — but a row is just as often
+// left out because someone manually unticked an otherwise-ordinary row
+// in the "Counts?" column (see help.html), which has nothing to do
+// with it being cancelled or a summary row. On Red Dragon live, of 29
+// not counted only 4 are actually auto-excluded (cancelled/summary);
+// the other 25 are manual unticks. One shared sentence, named here
+// once, so every page that shows this explanation says the same
+// (accurate) thing rather than each guessing at a cause.
+export function programmeCountingNote(counting) {
+  if (!counting || counting.excluded <= 0) return "";
+  return ` — ${counting.counted} of ${counting.total} counted (${counting.excluded} not counted: auto-excluded or unticked in "Counts?")`;
 }
 
 export function computeProgrammeComplete(activities) {

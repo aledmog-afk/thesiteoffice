@@ -577,6 +577,27 @@ test("weekly-report-view.html: the status badge and doc both reflect the real re
   assert.ok(document.getElementById("doc").innerHTML.includes("Issued"), "the printable document itself must also show the real status");
 });
 
+// Review fix on PR2: the new unified "On Programme" wording must not
+// retroactively change what an already-issued report says — someone
+// may have a printed/emailed copy that said "On track". A live
+// (not yet issued) report always gets the new wording; an issued one
+// is frozen to the old wording it always had.
+test("weekly-report-view.html: a live (reviewed) report shows the new 'On Programme' wording", async () => {
+  const live = { id: "r1", week_starting: "2026-09-07", week_ending: "2026-09-11", status: "reviewed", programme_status: "on-track", projects: SAMPLE_PROJECT, system_position: samplePosition() };
+  const { document } = await runView(live);
+  await wait(30);
+  assert.match(document.getElementById("doc").innerHTML, /On Programme/);
+  assert.doesNotMatch(document.getElementById("doc").innerHTML, />On track</);
+});
+
+test("weekly-report-view.html: an ISSUED report keeps the old 'On track' wording, never the new 'On Programme'", async () => {
+  const issued = { id: "r1", week_starting: "2026-09-07", week_ending: "2026-09-11", status: "issued", programme_status: "on-track", projects: SAMPLE_PROJECT, system_position: samplePosition() };
+  const { document } = await runView(issued);
+  await wait(30);
+  assert.match(document.getElementById("doc").innerHTML, />On track</);
+  assert.doesNotMatch(document.getElementById("doc").innerHTML, /On Programme/);
+});
+
 // ─── Early warnings (v97) — frozen snapshot, read-only ───────────
 test("weekly-report-view.html: renders the SAVED earlyWarnings snapshot verbatim — this is the same page used for print/PDF, no separate template", async () => {
   const issued = {

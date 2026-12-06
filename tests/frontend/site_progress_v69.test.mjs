@@ -262,7 +262,7 @@ test("Site Details: with an active programme, 'Programme complete' renders the w
   assert.match(document.getElementById("progressDisplay").innerHTML, /38\.4/, "the stored Actual Progress figure stays exactly as before");
 });
 
-test("Site Details: 'Programme complete' also explains the inclusion ratio when something is genuinely excluded — '123 of 152 counted (29 excluded)'", async () => {
+test("Site Details: 'Programme complete' also explains the inclusion ratio when something is genuinely excluded — '123 of 152 counted (29 not counted: auto-excluded or unticked)'", async () => {
   const sb = mockSupabase({
     singles: { projects: PROJECT_BASE },
     rpc: { get_my_role: { data: "owner", error: null }, get_project_members: { data: [], error: null } },
@@ -279,7 +279,7 @@ test("Site Details: 'Programme complete' also explains the inclusion ratio when 
   });
   await wait(40);
   const el = document.getElementById("programmeCompleteDisplay");
-  assert.match(el.textContent, /Programme complete: 100% \(1 of 1 counted activities complete\) — 1 of 3 counted \(2 excluded as cancelled\/summary rows\)/);
+  assert.match(el.textContent, /Programme complete: 100% \(1 of 1 counted activities complete\) — 1 of 3 counted \(2 not counted: auto-excluded or unticked in "Counts\?"\)/);
 });
 
 test("Site Details: the Programme tile's own activity count is scoped to the ACTIVE programme, not every activity across every programme ever", async () => {

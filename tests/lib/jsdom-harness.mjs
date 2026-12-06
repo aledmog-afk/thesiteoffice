@@ -64,10 +64,12 @@ export async function runPage(htmlPath, scriptSrc, context = {}) {
     computeProgrammeComplete: DEFAULT_COMPUTE_PROGRAMME_COMPLETE,
     countableProgrammeActivities: DEFAULT_COUNTABLE_PROGRAMME_ACTIVITIES,
     describeProgrammeActivityCounting: DEFAULT_DESCRIBE_PROGRAMME_ACTIVITY_COUNTING,
+    programmeCountingNote: DEFAULT_PROGRAMME_COUNTING_NOTE,
     siteUnitsSummaryFromCounts: DEFAULT_SITE_UNITS_SUMMARY_FROM_COUNTS,
     siteUnitsSummary: DEFAULT_SITE_UNITS_SUMMARY,
     WEEKLY_REPORT_PROGRAMME_STATUS_LABEL: DEFAULT_WEEKLY_REPORT_PROGRAMME_STATUS_LABEL,
     WEEKLY_REPORT_PROGRAMME_STATUS_BADGE: DEFAULT_WEEKLY_REPORT_PROGRAMME_STATUS_BADGE,
+    weeklyReportProgrammeStatusLabel: DEFAULT_WEEKLY_REPORT_PROGRAMME_STATUS_LABEL_FN,
     fillSitePhotoImages: DEFAULT_FILL_SITE_PHOTO_IMAGES,
     validateProgrammeActivityDates: DEFAULT_VALIDATE_PROGRAMME_ACTIVITY_DATES,
     // v94: dashboard.html's own tile drill-down needs this directly.
@@ -179,6 +181,17 @@ function loadDescribeProgrammeActivityCounting() {
 }
 const DEFAULT_DESCRIBE_PROGRAMME_ACTIVITY_COUNTING = loadDescribeProgrammeActivityCounting();
 
+// Review fix on PR2: dashboard.html and programme.html now call the
+// shared programmeCountingNote() too (alongside countableProgrammeActivities()/
+// describeProgrammeActivityCounting() above), instead of each only
+// showing the raw counted/total numbers with no explanation.
+function loadProgrammeCountingNote() {
+  const src = fs.readFileSync(new URL("../../tracker/js/app.js", import.meta.url), "utf8");
+  const m = src.match(/export function programmeCountingNote\([\s\S]*?\n\}/);
+  return m ? new Function(`return ${m[0].replace(/^export /, "")}`)() : () => "";
+}
+const DEFAULT_PROGRAMME_COUNTING_NOTE = loadProgrammeCountingNote();
+
 // PR2: siteUnitsSummary()/siteUnitsSummaryFromCounts() — project.html's
 // Plot Handovers tile calls both directly now.
 function loadSiteUnitsSummary() {
@@ -204,6 +217,25 @@ function loadConst(name) {
 }
 const DEFAULT_WEEKLY_REPORT_PROGRAMME_STATUS_LABEL = loadConst("WEEKLY_REPORT_PROGRAMME_STATUS_LABEL");
 const DEFAULT_WEEKLY_REPORT_PROGRAMME_STATUS_BADGE = loadConst("WEEKLY_REPORT_PROGRAMME_STATUS_BADGE");
+
+// Review fix on PR2: weekly-reports.html/weekly-report-view.html now
+// call the real weeklyReportProgrammeStatusLabel() directly (issued
+// reports freeze to the pre-unification wording) instead of indexing
+// WEEKLY_REPORT_PROGRAMME_STATUS_LABEL themselves.
+function loadWeeklyReportProgrammeStatusLabel() {
+  const src = fs.readFileSync(new URL("../../tracker/js/app.js", import.meta.url), "utf8");
+  const a = src.match(/export const WEEKLY_REPORT_PROGRAMME_STATUS_LABEL = [\s\S]*?;\n/);
+  const b = src.match(/export const WEEKLY_REPORT_PROGRAMME_STATUS_LABEL_ISSUED = [\s\S]*?;\n/);
+  const fn = src.match(/export function weeklyReportProgrammeStatusLabel\([\s\S]*?\n\}\n/);
+  if (!a || !b || !fn) return (programmeStatus) => programmeStatus;
+  return new Function(`
+    ${a[0].replace(/^export /, "")}
+    ${b[0].replace(/^export /, "")}
+    ${fn[0].replace(/^export /, "")}
+    return weeklyReportProgrammeStatusLabel;
+  `)();
+}
+const DEFAULT_WEEKLY_REPORT_PROGRAMME_STATUS_LABEL_FN = loadWeeklyReportProgrammeStatusLabel();
 
 // The real fillSitePhotoImages() (batch A item 7) and the real
 // sitePhotoPath() it relies on, extracted from tracker/js/app.js, with
