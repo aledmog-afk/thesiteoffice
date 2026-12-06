@@ -5,7 +5,7 @@
 // next page load. Bump deliberately: check `npm view @supabase/supabase-js
 // version`, then update this string and re-run the test suite.
 import { createClient } from "https://esm.sh/@supabase/supabase-js@2.116.0";
-import { SUPABASE_URL, SUPABASE_ANON_KEY } from "./config.js?v=9d21d20cb7";
+import { SUPABASE_URL, SUPABASE_ANON_KEY } from "./config.js?v=7fca945565";
 
 if (SUPABASE_URL.startsWith("YOUR_")) {
   document.addEventListener("DOMContentLoaded", () => {
