@@ -437,6 +437,36 @@ export function loadRowMenuHelpers(doc, win = doc.defaultView) {
   `)(doc, win);
 }
 
+// Review fix: updateFinding()/updateSnag()/assignSnag() gained an
+// optional optimistic-concurrency guard (used by their pages' Undo
+// toasts) — extracted the same way as every other real app.js helper
+// here, with `supabase` injected as the one dependency they need.
+export function loadUpdateFinding(supabase) {
+  const src = fs.readFileSync(new URL("../../tracker/js/app.js", import.meta.url), "utf8");
+  const fn = src.match(/export async function updateFinding\([\s\S]*?\n\}\n/);
+  if (!fn) return async () => { throw new Error("updateFinding not found"); };
+  return new Function("supabase", `${fn[0].replace(/^export /, "")}\nreturn updateFinding;`)(supabase);
+}
+
+export function loadUpdateSnag(supabase) {
+  const src = fs.readFileSync(new URL("../../tracker/js/app.js", import.meta.url), "utf8");
+  const fn = src.match(/export async function updateSnag\([\s\S]*?\n\}\n/);
+  if (!fn) return async () => { throw new Error("updateSnag not found"); };
+  return new Function("supabase", `${fn[0].replace(/^export /, "")}\nreturn updateSnag;`)(supabase);
+}
+
+export function loadAssignSnag(supabase) {
+  const src = fs.readFileSync(new URL("../../tracker/js/app.js", import.meta.url), "utf8");
+  const updateFn = src.match(/export async function updateSnag\([\s\S]*?\n\}\n/);
+  const assignFn = src.match(/export async function assignSnag\([\s\S]*?\n\}\n/);
+  if (!updateFn || !assignFn) return async () => { throw new Error("assignSnag not found"); };
+  return new Function("supabase", `
+    ${updateFn[0].replace(/^export /, "")}
+    ${assignFn[0].replace(/^export /, "")}
+    return assignSnag;
+  `)(supabase);
+}
+
 export function loadShowSavedToast(doc, timeoutFn = setTimeout, clearFn = clearTimeout) {
   const src = fs.readFileSync(new URL("../../tracker/js/app.js", import.meta.url), "utf8");
   const el = src.match(/let activeSavedToastEl = null;\n/);

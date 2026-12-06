@@ -1,4 +1,4 @@
-import { supabase } from "./supabase-client.js?v=eca75e6c32";
+import { supabase } from "./supabase-client.js?v=7de6b32449";
 
 // ─── Pagination ─────────────────────────────────────────────────
 // PostgREST (Supabase's own query layer) caps a single response at
@@ -260,14 +260,16 @@ function positionRowMenuList(menu) {
     list.style.top = `${btnRect.bottom + 4}px`;
     list.style.bottom = "";
   }
-  const spaceRight = window.innerWidth - btnRect.right;
-  if (spaceRight >= listRect.width || btnRect.left < listRect.width) {
-    list.style.right = `${window.innerWidth - btnRect.right}px`;
-    list.style.left = "";
+  let left;
+  if (window.innerWidth - btnRect.right >= listRect.width) {
+    left = btnRect.left; // room to open rightward from the button's own left edge
+  } else if (btnRect.right >= listRect.width) {
+    left = btnRect.right - listRect.width; // no room on the right — open leftward instead
   } else {
-    list.style.left = `${btnRect.left}px`;
-    list.style.right = "";
+    left = Math.max(0, Math.min(btnRect.left, window.innerWidth - listRect.width)); // fits neither way — clamp on-screen
   }
+  list.style.left = `${left}px`;
+  list.style.right = "auto";
 }
 export function wireRowMenus(container) {
   container.querySelectorAll(".row-menu-btn").forEach((btn) => {
@@ -1426,10 +1428,27 @@ export async function createFinding(inspectionId, projectId, { title, descriptio
   return data;
 }
 
-export async function updateFinding(findingId, fields) {
-  const { data, error } = await supabase.from("inspection_findings").update(fields).eq("id", findingId).select().single();
+// expectedCurrent is an optional { field: currentValue } guard — when
+// given, the update only "takes" if the row's live value for that
+// field still matches (optimistic concurrency, used by the Undo on a
+// finding-status toast; every other caller here omits it and keeps the
+// plain by-id update it always had).
+export async function updateFinding(findingId, fields, expectedCurrent = null) {
+  let query = supabase.from("inspection_findings").update(fields).eq("id", findingId);
+  if (!expectedCurrent) {
+    const { data, error } = await query.select().single();
+    if (error) throw error;
+    return data;
+  }
+  for (const [field, value] of Object.entries(expectedCurrent)) {
+    query = value === null ? query.is(field, value) : query.eq(field, value);
+  }
+  const { data, error } = await query.select();
   if (error) throw error;
-  return data;
+  if (!data || !data.length) {
+    throw Object.assign(new Error("Couldn't save — someone else has already changed this finding's status since."), { code: "CONCURRENT_UPDATE" });
+  }
+  return data[0];
 }
 
 // Explicit, human-driven only — never called automatically because an
@@ -1604,14 +1623,29 @@ export async function getSnag(snagId) {
   return data;
 }
 
-export async function updateSnag(snagId, fields) {
-  const { data, error } = await supabase.from("snag_items").update(fields).eq("id", snagId).select().single();
+// expectedCurrent is an optional { field: currentValue } guard — see
+// updateFinding() above for why; used here by assignSnag()'s Undo.
+export async function updateSnag(snagId, fields, expectedCurrent = null) {
+  let query = supabase.from("snag_items").update(fields).eq("id", snagId);
+  if (!expectedCurrent) {
+    const { data, error } = await query.select().single();
+    if (error) throw error;
+    return data;
+  }
+  for (const [field, value] of Object.entries(expectedCurrent)) {
+    query = value === null ? query.is(field, value) : query.eq(field, value);
+  }
+  const { data, error } = await query.select();
   if (error) throw error;
-  return data;
+  if (!data || !data.length) {
+    throw Object.assign(new Error("someone else has already changed this snag's assignment since."), { code: "CONCURRENT_UPDATE" });
+  }
+  return data[0];
 }
 
-export async function assignSnag(snagId, userId) {
-  return updateSnag(snagId, { assigned_to: userId });
+export async function assignSnag(snagId, userId, expectedCurrentUserId) {
+  const expectedCurrent = expectedCurrentUserId !== undefined ? { assigned_to: expectedCurrentUserId } : null;
+  return updateSnag(snagId, { assigned_to: userId }, expectedCurrent);
 }
 
 // v77: transplants the given snag_items into the target plot's own

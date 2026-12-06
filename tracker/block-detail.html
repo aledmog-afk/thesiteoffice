@@ -3,12 +3,12 @@
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
-<script src="js/theme-init.js?v=eca75e6c32"></script>
+<script src="js/theme-init.js?v=7de6b32449"></script>
 <link rel="icon" type="image/svg+xml" href="favicon.svg">
 <title>Block – The Site Office</title>
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link href="https://fonts.googleapis.com/css2?family=Barlow+Condensed:wght@600;700;800&family=Barlow:wght@400;500;600&display=swap" rel="stylesheet">
-<link rel="stylesheet" href="css/app.css?v=eca75e6c32">
+<link rel="stylesheet" href="css/app.css?v=7de6b32449">
 </head>
 <body>
 <div id="site-header"></div>
@@ -114,8 +114,8 @@
 </div>
 
 <script type="module">
-  import { supabase } from "./js/supabase-client.js?v=eca75e6c32";
-  import { requireAuth, fillSitePhotoImages, renderHeader, getParam, escapeHtml, formatDate, formatDateTime, showError, clearError, showSavedToast, uploadImage, comparePlotNumbers, generateFlatsFromSpec, blockProgressMode, BLOCK_STAGE_SOURCE_LABEL, historyActorName } from "./js/app.js?v=eca75e6c32";
+  import { supabase } from "./js/supabase-client.js?v=7de6b32449";
+  import { requireAuth, fillSitePhotoImages, renderHeader, getParam, escapeHtml, formatDate, formatDateTime, showError, clearError, showSavedToast, uploadImage, comparePlotNumbers, generateFlatsFromSpec, blockProgressMode, BLOCK_STAGE_SOURCE_LABEL, historyActorName } from "./js/app.js?v=7de6b32449";
 
   await requireAuth();
   const blockId = getParam("id");
@@ -165,8 +165,9 @@
     select.addEventListener("change", async () => {
       const newStatus = select.value;
       const previousStatus = gate.status;
-      const { error } = await supabase.from("quality_gates").update({ status: newStatus }).eq("id", gate.id);
+      const { data: saveData, error } = await supabase.from("quality_gates").update({ status: newStatus }).eq("id", gate.id).select();
       if (error) { alert("Couldn't save that status change: " + error.message); select.value = previousStatus; return; }
+      if (!saveData || !saveData.length) { alert("Couldn't save that status change — the update didn't take effect."); select.value = previousStatus; return; }
       gate.status = newStatus;
       rerenderGateCard(gate);
       showSavedToast("Gate status saved.", async () => {
@@ -248,8 +249,9 @@
     select.addEventListener("change", async () => {
       const newStatus = select.value;
       const previousStatus = doc.status;
-      const { error } = await supabase.from("handover_documents").update({ status: newStatus, updated_at: new Date().toISOString() }).eq("id", doc.id);
+      const { data: saveData, error } = await supabase.from("handover_documents").update({ status: newStatus, updated_at: new Date().toISOString() }).eq("id", doc.id).select();
       if (error) { alert("Couldn't save that status change: " + error.message); select.value = previousStatus; return; }
+      if (!saveData || !saveData.length) { alert("Couldn't save that status change — the update didn't take effect."); select.value = previousStatus; return; }
       doc.status = newStatus;
       showSavedToast("Document status saved.", async () => {
         const { data: undoData, error: undoError } = await supabase.from("handover_documents").update({ status: previousStatus, updated_at: new Date().toISOString() }).eq("id", doc.id).eq("status", newStatus).select();

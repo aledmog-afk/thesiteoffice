@@ -108,6 +108,63 @@ test("closeAllRowMenus(): closes every open menu in the document, not just one",
   menus.forEach((m) => assert.equal(m.classList.contains("open"), false));
 });
 
+// Review fix: the menu's left/right placement had the room-check
+// backwards — a right-edge button pushed the menu off the RIGHT of the
+// screen, and a left-edge button pushed it off the LEFT. jsdom computes
+// no real layout, so getBoundingClientRect() is stubbed per element to
+// stand in for a real render at the given viewport width.
+function makeRowMenuDomAt(viewportWidth, btnRect) {
+  const document = makeDom();
+  const window = document.defaultView;
+  Object.defineProperty(window, "innerWidth", { value: viewportWidth, configurable: true });
+  Object.defineProperty(window, "innerHeight", { value: 800, configurable: true });
+  const menu = document.querySelectorAll(".row-menu")[0];
+  const btn = menu.querySelector(".row-menu-btn");
+  const list = menu.querySelector(".row-menu-list");
+  btn.getBoundingClientRect = () => ({ ...btnRect, top: 40, bottom: 70, height: 30 });
+  list.getBoundingClientRect = () => ({ left: 0, right: 150, top: 0, bottom: 200, width: 150, height: 200 });
+  return { document, window, menu, btn, list };
+}
+
+function openAndGetMenuLeft(document, window, menu, btn) {
+  const { wireRowMenus } = loadRowMenuHelpers(document, window);
+  wireRowMenus(document.getElementById("rows"));
+  btn.dispatchEvent(new window.Event("click", { bubbles: true }));
+  return parseFloat(window.getComputedStyle ? menu.querySelector(".row-menu-list").style.left : "0");
+}
+
+test("positionRowMenuList(): a right-edge button at 1280px opens leftward, fully on screen", () => {
+  const { document, window, menu, btn, list } = makeRowMenuDomAt(1280, { left: 1190, right: 1250, width: 60 });
+  openAndGetMenuLeft(document, window, menu, btn);
+  const left = parseFloat(list.style.left);
+  assert.ok(left >= 0, `left edge off-screen: ${left}`);
+  assert.ok(left + 150 <= 1280, `right edge off-screen: ${left + 150}`);
+});
+
+test("positionRowMenuList(): a left-edge button at 1280px opens rightward, fully on screen", () => {
+  const { document, window, menu, btn, list } = makeRowMenuDomAt(1280, { left: 20, right: 80, width: 60 });
+  openAndGetMenuLeft(document, window, menu, btn);
+  const left = parseFloat(list.style.left);
+  assert.ok(left >= 0, `left edge off-screen: ${left}`);
+  assert.ok(left + 150 <= 1280, `right edge off-screen: ${left + 150}`);
+});
+
+test("positionRowMenuList(): a right-edge button at 320px opens leftward, fully on screen", () => {
+  const { document, window, menu, btn, list } = makeRowMenuDomAt(320, { left: 260, right: 300, width: 40 });
+  openAndGetMenuLeft(document, window, menu, btn);
+  const left = parseFloat(list.style.left);
+  assert.ok(left >= 0, `left edge off-screen: ${left}`);
+  assert.ok(left + 150 <= 320, `right edge off-screen: ${left + 150}`);
+});
+
+test("positionRowMenuList(): a left-edge button at 320px opens rightward, fully on screen", () => {
+  const { document, window, menu, btn, list } = makeRowMenuDomAt(320, { left: 10, right: 50, width: 40 });
+  openAndGetMenuLeft(document, window, menu, btn);
+  const left = parseFloat(list.style.left);
+  assert.ok(left >= 0, `left edge off-screen: ${left}`);
+  assert.ok(left + 150 <= 320, `right edge off-screen: ${left + 150}`);
+});
+
 function makeToastDom() {
   return new JSDOM(`<body></body>`).window.document;
 }

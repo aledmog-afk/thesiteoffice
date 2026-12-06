@@ -35,11 +35,16 @@ function makeStore({ gates = [], docs = [] } = {}) {
   return { gates, docs, alerts: [] };
 }
 
-function statusUpdateApi(rows, updates) {
+function statusUpdateApi(rows, updates, store) {
   let filters = {};
   const api = {
     eq(field, value) { filters[field] = value; return api; },
     select: async () => {
+      // A store with blockSaveOnce set stands in for RLS silently
+      // blocking the write (no DB error, just zero rows affected) —
+      // consumed after one use so later calls in the same test behave
+      // normally again.
+      if (store && store.blockSaveOnce) { store.blockSaveOnce = false; return { data: [], error: null }; }
       const row = rows.find((r) => Object.entries(filters).every(([k, v]) => String(r[k]) === String(v)));
       if (!row) return { data: [], error: null };
       Object.assign(row, updates);
@@ -69,7 +74,7 @@ function plotOrBlockSupabaseMock(store, { plotRow, blockId } = {}) {
             return api;
           },
           order() { return api; },
-          update(updates) { return statusUpdateApi(store.gates, updates); },
+          update(updates) { return statusUpdateApi(store.gates, updates, store); },
           then(resolve) { resolve({ data: store.gates, error: null }); },
         };
         return api;
@@ -79,7 +84,7 @@ function plotOrBlockSupabaseMock(store, { plotRow, blockId } = {}) {
           select() { return api; },
           eq() { return api; },
           order() { return api; },
-          update(updates) { return statusUpdateApi(store.docs, updates); },
+          update(updates) { return statusUpdateApi(store.docs, updates, store); },
           then(resolve) { resolve({ data: store.docs, error: null }); },
         };
         return api;
@@ -236,6 +241,74 @@ test("plot-detail.html: Undo on a document status toast refuses and shows an err
   assert.equal(store.docs[0].status, "draft_received", "Undo must NOT overwrite someone else's concurrent change");
   assert.equal(store.alerts.length, 1);
   assert.match(store.alerts[0], /someone else has already changed/i);
+});
+
+test("plot-detail.html: a gate status save that RLS silently blocks shows an error, not a false 'saved' toast", async () => {
+  const store = makeStore({ gates: [{ id: "g1", plot_id: "plot1", title: "Groundworks", status: "not_started", checklist: [] }] });
+  const { document } = await runPlotDetail(store);
+  await wait(40);
+
+  store.blockSaveOnce = true;
+  const select = document.querySelector('select.gate-status-select[data-gate-id="g1"]');
+  select.value = "approved";
+  fireEvent(select, "change");
+  await wait(30);
+
+  assert.equal(store.gates[0].status, "not_started", "the row must not end up looking changed when the write never took");
+  assert.equal(document.querySelectorAll(".saved-toast").length, 0, "no 'Saved' toast for a blocked save");
+  assert.equal(store.alerts.length, 1, "an error must be shown");
+  assert.match(store.alerts[0], /didn't take effect/i);
+});
+
+test("plot-detail.html: a document status save that RLS silently blocks shows an error, not a false 'saved' toast", async () => {
+  const store = makeStore({ docs: [{ id: "d1", plot_id: "plot1", title: "NHBC Certificate", status: "missing", is_custom: false, file_url: null, file_name: null }] });
+  const { document } = await runPlotDetail(store);
+  await wait(40);
+
+  store.blockSaveOnce = true;
+  const select = document.querySelector('select.status-select[data-doc-id="d1"]');
+  select.value = "approved_final";
+  fireEvent(select, "change");
+  await wait(30);
+
+  assert.equal(store.docs[0].status, "missing", "the row must not end up looking changed when the write never took");
+  assert.equal(document.querySelectorAll(".saved-toast").length, 0, "no 'Saved' toast for a blocked save");
+  assert.equal(store.alerts.length, 1, "an error must be shown");
+  assert.match(store.alerts[0], /didn't take effect/i);
+});
+
+test("block-detail.html: a gate status save that RLS silently blocks shows an error, not a false 'saved' toast", async () => {
+  const store = makeStore({ gates: [{ id: "g1", block_id: "block1", title: "Groundworks", status: "not_started", checklist: [] }] });
+  const { document } = await runBlockDetail(store);
+  await wait(40);
+
+  store.blockSaveOnce = true;
+  const select = document.querySelector('select.gate-status-select[data-gate-id="g1"]');
+  select.value = "approved";
+  fireEvent(select, "change");
+  await wait(30);
+
+  assert.equal(store.gates[0].status, "not_started", "the row must not end up looking changed when the write never took");
+  assert.equal(document.querySelectorAll(".saved-toast").length, 0, "no 'Saved' toast for a blocked save");
+  assert.equal(store.alerts.length, 1, "an error must be shown");
+  assert.match(store.alerts[0], /didn't take effect/i);
+});
+
+test("block-detail.html: a document status save that RLS silently blocks shows an error, not a false 'saved' toast", async () => {
+  const store = makeStore({ docs: [{ id: "d1", block_id: "block1", title: "NHBC Certificate", status: "missing", is_custom: false, file_url: null, file_name: null }] });
+  const { document } = await runBlockDetail(store);
+  await wait(40);
+
+  store.blockSaveOnce = true;
+  const select = document.querySelector('select.status-select[data-doc-id="d1"]');
+  select.value = "approved_final";
+  fireEvent(select, "change");
+  await wait(30);
+
+  assert.equal(store.docs[0].status, "missing", "the row must not end up looking changed when the write never took");
+  assert.equal(document.querySelectorAll(".saved-toast").length, 0, "no 'Saved' toast for a blocked save");
+  assert.equal(store.alerts.length, 1, "an error must be shown");
+  assert.match(store.alerts[0], /didn't take effect/i);
 });
 
 test("block-detail.html: Undo on a document status toast refuses and shows an error if someone else changed it in the meantime", async () => {

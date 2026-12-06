@@ -3,12 +3,12 @@
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
-<script src="js/theme-init.js?v=eca75e6c32"></script>
+<script src="js/theme-init.js?v=7de6b32449"></script>
 <link rel="icon" type="image/svg+xml" href="favicon.svg">
 <title>H&amp;S Audit – The Site Office</title>
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link href="https://fonts.googleapis.com/css2?family=Barlow+Condensed:wght@600;700;800&family=Barlow:wght@400;500;600&display=swap" rel="stylesheet">
-<link rel="stylesheet" href="css/app.css?v=eca75e6c32">
+<link rel="stylesheet" href="css/app.css?v=7de6b32449">
 </head>
 <body>
 <div id="site-header"></div>
@@ -64,8 +64,8 @@
 </div>
 
 <script type="module">
-  import { supabase } from "./js/supabase-client.js?v=eca75e6c32";
-  import { requireAuth, fillSitePhotoImages, renderHeader, getParam, escapeHtml, showError, clearError, showSavedToast, uploadImage, HS_STATUS_LABEL, HS_STATUS_BADGE, HS_SEVERITY_LABEL, HS_SEVERITY_BADGE, hsAuditScore } from "./js/app.js?v=eca75e6c32";
+  import { supabase } from "./js/supabase-client.js?v=7de6b32449";
+  import { requireAuth, fillSitePhotoImages, renderHeader, getParam, escapeHtml, showError, clearError, showSavedToast, uploadImage, HS_STATUS_LABEL, HS_STATUS_BADGE, HS_SEVERITY_LABEL, HS_SEVERITY_BADGE, hsAuditScore } from "./js/app.js?v=7de6b32449";
 
   await requireAuth();
   const auditId = getParam("id");
@@ -148,8 +148,15 @@
         renderChecklist();
         showSavedToast("Finding status saved.", async () => {
           clearError(errorBox);
-          const { error: undoError } = await supabase.from("hs_audit_items").update({ status: previousStatus, severity: previousSeverity }).eq("id", item.id);
+          const { data: undoData, error: undoError } = await supabase.from("hs_audit_items").update({ status: previousStatus, severity: previousSeverity }).eq("id", item.id).eq("status", newStatus).select();
           if (undoError) { showError(errorBox, undoError); return; }
+          if (!undoData || !undoData.length) {
+            showError(errorBox, { message: "Couldn't undo — someone else has already changed this finding's status since." });
+            const { data: freshItems } = await supabase.from("hs_audit_items").select("*").eq("audit_id", auditId).order("sort_order", { ascending: true });
+            items = freshItems || [];
+            renderChecklist();
+            return;
+          }
           item.status = previousStatus;
           item.severity = previousSeverity;
           renderChecklist();
@@ -168,8 +175,17 @@
         sel.className = `status-select ${newSeverity ? HS_SEVERITY_BADGE[newSeverity] : ""}`;
         showSavedToast("Severity saved.", async () => {
           clearError(errorBox);
-          const { error: undoError } = await supabase.from("hs_audit_items").update({ severity: previousSeverity }).eq("id", item.id);
+          let undoQuery = supabase.from("hs_audit_items").update({ severity: previousSeverity }).eq("id", item.id);
+          undoQuery = newSeverity === null ? undoQuery.is("severity", null) : undoQuery.eq("severity", newSeverity);
+          const { data: undoData, error: undoError } = await undoQuery.select();
           if (undoError) { showError(errorBox, undoError); return; }
+          if (!undoData || !undoData.length) {
+            showError(errorBox, { message: "Couldn't undo — someone else has already changed this finding's severity since." });
+            const { data: freshItems } = await supabase.from("hs_audit_items").select("*").eq("audit_id", auditId).order("sort_order", { ascending: true });
+            items = freshItems || [];
+            renderChecklist();
+            return;
+          }
           item.severity = previousSeverity;
           sel.value = previousSeverity || "";
           sel.className = `status-select ${previousSeverity ? HS_SEVERITY_BADGE[previousSeverity] : ""}`;
