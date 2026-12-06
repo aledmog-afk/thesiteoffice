@@ -3,12 +3,12 @@
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
-<script src="js/theme-init.js?v=9d21d20cb7"></script>
+<script src="js/theme-init.js?v=ed0426e7d1"></script>
 <link rel="icon" type="image/svg+xml" href="favicon.svg">
 <title>Commercials – The Site Office</title>
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link href="https://fonts.googleapis.com/css2?family=Barlow+Condensed:wght@600;700;800&family=Barlow:wght@400;500;600&display=swap" rel="stylesheet">
-<link rel="stylesheet" href="css/app.css?v=9d21d20cb7">
+<link rel="stylesheet" href="css/app.css?v=ed0426e7d1">
 </head>
 <body>
 <div id="site-header"></div>
@@ -87,8 +87,8 @@
 </div>
 
 <script type="module">
-  import { supabase } from "./js/supabase-client.js?v=9d21d20cb7";
-  import { requireAuth, renderHeader, getParam, escapeHtml, showError, clearError, formatGBP } from "./js/app.js?v=9d21d20cb7";
+  import { supabase } from "./js/supabase-client.js?v=ed0426e7d1";
+  import { requireAuth, renderHeader, getParam, escapeHtml, showError, clearError, formatGBP, wireRowMenus } from "./js/app.js?v=ed0426e7d1";
 
   await requireAuth();
   const projectId = getParam("project");
@@ -157,7 +157,9 @@
 
   async function deleteItem(id) {
     if (!confirm("Delete this item?")) return;
-    await supabase.from("commercial_items").delete().eq("id", id);
+    clearError(errorBox);
+    const { error } = await supabase.from("commercial_items").delete().eq("id", id);
+    if (error) { showError(errorBox, error); return; }
     load();
   }
   window.deleteItem = deleteItem;
@@ -173,10 +175,14 @@
         <td><span class="badge ${statusBadge[it.status]}">${statusLabel[it.status]}</span></td>
         <td class="btn-row">
           <button class="btn btn-outline btn-sm" onclick="editItem('${it.id}')">Edit</button>
-          <button class="btn btn-danger btn-sm" onclick="deleteItem('${it.id}')">Delete</button>
+          <span class="row-menu">
+            <button type="button" class="btn btn-outline btn-sm row-menu-btn" aria-label="More actions">⋯</button>
+            <span class="row-menu-list"><button type="button" class="danger" onclick="deleteItem('${it.id}')">Delete</button></span>
+          </span>
         </td>
       </tr>
     `).join("");
+    wireRowMenus(document.getElementById("itemRows"));
 
     const approvedTotal = allItems
       .filter(it => it.type === "proposed_variation" && it.status === "approved" && it.cost_impact !== null)

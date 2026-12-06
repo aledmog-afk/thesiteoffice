@@ -3,12 +3,12 @@
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
-<script src="js/theme-init.js?v=9d21d20cb7"></script>
+<script src="js/theme-init.js?v=ed0426e7d1"></script>
 <link rel="icon" type="image/svg+xml" href="favicon.svg">
 <title>Snag List – The Site Office</title>
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link href="https://fonts.googleapis.com/css2?family=Barlow+Condensed:wght@600;700;800&family=Barlow:wght@400;500;600&display=swap" rel="stylesheet">
-<link rel="stylesheet" href="css/app.css?v=9d21d20cb7">
+<link rel="stylesheet" href="css/app.css?v=ed0426e7d1">
 </head>
 <body>
 <div id="site-header"></div>
@@ -172,10 +172,10 @@
 <input type="file" id="completionPhotoInput" accept="image/*" style="display:none;">
 
 <script type="module">
-  import { supabase } from "./js/supabase-client.js?v=9d21d20cb7";
-  import { requireAuth, fillSitePhotoImages, renderHeader, getParam, escapeHtml, formatDate, showError, clearError, uploadImage, todayISO, comparePlotNumbers, SNAG_PRIORITIES, SNAG_PRIORITY_LABEL, SNAG_PRIORITY_BADGE, SNAG_STATUS_LABEL, SNAG_STATUS_BADGE, SNAG_ROOMS, SNAG_TRADES, getOrgCustomTrades, addOrgCustomTrade, getOrgCustomSnagDescriptions, addOrgCustomSnagDescription, categoriseSnag, assignSnag, verifySnag, unverifySnag, completeSnagWithPhoto, closeSnagWithEvidence, submitSnagForReview, approveSnagReview, rejectSnagReview, getSnagPhotos, addSnagPhoto, deleteSnagPhoto, getSnagCompletionPhotoCounts, createActionFromSnag, ACTION_STATUS_LABEL, ACTION_STATUS_BADGE, saveFileToDevice, deviceSavePhotoFilename, deviceSaveStatusLabel, moveSnagItemsToPlot, getProjectDrawings, getSnagDrawingPin, getDrawing, createDrawingPin, DRAWING_STOREYS, getSitePhotoUrl } from "./js/app.js?v=9d21d20cb7";
+  import { supabase } from "./js/supabase-client.js?v=ed0426e7d1";
+  import { requireAuth, fillSitePhotoImages, renderHeader, getParam, escapeHtml, formatDate, showError, clearError, wireRowMenus, showSavedToast, uploadImage, todayISO, comparePlotNumbers, SNAG_PRIORITIES, SNAG_PRIORITY_LABEL, SNAG_PRIORITY_BADGE, SNAG_STATUS_LABEL, SNAG_STATUS_BADGE, SNAG_ROOMS, SNAG_TRADES, getOrgCustomTrades, addOrgCustomTrade, getOrgCustomSnagDescriptions, addOrgCustomSnagDescription, categoriseSnag, assignSnag, verifySnag, unverifySnag, completeSnagWithPhoto, closeSnagWithEvidence, submitSnagForReview, approveSnagReview, rejectSnagReview, getSnagPhotos, addSnagPhoto, deleteSnagPhoto, getSnagCompletionPhotoCounts, createActionFromSnag, ACTION_STATUS_LABEL, ACTION_STATUS_BADGE, saveFileToDevice, deviceSavePhotoFilename, deviceSaveStatusLabel, moveSnagItemsToPlot, getProjectDrawings, getSnagDrawingPin, getDrawing, createDrawingPin, DRAWING_STOREYS, getSitePhotoUrl } from "./js/app.js?v=ed0426e7d1";
 
-  import { drawingCoversPlot, blockSnagLabel } from "./js/app.js?v=9d21d20cb7";
+  import { drawingCoversPlot, blockSnagLabel } from "./js/app.js?v=ed0426e7d1";
   await requireAuth();
   const listId = getParam("id");
   if (!listId) window.location.href = "dashboard.html";
@@ -906,8 +906,13 @@
   }
   window.rejectReview = rejectReview;
 
-  async function quickAssign(id, userId) {
-    try { await assignSnag(id, userId || null); loadSnags(); }
+  async function quickAssign(id, userId, skipToast) {
+    const previous = allSnags.find((s) => s.id === id)?.assigned_to || null;
+    try {
+      await assignSnag(id, userId || null);
+      loadSnags();
+      if (!skipToast) showSavedToast("Assignee saved.", () => quickAssign(id, previous, true));
+    }
     catch (err) { alert("Couldn't save that assignment: " + err.message); }
   }
   window.quickAssign = quickAssign;
@@ -1003,7 +1008,9 @@
 
   async function deleteSnag(id) {
     if (!confirm("Delete this snag item?")) return;
-    await supabase.from("snag_items").delete().eq("id", id);
+    clearError(errorBox);
+    const { error } = await supabase.from("snag_items").delete().eq("id", id);
+    if (error) { showError(errorBox, error); return; }
     loadSnags();
   }
   window.deleteSnag = deleteSnag;
@@ -1106,11 +1113,15 @@
           <button class="btn btn-outline btn-sm" onclick="editSnag('${s.id}')">Edit</button>
           ${!s.action_id ? `<button class="btn btn-outline btn-sm" onclick="quickCreateAction('${s.id}')">Create Action</button>` : ""}
           <button class="btn btn-outline btn-sm" onclick="toggleDelayFlag('${s.id}', ${s.delay_flag})">${s.delay_flag ? "Clear Flag" : "Flag Delay"}</button>
-          <button class="btn btn-danger btn-sm" onclick="deleteSnag('${s.id}')">Delete</button>
+          <span class="row-menu">
+            <button type="button" class="btn btn-outline btn-sm row-menu-btn" aria-label="More actions">⋯</button>
+            <span class="row-menu-list"><button type="button" class="danger" onclick="deleteSnag('${s.id}')">Delete</button></span>
+          </span>
         </td>
       </tr>
     `;
     }).join("");
+    wireRowMenus(document.getElementById("snagRows"));
     updateBulkBar();
   }
 

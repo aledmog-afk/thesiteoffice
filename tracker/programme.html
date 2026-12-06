@@ -3,12 +3,12 @@
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
-<script src="js/theme-init.js?v=9d21d20cb7"></script>
+<script src="js/theme-init.js?v=ed0426e7d1"></script>
 <link rel="icon" type="image/svg+xml" href="favicon.svg">
 <title>Programme – The Site Office</title>
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link href="https://fonts.googleapis.com/css2?family=Barlow+Condensed:wght@600;700;800&family=Barlow:wght@400;500;600&display=swap" rel="stylesheet">
-<link rel="stylesheet" href="css/app.css?v=9d21d20cb7">
+<link rel="stylesheet" href="css/app.css?v=ed0426e7d1">
 </head>
 <body>
 <div id="site-header"></div>
@@ -158,8 +158,8 @@
 </div>
 
 <script type="module">
-  import { supabase } from "./js/supabase-client.js?v=9d21d20cb7";
-  import { requireAuth, renderHeader, getParam, escapeHtml, formatDate, formatDateTime, todayISO, showError, clearError, PROGRAMME_STATUS_LABEL, PROGRAMME_STATUS_BADGE, ACTIVITY_STATUSES, ACTIVITY_STATUS_LABEL, ACTIVITY_STATUS_BADGE, listProgrammes, createProgramme, activateProgramme, archiveProgramme, listProgrammeActivities, createProgrammeActivity, updateProgrammeActivity, deleteProgrammeActivity, validateProgrammeActivityDates, categoriseProgrammeActivity, PROGRAMME_VARIANCE_LABEL, PROGRAMME_VARIANCE_BADGE, createActionFromProgrammeActivity, buildProgrammeActionContext, ACTION_PRIORITIES, ACTION_PRIORITY_LABEL, computeProgrammeComplete, listProgrammeImportRuns, generateProgrammeChangesPdfBlob, saveFileToDevice, deviceSaveStatusLabel } from "./js/app.js?v=9d21d20cb7";
+  import { supabase } from "./js/supabase-client.js?v=ed0426e7d1";
+  import { requireAuth, renderHeader, getParam, escapeHtml, formatDate, formatDateTime, todayISO, showError, clearError, wireRowMenus, PROGRAMME_STATUS_LABEL, PROGRAMME_STATUS_BADGE, ACTIVITY_STATUSES, ACTIVITY_STATUS_LABEL, ACTIVITY_STATUS_BADGE, listProgrammes, createProgramme, activateProgramme, archiveProgramme, listProgrammeActivities, createProgrammeActivity, updateProgrammeActivity, deleteProgrammeActivity, validateProgrammeActivityDates, categoriseProgrammeActivity, PROGRAMME_VARIANCE_LABEL, PROGRAMME_VARIANCE_BADGE, createActionFromProgrammeActivity, buildProgrammeActionContext, ACTION_PRIORITIES, ACTION_PRIORITY_LABEL, computeProgrammeComplete, listProgrammeImportRuns, generateProgrammeChangesPdfBlob, saveFileToDevice, deviceSaveStatusLabel } from "./js/app.js?v=ed0426e7d1";
 
   await requireAuth();
   const projectId = getParam("project");
@@ -554,13 +554,17 @@
         </td>
         <td>
           <button class="btn btn-outline btn-sm" onclick="editActivity('${a.id}')">Edit</button>
-          <button class="btn btn-outline btn-sm" onclick="deleteActivity('${a.id}', '${escapeHtml(a.title).replace(/'/g, "\\'")}')">Delete</button>
           ${a.status !== "complete" && a.status !== "cancelled" ? `<button class="btn btn-outline btn-sm" onclick="completeActivity('${a.id}', this)">Complete</button>` : ""}
+          <span class="row-menu">
+            <button type="button" class="btn btn-outline btn-sm row-menu-btn" aria-label="More actions">⋯</button>
+            <span class="row-menu-list"><button type="button" class="danger" onclick="deleteActivity('${a.id}', '${escapeHtml(a.title).replace(/'/g, "\\'")}')">Delete</button></span>
+          </span>
           ${actionCell}
         </td>
       </tr>
     `;
     }).join("");
+    wireRowMenus(rows);
     highlightLinkedActivity();
   }
 

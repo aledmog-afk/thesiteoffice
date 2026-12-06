@@ -3,12 +3,12 @@
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
-<script src="js/theme-init.js?v=9d21d20cb7"></script>
+<script src="js/theme-init.js?v=ed0426e7d1"></script>
 <link rel="icon" type="image/svg+xml" href="favicon.svg">
 <title>Plot Handovers – The Site Office</title>
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link href="https://fonts.googleapis.com/css2?family=Barlow+Condensed:wght@600;700;800&family=Barlow:wght@400;500;600&display=swap" rel="stylesheet">
-<link rel="stylesheet" href="css/app.css?v=9d21d20cb7">
+<link rel="stylesheet" href="css/app.css?v=ed0426e7d1">
 </head>
 <body>
 <div id="site-header"></div>
@@ -69,8 +69,8 @@
 </div>
 
 <script type="module">
-  import { supabase } from "./js/supabase-client.js?v=9d21d20cb7";
-  import { requireAuth, renderHeader, getParam, escapeHtml, formatDate, comparePlotNumbers, generateFlatsFromSpec, getProjectPlotReadiness, PLOT_READINESS_LABEL, PLOT_READINESS_BADGE, PLOT_READINESS_ORDER } from "./js/app.js?v=9d21d20cb7";
+  import { supabase } from "./js/supabase-client.js?v=ed0426e7d1";
+  import { requireAuth, renderHeader, getParam, escapeHtml, formatDate, comparePlotNumbers, generateFlatsFromSpec, getProjectPlotReadiness, PLOT_READINESS_LABEL, PLOT_READINESS_BADGE, PLOT_READINESS_ORDER } from "./js/app.js?v=ed0426e7d1";
 
   await requireAuth();
   const projectId = getParam("project");
@@ -118,14 +118,16 @@
 
   async function deletePlot(id, name) {
     if (!confirm(`Delete "${name}" and all its quality gates and handover documents? This cannot be undone.`)) return;
-    await supabase.from("plots").delete().eq("id", id);
+    const { error } = await supabase.from("plots").delete().eq("id", id);
+    if (error) { alert(`Could not delete "${name}": ${error.message}`); return; }
     load();
   }
   window.deletePlot = deletePlot;
 
   async function deleteBlock(id, name) {
     if (!confirm(`Delete "${name}", all its flats, and every flat's quality gates and handover documents? This cannot be undone.`)) return;
-    await supabase.from("blocks").delete().eq("id", id);
+    const { error } = await supabase.from("blocks").delete().eq("id", id);
+    if (error) { alert(`Could not delete "${name}": ${error.message}`); return; }
     load();
   }
   window.deleteBlock = deleteBlock;

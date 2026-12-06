@@ -197,6 +197,43 @@ test("actions.html: create -> assign -> update -> complete workflow", async () =
   assert.equal(stillHasCompleteBtn, false, "a completed action should no longer offer Complete/Cancel quick actions");
 });
 
+// PR4: Delete used to sit as a plain button right next to Edit/
+// Complete/Cancel — now it's tucked inside a "More" (⋯) menu so a
+// misclick there can't delete instead of edit. Clicking the real
+// row-menu button (a genuine addEventListener-bound click, unlike the
+// Edit/Complete buttons above which this file calls directly) must
+// open the menu, and clicking Delete inside it must still call the
+// real removeAction().
+test("actions.html: Delete lives inside a 'More' row-menu, not beside Edit, and still removes the action once confirmed", async () => {
+  const store = makeStore();
+  store.rows.push({ id: "a1", project_id: "p1", title: "Snag the render", priority: "medium", status: "open", assigned_to: null, due_date: null, created_at: "2026-01-01" });
+  const { document, window } = await run(store);
+  await wait(30);
+
+  const row = document.querySelector("#actionRows tr");
+  const topLevelButtons = Array.from(row.querySelectorAll("td > button"));
+  assert.equal(topLevelButtons.some((b) => b.textContent.trim() === "Delete"), false, "Delete must not be a plain visible button beside Edit");
+  assert.ok(topLevelButtons.some((b) => b.textContent.trim() === "Edit"), "Edit is still a plain visible button");
+
+  const menu = row.querySelector(".row-menu");
+  assert.ok(menu, "the row must offer a row-menu for Delete");
+  fireEvent(menu.querySelector(".row-menu-btn"), "click");
+  assert.equal(menu.classList.contains("open"), true, "a real click on the row-menu button (addEventListener-bound) must open it");
+
+  const deleteBtn = menu.querySelector(".row-menu-list button");
+  assert.equal(deleteBtn.textContent.trim(), "Delete");
+
+  // Delete's own onclick="removeAction(...)" is an inline attribute
+  // (matching this row's existing Edit/Complete convention) — jsdom's
+  // runScripts:"outside-only" never wires those up, same reason
+  // editAction()/quickComplete() are called directly above. Calling
+  // the same window-exposed function the click would fire either way.
+  await window.removeAction("a1");
+  await wait(20);
+
+  assert.equal(store.rows.length, 0, "confirmed, Delete must still remove the action");
+});
+
 // Item 14: company column, from actions.party_id plus the existing
 // get_project_parties RPC (which decides which company names the caller
 // may see).

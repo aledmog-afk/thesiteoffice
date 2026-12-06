@@ -1,4 +1,4 @@
-import { supabase } from "./supabase-client.js?v=9d21d20cb7";
+import { supabase } from "./supabase-client.js?v=ed0426e7d1";
 
 // ─── Pagination ─────────────────────────────────────────────────
 // PostgREST (Supabase's own query layer) caps a single response at
@@ -185,6 +185,60 @@ export function showError(el, err) {
 export function clearError(el) {
   el.textContent = "";
   el.style.display = "none";
+}
+
+// ─── Row "More" menu ─────────────────────────────────────────────
+// Keeps Delete out of a plain row of buttons sitting right next to
+// Edit, where a misclick deletes instead of edits. Pages keep their
+// own onclick="..."/data-* attributes on the buttons inside — this
+// only toggles which menu is open. One open at a time; closes on an
+// outside click, Escape, or opening another menu.
+let rowMenuDocumentListenerBound = false;
+export function closeAllRowMenus() {
+  document.querySelectorAll(".row-menu.open").forEach((m) => m.classList.remove("open"));
+}
+export function wireRowMenus(container) {
+  container.querySelectorAll(".row-menu-btn").forEach((btn) => {
+    btn.addEventListener("click", (e) => {
+      e.stopPropagation();
+      const menu = btn.closest(".row-menu");
+      const wasOpen = menu.classList.contains("open");
+      closeAllRowMenus();
+      if (!wasOpen) menu.classList.add("open");
+    });
+  });
+  if (!rowMenuDocumentListenerBound) {
+    rowMenuDocumentListenerBound = true;
+    document.addEventListener("click", closeAllRowMenus);
+    document.addEventListener("keydown", (e) => { if (e.key === "Escape") closeAllRowMenus(); });
+  }
+}
+
+// ─── Saved/Undo toast ────────────────────────────────────────────
+// Feedback for the dropdowns that save the instant they change (snag
+// assignee, quality gate status, inspection finding status, ...) —
+// those used to save silently on success, with no visible sign the
+// change actually went through. Pass a fixed, non-interpolated
+// message (never raw user/DB text — this is set via innerHTML) and,
+// where the previous value can be restored, an undoFn that re-saves it.
+let activeSavedToastEl = null;
+let activeSavedToastTimer = null;
+export function showSavedToast(message, undoFn) {
+  if (activeSavedToastEl) activeSavedToastEl.remove();
+  if (activeSavedToastTimer) clearTimeout(activeSavedToastTimer);
+  const el = document.createElement("div");
+  el.className = "saved-toast";
+  el.innerHTML = `<span>${message}</span>${undoFn ? `<button type="button">Undo</button>` : ""}`;
+  document.body.appendChild(el);
+  activeSavedToastEl = el;
+  const dismiss = () => {
+    el.remove();
+    if (activeSavedToastEl === el) activeSavedToastEl = null;
+  };
+  if (undoFn) {
+    el.querySelector("button").addEventListener("click", () => { dismiss(); undoFn(); });
+  }
+  activeSavedToastTimer = setTimeout(dismiss, 6000);
 }
 
 // ─── Colour scheme (Settings → Appearance) ──────────────────────

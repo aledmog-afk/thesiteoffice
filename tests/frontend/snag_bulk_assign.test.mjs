@@ -357,6 +357,32 @@ test("company column shows the name, a dash for none, and never names a hidden c
   if (snags[2]) assert.equal(companyCell(document, snags[2].item_no), "—");
 });
 
+// PR4: quickAssign() used to save silently on success — now shows a
+// "Saved" toast with Undo, and Undo re-assigns back to the previous
+// value (via the same server-validated assignSnag() call, never a
+// client-side-only revert).
+test("quickAssign(): shows a Saved toast with Undo, and Undo re-assigns the previous value", async () => {
+  const store = makeStore(sampleSnags());
+  const calls = [];
+  const { document, window } = await run(store, {
+    assignSnag: async (id, userId) => { calls.push([id, userId]); },
+  });
+  await wait(30);
+
+  await window.quickAssign("s1", "u2");
+  await wait(10);
+
+  assert.deepEqual(calls, [["s1", "u2"]]);
+  const toast = document.querySelector(".saved-toast");
+  assert.ok(toast, "a Saved toast must appear after a successful assignment");
+  assert.match(toast.textContent, /Assignee saved\./);
+
+  toast.querySelector("button").dispatchEvent(new window.Event("click", { bubbles: true }));
+  await wait(10);
+
+  assert.deepEqual(calls, [["s1", "u2"], ["s1", null]], "Undo must re-assign back to the snag's previous assignee (null, since it started unassigned)");
+});
+
 test("snagging-only members still see company names, but not the company picker", async () => {
   const snags = sampleSnags();
   snags[0].party_id = "pp1";
