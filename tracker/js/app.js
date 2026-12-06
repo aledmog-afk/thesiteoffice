@@ -1,4 +1,4 @@
-import { supabase } from "./supabase-client.js?v=258cca629b";
+import { supabase } from "./supabase-client.js?v=eca75e6c32";
 
 // ─── Pagination ─────────────────────────────────────────────────
 // PostgREST (Supabase's own query layer) caps a single response at
@@ -232,7 +232,42 @@ export function clearError(el) {
 // outside click, Escape, or opening another menu.
 let rowMenuDocumentListenerBound = false;
 export function closeAllRowMenus() {
-  document.querySelectorAll(".row-menu.open").forEach((m) => m.classList.remove("open"));
+  document.querySelectorAll(".row-menu.open").forEach((m) => {
+    m.classList.remove("open");
+    const list = m.querySelector(".row-menu-list");
+    if (list) { list.style.top = ""; list.style.bottom = ""; list.style.left = ""; list.style.right = ""; }
+  });
+}
+// Review fix: a plain CSS position (relative to the row-menu button)
+// got clipped inside a table — .table-wrap's own overflow-x: auto
+// clips the other axis too, hiding Delete. The menu is position:
+// fixed in CSS now, so this computes its real on-screen coordinates
+// from the button's own getBoundingClientRect(), opening upward near
+// the bottom of the viewport and flipping to the left if there's not
+// enough room on the right, so it's always fully visible regardless
+// of where its row sits.
+function positionRowMenuList(menu) {
+  const btn = menu.querySelector(".row-menu-btn");
+  const list = menu.querySelector(".row-menu-list");
+  if (!btn || !list) return;
+  const btnRect = btn.getBoundingClientRect();
+  const listRect = list.getBoundingClientRect();
+  const spaceBelow = window.innerHeight - btnRect.bottom;
+  if (spaceBelow < listRect.height && btnRect.top > listRect.height) {
+    list.style.bottom = `${window.innerHeight - btnRect.top + 4}px`;
+    list.style.top = "";
+  } else {
+    list.style.top = `${btnRect.bottom + 4}px`;
+    list.style.bottom = "";
+  }
+  const spaceRight = window.innerWidth - btnRect.right;
+  if (spaceRight >= listRect.width || btnRect.left < listRect.width) {
+    list.style.right = `${window.innerWidth - btnRect.right}px`;
+    list.style.left = "";
+  } else {
+    list.style.left = `${btnRect.left}px`;
+    list.style.right = "";
+  }
 }
 export function wireRowMenus(container) {
   container.querySelectorAll(".row-menu-btn").forEach((btn) => {
@@ -241,13 +276,23 @@ export function wireRowMenus(container) {
       const menu = btn.closest(".row-menu");
       const wasOpen = menu.classList.contains("open");
       closeAllRowMenus();
-      if (!wasOpen) menu.classList.add("open");
+      if (!wasOpen) {
+        menu.classList.add("open");
+        positionRowMenuList(menu);
+      }
     });
   });
   if (!rowMenuDocumentListenerBound) {
     rowMenuDocumentListenerBound = true;
     document.addEventListener("click", closeAllRowMenus);
     document.addEventListener("keydown", (e) => { if (e.key === "Escape") closeAllRowMenus(); });
+    // A fixed-position menu doesn't move with a scrolling ancestor
+    // (e.g. .table-wrap's own horizontal/vertical scroll) the way an
+    // absolutely-positioned one would have — closing on any scroll
+    // (capture: true, since an inner element's own scroll event never
+    // bubbles) avoids it visually detaching from its button.
+    document.addEventListener("scroll", closeAllRowMenus, true);
+    window.addEventListener("resize", closeAllRowMenus);
   }
 }
 

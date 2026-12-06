@@ -3,12 +3,12 @@
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
-<script src="js/theme-init.js?v=258cca629b"></script>
+<script src="js/theme-init.js?v=eca75e6c32"></script>
 <link rel="icon" type="image/svg+xml" href="favicon.svg">
 <title>Snag List – The Site Office</title>
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link href="https://fonts.googleapis.com/css2?family=Barlow+Condensed:wght@600;700;800&family=Barlow:wght@400;500;600&display=swap" rel="stylesheet">
-<link rel="stylesheet" href="css/app.css?v=258cca629b">
+<link rel="stylesheet" href="css/app.css?v=eca75e6c32">
 <style>
   .snag-table img { width: 60px; height: 60px; object-fit: cover; border-radius: 4px; border: 1px solid var(--rule); }
   .snag-table td, .snag-table th { font-size: 0.82rem; }
@@ -28,8 +28,8 @@
 </div>
 
 <script type="module">
-  import { supabase } from "./js/supabase-client.js?v=258cca629b";
-  import { requireAuth, fillSitePhotoImages, renderHeader, getParam, escapeHtml, formatDate, todayISO, getOrgLogoUrl, isSnagOutstanding, SNAG_STATUS_LABEL, SNAG_STATUS_BADGE, getDrawingPinsForSnagItems, buildPinnedDrawingsHtml, getSitePhotoUrls, blockSnagLabel } from "./js/app.js?v=258cca629b";
+  import { supabase } from "./js/supabase-client.js?v=eca75e6c32";
+  import { requireAuth, fillSitePhotoImages, renderHeader, getParam, escapeHtml, formatDate, todayISO, getOrgLogoUrl, isSnagOutstanding, SNAG_STATUS_LABEL, SNAG_STATUS_BADGE, getDrawingPinsForSnagItems, buildPinnedDrawingsHtml, getSitePhotoUrls, blockSnagLabel } from "./js/app.js?v=eca75e6c32";
 
   await requireAuth();
   const listId = getParam("id");

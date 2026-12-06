@@ -35,7 +35,7 @@ export async function runPage(htmlPath, scriptSrc, context = {}) {
   const { window } = dom;
   const document = window.document;
 
-  const { wireRowMenus, closeAllRowMenus } = loadRowMenuHelpers(document);
+  const { wireRowMenus, closeAllRowMenus } = loadRowMenuHelpers(document, window);
   const fullContext = {
     window,
     document,
@@ -421,18 +421,20 @@ const DEFAULT_BLOCK_SNAG_LABEL = loadBlockSnagLabel();
 // happened to load this file first. loadRowMenuHelpers()/loadShowSavedToast()
 // take the document/timer functions to bind to and are called fresh,
 // once per runPage(), inside runPage() itself below.
-export function loadRowMenuHelpers(doc) {
+export function loadRowMenuHelpers(doc, win = doc.defaultView) {
   const src = fs.readFileSync(new URL("../../tracker/js/app.js", import.meta.url), "utf8");
   const bound = src.match(/let rowMenuDocumentListenerBound = false;\n/);
   const closeFn = src.match(/export function closeAllRowMenus\(\)[\s\S]*?\n\}\n/);
+  const positionFn = src.match(/function positionRowMenuList\(menu\)[\s\S]*?\n\}\n/);
   const wireFn = src.match(/export function wireRowMenus\(container\)[\s\S]*?\n\}\n/);
-  if (!bound || !closeFn || !wireFn) return { wireRowMenus: () => {}, closeAllRowMenus: () => {} };
-  return new Function("document", `
+  if (!bound || !closeFn || !positionFn || !wireFn) return { wireRowMenus: () => {}, closeAllRowMenus: () => {} };
+  return new Function("document", "window", `
     ${bound[0]}
     ${closeFn[0].replace(/^export /, "")}
+    ${positionFn[0]}
     ${wireFn[0].replace(/^export /, "")}
     return { wireRowMenus, closeAllRowMenus };
-  `)(doc);
+  `)(doc, win);
 }
 
 export function loadShowSavedToast(doc, timeoutFn = setTimeout, clearFn = clearTimeout) {
