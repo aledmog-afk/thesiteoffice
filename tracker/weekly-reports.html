@@ -3,12 +3,12 @@
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
-<script src="js/theme-init.js?v=b5d8f779dd"></script>
+<script src="js/theme-init.js?v=258cca629b"></script>
 <link rel="icon" type="image/svg+xml" href="favicon.svg">
 <title>Weekly Reports – The Site Office</title>
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link href="https://fonts.googleapis.com/css2?family=Barlow+Condensed:wght@600;700;800&family=Barlow:wght@400;500;600&display=swap" rel="stylesheet">
-<link rel="stylesheet" href="css/app.css?v=b5d8f779dd">
+<link rel="stylesheet" href="css/app.css?v=258cca629b">
 </head>
 <body>
 <div id="site-header"></div>
@@ -39,8 +39,8 @@
 </div>
 
 <script type="module">
-  import { supabase } from "./js/supabase-client.js?v=b5d8f779dd";
-  import { requireAuth, renderHeader, getParam, escapeHtml, formatDate, WEEKLY_REPORT_STATUS_LABEL, WEEKLY_REPORT_STATUS_BADGE, CONTROL_LEVEL_BADGE } from "./js/app.js?v=b5d8f779dd";
+  import { supabase } from "./js/supabase-client.js?v=258cca629b";
+  import { requireAuth, renderHeader, getParam, escapeHtml, formatDate, WEEKLY_REPORT_STATUS_LABEL, WEEKLY_REPORT_STATUS_BADGE, CONTROL_LEVEL_BADGE, WEEKLY_REPORT_PROGRAMME_STATUS_BADGE, weeklyReportProgrammeStatusLabel } from "./js/app.js?v=258cca629b";
 
   await requireAuth();
   const projectId = getParam("project");
@@ -49,11 +49,6 @@
   document.getElementById("newReportLink").href = `weekly-report-form.html?project=${projectId}`;
   document.getElementById("emptyNewLink").href = `weekly-report-form.html?project=${projectId}`;
 
-  const programmeBadge = {
-    "ahead": "badge-blue",
-    "on-track": "badge-green",
-    "behind": "badge-red",
-  };
 
   async function load() {
     const { data: project } = await supabase.from("projects").select("name").eq("id", projectId).single();
@@ -81,7 +76,7 @@
       <tr class="row-link" onclick="window.location.href='weekly-report-view.html?id=${r.id}'">
         <td><strong>${formatDate(r.week_starting)} – ${formatDate(r.week_ending)}</strong></td>
         <td><span class="badge ${WEEKLY_REPORT_STATUS_BADGE[r.status] || "badge-grey"}">${WEEKLY_REPORT_STATUS_LABEL[r.status] || escapeHtml(r.status)}</span></td>
-        <td><span class="badge ${programmeBadge[r.programme_status] || "badge-grey"}">${escapeHtml(r.programme_status)}</span></td>
+        <td><span class="badge ${WEEKLY_REPORT_PROGRAMME_STATUS_BADGE[r.programme_status] || "badge-grey"}">${escapeHtml(weeklyReportProgrammeStatusLabel(r.programme_status, r.status))}</span></td>
         <td>${exceptionStatus ? `<span class="badge ${CONTROL_LEVEL_BADGE[exceptionStatus.level] || "badge-grey"}">${exceptionStatus.label}</span>` : `<span class="hint">not generated</span>`}</td>
         <td>${escapeHtml(r.prepared_by) || "—"}</td>
         <td>${formatDate((r.updated_at || r.created_at)?.slice(0, 10))}</td>

@@ -264,10 +264,12 @@ function loadComputeProgrammeComplete() {
   const src = fs.readFileSync(new URL("../../tracker/js/app.js", import.meta.url), "utf8");
   const diffFn = src.match(/function diffCalendarDays\([\s\S]*?\n\}/);
   const weightFn = src.match(/function programmeActivityDurationWeight\([\s\S]*?\n\}/);
+  const countableFn = src.match(/export function countableProgrammeActivities\([\s\S]*?\n\}/);
   const mainFn = src.match(/export function computeProgrammeComplete\([\s\S]*?\n\}/);
   return new Function(`
     ${diffFn[0]}
     ${weightFn[0]}
+    ${countableFn[0].replace(/^export /, "")}
     ${mainFn[0].replace(/^export /, "")}
     return computeProgrammeComplete;
   `)();
