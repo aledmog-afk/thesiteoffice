@@ -134,6 +134,117 @@ test("project.html: the snagging tile is muted only when there are genuinely no 
   assert.equal(closedOnlyDoc.getElementById("snaggingTile").classList.contains("tile-empty"), false, "a snag list that's all closed still has real content — it must not read as empty");
 });
 
+// Merge-regression guard: #120 (make the figures agree) moved the
+// Programme tile's own activity count out of the main Promise.all
+// batch and into loadProgrammeComplete()'s own fetch, but left this
+// page's muteTileIfEmpty("programmeTile", ...) call still reading the
+// now-undeclared `programmeActivitiesCount` variable — a plain
+// ReferenceError that threw on every real page load once both PRs
+// merged (neither PR alone had this bug; it only existed in the
+// merged combination). This exercises the REAL merged app.js —
+// countableProgrammeActivities()/describeProgrammeActivityCounting()/
+// programmeCountingNote() via jsdom-harness's own default bindings,
+// never a mock — so a future merge that reintroduces this class of
+// bug fails loudly and synchronously here, not as a flaky
+// unhandledRejection days later.
+test("project.html: loads without throwing, and mutes/unmutes the Programme tile correctly, with #120's real shared programme-counting functions", async () => {
+  const { document: noProgrammeDoc, window: noProgrammeWindow } = await runProjectPage({
+    extra: { getActiveProgramme: async () => null },
+  });
+  await wait(30);
+  assert.equal(noProgrammeWindow.__err, undefined, "the page must not throw when there's no active programme");
+  assert.ok(noProgrammeDoc.getElementById("programmeTile").classList.contains("tile-empty"), "no active programme means no activities, so the tile is empty");
+
+  const activities = [
+    { id: "a1", status: "complete", percent_complete: 100, is_milestone: false, planned_start: "2026-01-01", planned_finish: "2026-01-11" },
+    { id: "a2", status: "in_progress", percent_complete: 50, is_milestone: false, planned_start: "2026-01-01", planned_finish: "2026-01-11" },
+  ];
+  const { document: withActivitiesDoc, window: withActivitiesWindow } = await runProjectPage({
+    extra: {
+      getActiveProgramme: async () => ({ id: "prog1", project_id: "p1", status: "active" }),
+      listProgrammeActivities: async () => activities,
+    },
+  });
+  await wait(30);
+  assert.equal(withActivitiesWindow.__err, undefined, "the page must not throw when there IS an active programme with real activities");
+  assert.equal(withActivitiesDoc.getElementById("programmeActivitiesCount").textContent, "2");
+  assert.equal(withActivitiesDoc.getElementById("programmeTile").classList.contains("tile-empty"), false, "a programme with real activities must not read as empty");
+  assert.match(withActivitiesDoc.getElementById("programmeCompleteDisplay").textContent, /Programme complete: 75% \(1 of 2 counted activities complete\)/);
+});
+
+// Review fix (PR3): Dayworks & Variations and Toolbox Talks used to
+// mute based on their own narrow "right now" count (submitted /
+// in_progress) instead of whether the module has any records at all.
+// mockSupabaseFrom() above doesn't actually honour .eq() filters (by
+// design — it just returns a fixed-shape count regardless of chain
+// depth, since every other muting check here has no status filter at
+// all), so these two tests supply their own precise eq-respecting
+// mock via `extra.supabase` instead, which the literal's own
+// `supabase:` key above is overridden by (object-spread order).
+function withPreciseStatusCount(baseFrom, table, rows) {
+  return (t) => {
+    if (t !== table) return baseFrom(t);
+    return {
+      select(_cols, opts) {
+        if (!opts || !opts.count) return this;
+        let filtered = rows;
+        const chain = {
+          eq(field, value) { if (field === "status") filtered = filtered.filter((r) => r.status === value); return chain; },
+          then(resolve) { resolve({ count: filtered.length, error: null }); },
+        };
+        return chain;
+      },
+      eq() { return this; },
+    };
+  };
+}
+
+test("project.html: Dayworks & Variations tile is not muted when records exist but none is currently awaiting approval", async () => {
+  const rows = [{ status: "approved" }, { status: "approved" }];
+  const { document } = await runProjectPage({
+    extra: {
+      getMyCommercialRole: async () => "contributor",
+      commercialCapabilities: () => ({ canView: true }),
+      supabase: { from: withPreciseStatusCount(mockSupabaseFrom({}), "commercial_events", rows), rpc: () => Promise.resolve({ data: [], error: null }), auth: { getUser: async () => ({ data: { user: { id: "u1" } } }) } },
+    },
+  });
+  await wait(30);
+  assert.equal(document.getElementById("commercialAwaitingCount").textContent, "0", "nothing is awaiting approval right now");
+  assert.equal(document.getElementById("commercialModuleTile").classList.contains("tile-empty"), false, "2 already-approved Dayworks and nothing pending right now is still real content, not empty");
+});
+
+test("project.html: Dayworks & Variations tile IS muted when there are genuinely no records at all", async () => {
+  const { document } = await runProjectPage({
+    tables: {},
+    extra: { getMyCommercialRole: async () => "contributor", commercialCapabilities: () => ({ canView: true }) },
+  });
+  await wait(30);
+  assert.ok(document.getElementById("commercialModuleTile").classList.contains("tile-empty"));
+});
+
+test("project.html: Toolbox Talks tile is not muted when talks exist but none is currently in progress", async () => {
+  const rows = [{ status: "completed" }];
+  const { document } = await runProjectPage({
+    extra: {
+      getMyToolboxTalkRole: async () => "member",
+      toolboxTalkCapabilities: () => ({ canView: true }),
+      supabase: { from: withPreciseStatusCount(mockSupabaseFrom({}), "toolbox_talks", rows), rpc: () => Promise.resolve({ data: [], error: null }), auth: { getUser: async () => ({ data: { user: { id: "u1" } } }) } },
+    },
+  });
+  await wait(30);
+  assert.equal(document.getElementById("toolboxTalksInProgressCount").textContent, "0", "nothing is in progress right now");
+  assert.equal(document.getElementById("toolboxTalksTile").classList.contains("tile-empty"), false, "a completed talk is still real content, not empty");
+});
+
+test("project.html: Toolbox Talks tile IS muted when there are genuinely no talks at all", async () => {
+  const { document } = await runProjectPage({
+    tables: {},
+    extra: { getMyToolboxTalkRole: async () => "member", toolboxTalkCapabilities: () => ({ canView: true }) },
+  });
+  await wait(30);
+  assert.ok(document.getElementById("toolboxTalksTile").classList.contains("tile-empty"));
+});
+
 test("project.html: a snagging-only member never sees the Progress section at all — heading included, not just its tiles", async () => {
   const { document } = await runProjectPage({ myRole: "snagging" });
   await wait(30);

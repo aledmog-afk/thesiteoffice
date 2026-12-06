@@ -3,12 +3,12 @@
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
-<script src="js/theme-init.js?v=258cca629b"></script>
+<script src="js/theme-init.js?v=798423e407"></script>
 <link rel="icon" type="image/svg+xml" href="favicon.svg">
 <title>Site – The Site Office</title>
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link href="https://fonts.googleapis.com/css2?family=Barlow+Condensed:wght@600;700;800&family=Barlow:wght@400;500;600&display=swap" rel="stylesheet">
-<link rel="stylesheet" href="css/app.css?v=258cca629b">
+<link rel="stylesheet" href="css/app.css?v=798423e407">
 </head>
 <body>
 <div id="site-header"></div>
@@ -368,8 +368,8 @@
 </div>
 
 <script type="module">
-  import { supabase } from "./js/supabase-client.js?v=258cca629b";
-  import { requireAuth, renderHeader, getParam, escapeHtml, formatDate, formatDateTime, showError, clearError, RAG_LABEL, renderProgressBlock, geocodePostcode, generateMissingPlots, EXTERNAL_WORKS_TAG, BUILD_MILESTONES, externalWorksStale, externalWorksShareSet, externalWorksSuggestions, EXTERNAL_WORKS_STALE_DAYS, historyActorName, normalisedPackageShare, monthStartISO, getProjectControlSummary, getAttentionActions, getMemberEmailMap, CONTROL_LEVEL_BADGE, ACTION_PRIORITY_LABEL, ACTION_PRIORITY_BADGE, ACTION_STATUS_LABEL, ACTION_STATUS_BADGE, ACTION_DUE_LABEL, ACTION_DUE_BADGE, isFindingOutstanding, categoriseSnag, isSnagOutstanding, getProjectPlotReadiness, getMyCommercialRole, commercialCapabilities, getMyToolboxTalkRole, toolboxTalkCapabilities, getModuleRolesCatalog, getProjectModuleRoles, setProjectModuleRole, getCommercialOwnerAccessUserIds, getActiveProgramme, listProgrammeActivities, computeProgrammeComplete, countableProgrammeActivities, describeProgrammeActivityCounting, programmeCountingNote, siteUnitsSummaryFromCounts } from "./js/app.js?v=258cca629b";
+  import { supabase } from "./js/supabase-client.js?v=798423e407";
+  import { requireAuth, renderHeader, getParam, escapeHtml, formatDate, formatDateTime, showError, clearError, RAG_LABEL, renderProgressBlock, geocodePostcode, generateMissingPlots, EXTERNAL_WORKS_TAG, BUILD_MILESTONES, externalWorksStale, externalWorksShareSet, externalWorksSuggestions, EXTERNAL_WORKS_STALE_DAYS, historyActorName, normalisedPackageShare, monthStartISO, getProjectControlSummary, getAttentionActions, getMemberEmailMap, CONTROL_LEVEL_BADGE, ACTION_PRIORITY_LABEL, ACTION_PRIORITY_BADGE, ACTION_STATUS_LABEL, ACTION_STATUS_BADGE, ACTION_DUE_LABEL, ACTION_DUE_BADGE, isFindingOutstanding, categoriseSnag, isSnagOutstanding, getProjectPlotReadiness, getMyCommercialRole, commercialCapabilities, getMyToolboxTalkRole, toolboxTalkCapabilities, getModuleRolesCatalog, getProjectModuleRoles, setProjectModuleRole, getCommercialOwnerAccessUserIds, getActiveProgramme, listProgrammeActivities, computeProgrammeComplete, countableProgrammeActivities, describeProgrammeActivityCounting, programmeCountingNote, siteUnitsSummaryFromCounts } from "./js/app.js?v=798423e407";
 
   await requireAuth();
   const projectId = getParam("id");
@@ -1121,9 +1121,16 @@
       const caps = commercialCapabilities(role);
       if (!caps.canView) return;
       document.getElementById("commercialModuleTile").style.display = "block";
-      const { count } = await supabase.from("commercial_events").select("id", { count: "exact", head: true }).eq("project_id", projectId).eq("status", "submitted");
+      // Review fix (PR3): mute only when the module has NO records at
+      // all, not when nothing happens to be awaiting approval right
+      // now — a site with 40 already-approved Dayworks and nothing
+      // currently pending shouldn't look empty.
+      const [{ count }, { count: totalCount }] = await Promise.all([
+        supabase.from("commercial_events").select("id", { count: "exact", head: true }).eq("project_id", projectId).eq("status", "submitted"),
+        supabase.from("commercial_events").select("id", { count: "exact", head: true }).eq("project_id", projectId),
+      ]);
       document.getElementById("commercialAwaitingCount").textContent = count ?? 0;
-      muteTileIfEmpty("commercialModuleTile", (count ?? 0) === 0);
+      muteTileIfEmpty("commercialModuleTile", (totalCount ?? 0) === 0);
     } catch {
       // A failed permission check must never surface as a page error —
       // it just means the tile stays hidden, same as "no grant".
@@ -1137,9 +1144,15 @@
       const caps = toolboxTalkCapabilities(role);
       if (!caps.canView) return;
       document.getElementById("toolboxTalksTile").style.display = "block";
-      const { count } = await supabase.from("toolbox_talks").select("id", { count: "exact", head: true }).eq("project_id", projectId).eq("status", "in_progress");
+      // Review fix (PR3): same reasoning as loadCommercialModuleTile()
+      // above — mute only when there are NO talks at all, not when
+      // none happens to be in progress right now.
+      const [{ count }, { count: totalCount }] = await Promise.all([
+        supabase.from("toolbox_talks").select("id", { count: "exact", head: true }).eq("project_id", projectId).eq("status", "in_progress"),
+        supabase.from("toolbox_talks").select("id", { count: "exact", head: true }).eq("project_id", projectId),
+      ]);
       document.getElementById("toolboxTalksInProgressCount").textContent = count ?? 0;
-      muteTileIfEmpty("toolboxTalksTile", (count ?? 0) === 0);
+      muteTileIfEmpty("toolboxTalksTile", (totalCount ?? 0) === 0);
     } catch {
       // Tile stays hidden — same reasoning as loadCommercialModuleTile().
     }
@@ -1164,6 +1177,7 @@
       // this page are drawn from the one real population.
       const programmeActivities = programme ? await listProgrammeActivities(programme.id) : [];
       document.getElementById("programmeActivitiesCount").textContent = programmeActivities.length;
+      muteTileIfEmpty("programmeTile", programmeActivities.length === 0);
       if (!programme) return;
       const pct = computeProgrammeComplete(programmeActivities);
       if (pct === null) return;
@@ -1270,9 +1284,12 @@
     // nothing in it yet, so a glance at the page shows where there's
     // real content at a glance. Tiles with no single "is this empty"
     // number (Site Progress Report, Weather Report, Site Diary,
-    // Meeting Notes, Companies) are left alone; the role-gated tiles
-    // (Toolbox Talks, Dayworks & Variations) set their own muting in
-    // their own loaders below, once their own count is known.
+    // Meeting Notes, Companies) are left alone; Programme and the
+    // role-gated tiles (Toolbox Talks, Dayworks & Variations) set
+    // their own muting in their own loaders below, once their own
+    // count is known (loadProgrammeComplete()'s own activities fetch
+    // is async, so it can't be muted here alongside everything else
+    // the Promise.all above already resolved).
     muteTileIfEmpty("reportsTile", (reportCount ?? 0) === 0);
     muteTileIfEmpty("monthlyReportsTile", (monthlyReportCount ?? 0) === 0);
     muteTileIfEmpty("snaggingTile", !(snags || []).length);
@@ -1285,7 +1302,6 @@
     muteTileIfEmpty("rfisTile", !(rfis || []).length);
     muteTileIfEmpty("queriesTile", !(queries || []).length);
     muteTileIfEmpty("documentsTile", (documentsCount ?? 0) === 0);
-    muteTileIfEmpty("programmeTile", (programmeActivitiesCount ?? 0) === 0);
   }
 
   function muteTileIfEmpty(tileId, isEmpty) {
