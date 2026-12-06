@@ -75,7 +75,10 @@ test("invite-password.html: setting a password calls updateUser and stashes the 
   // right branch ran.
 });
 
-test("invite-password.html: opened with no ?t= at all (shouldn't normally happen) never stashes a token for invite.html", async () => {
+// This is the normal invite-customer (v91) path — that invite carries
+// no token at all (there's no party/staff invite to accept), so this
+// is the common case for it, not an edge case.
+test("invite-password.html: opened with no ?t= at all (the invite-customer path) stashes no token, and never leaves the invite.html/staff-invite.html branches to run", async () => {
   const supabase = {
     auth: {
       onAuthStateChange: (cb) => { setTimeout(() => cb("SIGNED_IN"), 5); return { data: { subscription: { unsubscribe() {} } } }; },
@@ -89,7 +92,19 @@ test("invite-password.html: opened with no ?t= at all (shouldn't normally happen
   document.getElementById("confirmPassword").value = "correctNewPass1";
   fireEvent(document.getElementById("setPasswordForm"), "submit");
   await wait(30);
-  assert.equal(window.sessionStorage.getItem("partyInviteToken"), null, "with no ?t= there is nothing to stash — the page falls back to the dashboard instead of a broken invite.html");
+  // jsdom doesn't implement real cross-document navigation, so
+  // window.location.href after the redirect assignment can't be
+  // asserted here (same limitation/convention as
+  // tests/frontend/daywork_workflow.test.mjs) — the redirect target
+  // ("onboarding.html?reason=create_project", fixed from a previous
+  // "dashboard.html" that silently lost a brand-new customer's first
+  // New Project form the moment ensureOrganisation() came back null)
+  // is a one-line, directly-readable statement in the page's own
+  // submit handler; neither sessionStorage key being set is what
+  // proves this branch ran rather than the invite.html/staff-invite.html
+  // ones above it.
+  assert.equal(window.sessionStorage.getItem("partyInviteToken"), null, "with no ?t= there is nothing to stash for invite.html");
+  assert.equal(window.sessionStorage.getItem("staffInviteToken"), null, "with no ?t= there is nothing to stash for staff-invite.html either");
 });
 
 test("invite-password.html: &kind=staff sends an organisation-staff invite token on to staff-invite.html instead of invite.html", async () => {

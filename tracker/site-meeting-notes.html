@@ -3,12 +3,12 @@
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
-<script src="js/theme-init.js?v=72ca3c5443"></script>
+<script src="js/theme-init.js?v=258cca629b"></script>
 <link rel="icon" type="image/svg+xml" href="favicon.svg">
 <title>Meeting Notes – The Site Office</title>
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link href="https://fonts.googleapis.com/css2?family=Barlow+Condensed:wght@600;700;800&family=Barlow:wght@400;500;600&display=swap" rel="stylesheet">
-<link rel="stylesheet" href="css/app.css?v=72ca3c5443">
+<link rel="stylesheet" href="css/app.css?v=258cca629b">
 </head>
 <body>
 <div id="site-header"></div>
@@ -47,8 +47,8 @@
 </div>
 
 <script type="module">
-  import { supabase } from "./js/supabase-client.js?v=72ca3c5443";
-  import { requireAuth, renderHeader, getParam, escapeHtml, formatDate, showError, clearError, getProjectMeetingNotes, createProjectMeetingNote, updateProjectMeetingNote, deleteProjectMeetingNote, getActionsForMeetingNote, createAction } from "./js/app.js?v=72ca3c5443";
+  import { supabase } from "./js/supabase-client.js?v=258cca629b";
+  import { requireAuth, renderHeader, getParam, escapeHtml, formatDate, showError, clearError, getProjectMeetingNotes, createProjectMeetingNote, updateProjectMeetingNote, deleteProjectMeetingNote, getActionsForMeetingNote, createAction } from "./js/app.js?v=258cca629b";
 
   await requireAuth();
   const projectId = getParam("project");

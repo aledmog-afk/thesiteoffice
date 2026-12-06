@@ -111,6 +111,26 @@ test("dashboard.html: a site with an active programme shows 'Programme complete'
   assert.match(document.getElementById("grid").innerHTML, /Programme complete: 75% \(1 of 2 counted activities\)/);
 });
 
+// Review fix on PR2: dashboard.html used to re-derive the "counted"
+// rule itself (a second copy of countableProgrammeActivities()'s own
+// filter) and never explained a gap between the tile's total and
+// counted figures. It now calls the shared countableProgrammeActivities()/
+// describeProgrammeActivityCounting()/programmeCountingNote() from
+// app.js, so a cancelled/excluded row shows the same explanation here
+// as on project.html and programme.html.
+test("dashboard.html: a tile with an excluded activity shows the same shared 'not counted' explanation project.html/programme.html show", async () => {
+  const project = { id: "p1", name: "Elm Grove", main_contractor_name: "Acme Ltd", rag_status: "green", status: "active", baseline_progress_pct: 10, actual_progress_pct: 12 };
+  const programmes = [{ id: "prog1", project_id: "p1", status: "active" }];
+  const programmeActivities = [
+    { programme_id: "prog1", status: "complete", percent_complete: 100, is_milestone: false, planned_start: "2026-01-01", planned_finish: "2026-01-11" },
+    { programme_id: "prog1", status: "in_progress", percent_complete: 50, is_milestone: false, planned_start: "2026-01-01", planned_finish: "2026-01-11" },
+    { programme_id: "prog1", status: "cancelled", percent_complete: 0 },
+  ];
+  const { document } = await run(makeSupabase({ projects: [project], programmes, programmeActivities }));
+  await wait(20);
+  assert.match(document.getElementById("grid").innerHTML, /Programme complete: 75% \(1 of 2 counted activities\) — 2 of 3 counted \(1 not counted: auto-excluded or unticked in "Counts\?"\)/);
+});
+
 test("dashboard.html: a site with no active programme shows no 'Programme complete' figure on its tile", async () => {
   const project = { id: "p1", name: "Elm Grove", main_contractor_name: "Acme Ltd", rag_status: "green", status: "active", baseline_progress_pct: 10, actual_progress_pct: 12 };
   const { document } = await run(makeSupabase({ projects: [project] }));

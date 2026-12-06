@@ -94,11 +94,15 @@ Deno.serve(async (req: Request) => {
   // admin — is the service-role key used, and only to invite this one
   // email address. There is no party-invite token for a brand-new
   // customer (unlike invite-party-user), so redirectTo carries none —
-  // invite-password.html already lands anyone who arrives with no
-  // ?t= token straight on the Dashboard, where they can create their
-  // own organisation and first project as normal. The optional company
-  // name is carried as user metadata only — purely informational for
-  // Aled's own later reference, nothing in this app reads it back.
+  // invite-password.html now sends anyone who arrives with no ?t=
+  // token on to onboarding.html?reason=create_project first (fixed —
+  // it used to go straight to the Dashboard, where a brand-new
+  // customer has no company yet, so their very first New Project
+  // submission was silently lost the moment that form's own
+  // ensureOrganisation() check came back null and bounced them to
+  // onboarding anyway). The optional company name is carried as user
+  // metadata only — purely informational for Aled's own later
+  // reference, nothing in this app reads it back.
   const serviceClient = createClient(SUPABASE_URL, SUPABASE_SERVICE_ROLE_KEY);
   const redirectTo = `${SITE_URL}/tracker/invite-password.html`;
   const { error: inviteUserError } = await serviceClient.auth.admin.inviteUserByEmail(email, {

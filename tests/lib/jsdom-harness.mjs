@@ -62,6 +62,14 @@ export async function runPage(htmlPath, scriptSrc, context = {}) {
     getActiveProgramme: async () => null,
     listProgrammeActivities: async () => [],
     computeProgrammeComplete: DEFAULT_COMPUTE_PROGRAMME_COMPLETE,
+    countableProgrammeActivities: DEFAULT_COUNTABLE_PROGRAMME_ACTIVITIES,
+    describeProgrammeActivityCounting: DEFAULT_DESCRIBE_PROGRAMME_ACTIVITY_COUNTING,
+    programmeCountingNote: DEFAULT_PROGRAMME_COUNTING_NOTE,
+    siteUnitsSummaryFromCounts: DEFAULT_SITE_UNITS_SUMMARY_FROM_COUNTS,
+    siteUnitsSummary: DEFAULT_SITE_UNITS_SUMMARY,
+    WEEKLY_REPORT_PROGRAMME_STATUS_LABEL: DEFAULT_WEEKLY_REPORT_PROGRAMME_STATUS_LABEL,
+    WEEKLY_REPORT_PROGRAMME_STATUS_BADGE: DEFAULT_WEEKLY_REPORT_PROGRAMME_STATUS_BADGE,
+    weeklyReportProgrammeStatusLabel: DEFAULT_WEEKLY_REPORT_PROGRAMME_STATUS_LABEL_FN,
     fillSitePhotoImages: DEFAULT_FILL_SITE_PHOTO_IMAGES,
     validateProgrammeActivityDates: DEFAULT_VALIDATE_PROGRAMME_ACTIVITY_DATES,
     // v94: dashboard.html's own tile drill-down needs this directly.
@@ -119,28 +127,115 @@ export function loadSafeNextPage() {
 }
 
 // The real computeProgrammeComplete() (v93) from tracker/js/app.js,
-// extracted the same way loadSafeNextPage() is above, plus its two
-// private dependencies (programmeActivityDurationWeight/
-// diffCalendarDays) — never a reimplementation that could drift from
-// the real one. Used as runPage()'s default binding below so every
-// pre-existing test of a page that now imports computeProgrammeComplete
-// (dashboard.html, project.html, programme.html) keeps working without
-// having to know about this feature at all, the same reasoning the
-// v85 diary defaults above already established.
+// extracted the same way loadSafeNextPage() is above, plus its private
+// dependencies (programmeActivityDurationWeight/diffCalendarDays, and
+// — PR2 — countableProgrammeActivities, factored out so
+// describeProgrammeActivityCounting() shares the exact same filter
+// rather than a second copy that could drift) — never a
+// reimplementation that could drift from the real one. Used as
+// runPage()'s default binding below so every pre-existing test of a
+// page that now imports computeProgrammeComplete (dashboard.html,
+// project.html, programme.html) keeps working without having to know
+// about this feature at all, the same reasoning the v85 diary
+// defaults above already established.
 function loadComputeProgrammeComplete() {
   const src = fs.readFileSync(new URL("../../tracker/js/app.js", import.meta.url), "utf8");
   const diffFn = src.match(/function diffCalendarDays\([\s\S]*?\n\}/);
   const weightFn = src.match(/function programmeActivityDurationWeight\([\s\S]*?\n\}/);
+  const countableFn = src.match(/export function countableProgrammeActivities\([\s\S]*?\n\}/);
   const mainFn = src.match(/export function computeProgrammeComplete\([\s\S]*?\n\}/);
-  if (!diffFn || !weightFn || !mainFn) return () => null;
+  if (!diffFn || !weightFn || !countableFn || !mainFn) return () => null;
   return new Function(`
     ${diffFn[0]}
     ${weightFn[0]}
+    ${countableFn[0].replace(/^export /, "")}
     ${mainFn[0].replace(/^export /, "")}
     return computeProgrammeComplete;
   `)();
 }
 const DEFAULT_COMPUTE_PROGRAMME_COMPLETE = loadComputeProgrammeComplete();
+
+// PR2: countableProgrammeActivities()/describeProgrammeActivityCounting()
+// — project.html's "Programme" tile and its "Programme complete"
+// display both call these directly now, alongside computeProgrammeComplete()
+// above. Same extraction convention, own small loader each since
+// neither shares computeProgrammeComplete()'s own dependency on
+// diffCalendarDays/programmeActivityDurationWeight.
+function loadCountableProgrammeActivities() {
+  const src = fs.readFileSync(new URL("../../tracker/js/app.js", import.meta.url), "utf8");
+  const m = src.match(/export function countableProgrammeActivities\([\s\S]*?\n\}/);
+  return m ? new Function(`return ${m[0].replace(/^export /, "")}`)() : () => [];
+}
+const DEFAULT_COUNTABLE_PROGRAMME_ACTIVITIES = loadCountableProgrammeActivities();
+
+function loadDescribeProgrammeActivityCounting() {
+  const src = fs.readFileSync(new URL("../../tracker/js/app.js", import.meta.url), "utf8");
+  const countableFn = src.match(/export function countableProgrammeActivities\([\s\S]*?\n\}/);
+  const mainFn = src.match(/export function describeProgrammeActivityCounting\([\s\S]*?\n\}/);
+  if (!countableFn || !mainFn) return () => ({ total: 0, counted: 0, excluded: 0 });
+  return new Function(`
+    ${countableFn[0].replace(/^export /, "")}
+    ${mainFn[0].replace(/^export /, "")}
+    return describeProgrammeActivityCounting;
+  `)();
+}
+const DEFAULT_DESCRIBE_PROGRAMME_ACTIVITY_COUNTING = loadDescribeProgrammeActivityCounting();
+
+// Review fix on PR2: dashboard.html and programme.html now call the
+// shared programmeCountingNote() too (alongside countableProgrammeActivities()/
+// describeProgrammeActivityCounting() above), instead of each only
+// showing the raw counted/total numbers with no explanation.
+function loadProgrammeCountingNote() {
+  const src = fs.readFileSync(new URL("../../tracker/js/app.js", import.meta.url), "utf8");
+  const m = src.match(/export function programmeCountingNote\([\s\S]*?\n\}/);
+  return m ? new Function(`return ${m[0].replace(/^export /, "")}`)() : () => "";
+}
+const DEFAULT_PROGRAMME_COUNTING_NOTE = loadProgrammeCountingNote();
+
+// PR2: siteUnitsSummary()/siteUnitsSummaryFromCounts() — project.html's
+// Plot Handovers tile calls both directly now.
+function loadSiteUnitsSummary() {
+  const src = fs.readFileSync(new URL("../../tracker/js/app.js", import.meta.url), "utf8");
+  const fromCountsFn = src.match(/export function siteUnitsSummaryFromCounts\([\s\S]*?\n\}/);
+  const mainFn = src.match(/export function siteUnitsSummary\([\s\S]*?\n\}/);
+  if (!fromCountsFn || !mainFn) return { siteUnitsSummaryFromCounts: () => "", siteUnitsSummary: () => "" };
+  return new Function(`
+    ${fromCountsFn[0].replace(/^export /, "")}
+    ${mainFn[0].replace(/^export /, "")}
+    return { siteUnitsSummaryFromCounts, siteUnitsSummary };
+  `)();
+}
+const { siteUnitsSummaryFromCounts: DEFAULT_SITE_UNITS_SUMMARY_FROM_COUNTS, siteUnitsSummary: DEFAULT_SITE_UNITS_SUMMARY } = loadSiteUnitsSummary();
+
+// PR2: WEEKLY_REPORT_PROGRAMME_STATUS_LABEL/_BADGE — weekly-reports.html
+// and weekly-report-view.html both need these directly now, for the
+// Weekly Report's own hand-picked "Programme status" field.
+function loadConst(name) {
+  const src = fs.readFileSync(new URL("../../tracker/js/app.js", import.meta.url), "utf8");
+  const m = src.match(new RegExp(`export const ${name} = [\\s\\S]*?;\\n`));
+  return m ? new Function(`${m[0].replace(/^export /, "")} return ${name};`)() : {};
+}
+const DEFAULT_WEEKLY_REPORT_PROGRAMME_STATUS_LABEL = loadConst("WEEKLY_REPORT_PROGRAMME_STATUS_LABEL");
+const DEFAULT_WEEKLY_REPORT_PROGRAMME_STATUS_BADGE = loadConst("WEEKLY_REPORT_PROGRAMME_STATUS_BADGE");
+
+// Review fix on PR2: weekly-reports.html/weekly-report-view.html now
+// call the real weeklyReportProgrammeStatusLabel() directly (issued
+// reports freeze to the pre-unification wording) instead of indexing
+// WEEKLY_REPORT_PROGRAMME_STATUS_LABEL themselves.
+function loadWeeklyReportProgrammeStatusLabel() {
+  const src = fs.readFileSync(new URL("../../tracker/js/app.js", import.meta.url), "utf8");
+  const a = src.match(/export const WEEKLY_REPORT_PROGRAMME_STATUS_LABEL = [\s\S]*?;\n/);
+  const b = src.match(/export const WEEKLY_REPORT_PROGRAMME_STATUS_LABEL_ISSUED = [\s\S]*?;\n/);
+  const fn = src.match(/export function weeklyReportProgrammeStatusLabel\([\s\S]*?\n\}\n/);
+  if (!a || !b || !fn) return (programmeStatus) => programmeStatus;
+  return new Function(`
+    ${a[0].replace(/^export /, "")}
+    ${b[0].replace(/^export /, "")}
+    ${fn[0].replace(/^export /, "")}
+    return weeklyReportProgrammeStatusLabel;
+  `)();
+}
+const DEFAULT_WEEKLY_REPORT_PROGRAMME_STATUS_LABEL_FN = loadWeeklyReportProgrammeStatusLabel();
 
 // The real fillSitePhotoImages() (batch A item 7) and the real
 // sitePhotoPath() it relies on, extracted from tracker/js/app.js, with

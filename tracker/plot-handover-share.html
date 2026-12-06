@@ -3,12 +3,12 @@
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
-<script src="js/theme-init.js?v=72ca3c5443"></script>
+<script src="js/theme-init.js?v=258cca629b"></script>
 <link rel="icon" type="image/svg+xml" href="favicon.svg">
 <title>Handover Record – The Site Office</title>
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link href="https://fonts.googleapis.com/css2?family=Barlow+Condensed:wght@600;700;800&family=Barlow:wght@400;500;600&display=swap" rel="stylesheet">
-<link rel="stylesheet" href="css/app.css?v=72ca3c5443">
+<link rel="stylesheet" href="css/app.css?v=258cca629b">
 </head>
 <body>
 <!--
@@ -88,8 +88,8 @@
 </div>
 
 <script type="module">
-  import { supabase } from "./js/supabase-client.js?v=72ca3c5443";
-  import { escapeHtml, formatDateTime, buildPlotHandoverPdfDocument, plotHandoverPdfFilename, saveFileToDevice, deviceSaveStatusLabel } from "./js/app.js?v=72ca3c5443";
+  import { supabase } from "./js/supabase-client.js?v=258cca629b";
+  import { escapeHtml, formatDateTime, buildPlotHandoverPdfDocument, plotHandoverPdfFilename, saveFileToDevice, deviceSaveStatusLabel, friendlyDbErrorMessage } from "./js/app.js?v=258cca629b";
 
   const STATUS_LABEL = { viewed: "Handover Record", expired: "Link expired", revoked: "Link revoked" };
   const STATUS_BADGE = { viewed: "badge-green", expired: "badge-grey", revoked: "badge-grey" };
@@ -199,7 +199,11 @@
     showFatalError("This link is missing its handover token. Please use the exact link you were sent.");
   } else {
     loadAndRender().catch((err) => {
-      showFatalError((err && err.message) || "This handover link could not be opened. It may be invalid, expired, or revoked.");
+      // PR1 (open bugs): another public, unauthenticated page — a raw
+      // RLS/foreign-key message is no clearer here than a generic
+      // fallback, so it gets the same baseline translation as every
+      // other form now does, before falling back to the generic text.
+      showFatalError((err && err.message && friendlyDbErrorMessage(err)) || "This handover link could not be opened. It may be invalid, expired, or revoked.");
     });
   }
 </script>

@@ -966,6 +966,22 @@ test("programme.html: the Programme complete summary line and its 'counted activ
   assert.match(summary, /\(0 of 1 counted activities\)/, "only Groundworks (1 activity) must be counted — the summary row must not inflate the denominator");
 });
 
+// Review fix on PR2: this summary line used to re-derive the "counted"
+// rule itself instead of calling the shared countableProgrammeActivities()
+// from app.js, and never explained a gap — now it shows the same "not
+// counted" note project.html/dashboard.html show.
+test("programme.html: the Programme complete summary line shows the same shared 'not counted' explanation as project.html/dashboard.html", async () => {
+  const { document } = await runProgrammePage({
+    activities: [
+      activity({ id: "a1", title: "Ground Works 2nd Stage", is_summary: true, status: "not_started", percent_complete: 0, planned_start: "2026-01-01", planned_finish: "2026-12-31" }),
+      activity({ id: "a2", title: "Groundworks", is_summary: false, status: "in_progress", percent_complete: 81, planned_start: "2026-01-01", planned_finish: "2026-02-01" }),
+    ],
+  });
+  await wait(30);
+  const summary = document.getElementById("programmeCompleteSummary").textContent;
+  assert.match(summary, /\(0 of 1 counted activities\) — 1 of 2 counted \(1 not counted: auto-excluded or unticked in "Counts\?"\)/);
+});
+
 // ─── Activity list columns: Start added, Owner removed (v101) ─────
 // Aled was reading "Planned Finish" + "Forecast Finish" as if they
 // were a start/finish pair — a genuine "Start" column (planned_start)
