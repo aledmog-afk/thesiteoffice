@@ -3,12 +3,12 @@
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
-<script src="js/theme-init.js?v=7fca945565"></script>
+<script src="js/theme-init.js?v=258cca629b"></script>
 <link rel="icon" type="image/svg+xml" href="favicon.svg">
 <title>Weekly Report – The Site Office</title>
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link href="https://fonts.googleapis.com/css2?family=Barlow+Condensed:wght@600;700;800&family=Barlow:wght@400;500;600&display=swap" rel="stylesheet">
-<link rel="stylesheet" href="css/app.css?v=7fca945565">
+<link rel="stylesheet" href="css/app.css?v=258cca629b">
 </head>
 <body>
 <div id="site-header"></div>
@@ -30,8 +30,8 @@
 </div>
 
 <script type="module">
-  import { supabase } from "./js/supabase-client.js?v=7fca945565";
-  import { requireAuth, fillSitePhotoImages, renderHeader, getParam, escapeHtml, formatDate, getOrgLogoUrl, formatGBP, showError, clearError, PHOTO_COMPLIANCE_BADGE, RESOURCE_ADEQUACY_BADGE, RISK_IMPACT_BADGE, STATUTORY_OUTCOME_BADGE, WEEKLY_REPORT_STATUS_LABEL, WEEKLY_REPORT_STATUS_BADGE, validWeeklyReportStatusTransitions, isWeeklyReportLocked, reviewWeeklyReport, approveWeeklyReport, issueWeeklyReport, reviseWeeklyReport, CONTROL_LEVEL_BADGE, getRfiLinksForWeeklyReport, normalisePlotToken, attachReportCommercialNotes, getWeeklyReportDiaryEntries, isWeeklyReportEarlyWarningsCalculated, isWeeklyReportProgrammeRevisionsCalculated, generateProgrammeChangesPdfBlob, saveFileToDevice, deviceSaveStatusLabel } from "./js/app.js?v=7fca945565";
+  import { supabase } from "./js/supabase-client.js?v=258cca629b";
+  import { requireAuth, fillSitePhotoImages, renderHeader, getParam, escapeHtml, formatDate, getOrgLogoUrl, formatGBP, showError, clearError, PHOTO_COMPLIANCE_BADGE, RESOURCE_ADEQUACY_BADGE, RISK_IMPACT_BADGE, STATUTORY_OUTCOME_BADGE, WEEKLY_REPORT_STATUS_LABEL, WEEKLY_REPORT_STATUS_BADGE, weeklyReportProgrammeStatusLabel, validWeeklyReportStatusTransitions, isWeeklyReportLocked, reviewWeeklyReport, approveWeeklyReport, issueWeeklyReport, reviseWeeklyReport, CONTROL_LEVEL_BADGE, getRfiLinksForWeeklyReport, normalisePlotToken, attachReportCommercialNotes, getWeeklyReportDiaryEntries, isWeeklyReportEarlyWarningsCalculated, isWeeklyReportProgrammeRevisionsCalculated, generateProgrammeChangesPdfBlob, saveFileToDevice, deviceSaveStatusLabel } from "./js/app.js?v=258cca629b";
 
   await requireAuth();
   const reportId = getParam("id");
@@ -70,7 +70,6 @@
     return `${d.getDate()}.${d.getMonth() + 1}.${String(d.getFullYear()).slice(-2)}`;
   }
 
-  const programmeLabel = { "ahead": "Ahead of programme", "on-track": "On track", "behind": "Behind programme" };
 
   function section(title, value) {
     if (!value) return "";
@@ -467,7 +466,7 @@
     const subject = encodeURIComponent(`Weekly Site Report – ${project.name} – w/c ${formatDate(r.week_starting)}`);
     const body = encodeURIComponent(
       `Hi,\n\nPlease find this week's site report for ${project.name} below.\n\n` +
-      `Week: ${formatDate(r.week_starting)} – ${formatDate(r.week_ending)}\nProgramme status: ${programmeLabel[r.programme_status]}\n` +
+      `Week: ${formatDate(r.week_starting)} – ${formatDate(r.week_ending)}\nProgramme status: ${weeklyReportProgrammeStatusLabel(r.programme_status, r.status)}\n` +
       (totalLostHours > 0 ? `Weather lost time this week: ${totalLostHours} hours\n` : "") +
       `\nProgress this week:\n${progressText}\n\n` +
       (riskText ? `Risks / delays:\n${riskText}\n\n` : "") +
@@ -514,7 +513,7 @@
         <div><dt>Week Starting</dt><dd>${formatDate(r.week_starting)}</dd></div>
         <div><dt>Week Ending</dt><dd>${formatDate(r.week_ending)}</dd></div>
         <div><dt>Status</dt><dd>${WEEKLY_REPORT_STATUS_LABEL[r.status] || r.status}</dd></div>
-        <div><dt>Programme Status</dt><dd>${programmeLabel[r.programme_status]}</dd></div>
+        <div><dt>Programme Status</dt><dd>${weeklyReportProgrammeStatusLabel(r.programme_status, r.status)}</dd></div>
         <div><dt>Prepared By</dt><dd>${escapeHtml(r.prepared_by) || "—"}</dd></div>
         <div><dt>Site Manager</dt><dd>${escapeHtml(project.site_manager_name) || "—"}</dd></div>
         <div><dt>Employer's Agent</dt><dd>${escapeHtml(project.employers_agent_name) || "—"}</dd></div>
