@@ -100,6 +100,7 @@ async function runForm(overrides = {}) {
     WEEKLY_REPORT_STATUS_LABEL, WEEKLY_REPORT_STATUS_BADGE, CONTROL_LEVEL_BADGE,
     FINDING_SEVERITY_LABEL: { critical: "Critical" },
     saveFileToDevice: overrides.saveFileToDevice || (async () => ({ method: "share", status: "saved" })),
+    confirm: overrides.confirm !== undefined ? overrides.confirm : (() => true),
     deviceSavePhotoFilename: overrides.deviceSavePhotoFilename || (() => "site-photo-test.jpg"),
     deviceSaveStatusLabel: overrides.deviceSaveStatusLabel || ((s) => (s ? `STATUS:${s}` : "")),
   });
@@ -256,6 +257,7 @@ test("weekly-report-form.html: a photo loaded back from an already-saved report 
     WEEKLY_REPORT_STATUS_LABEL, WEEKLY_REPORT_STATUS_BADGE, CONTROL_LEVEL_BADGE,
     FINDING_SEVERITY_LABEL: { critical: "Critical" },
     saveFileToDevice: async () => ({ method: "share", status: "saved" }),
+    confirm: () => true,
     deviceSavePhotoFilename: () => "site-photo-test.jpg",
     deviceSaveStatusLabel: (s) => (s ? `STATUS:${s}` : ""),
   });

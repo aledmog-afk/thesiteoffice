@@ -35,6 +35,7 @@ export async function runPage(htmlPath, scriptSrc, context = {}) {
   const { window } = dom;
   const document = window.document;
 
+  const { wireRowMenus, closeAllRowMenus } = loadRowMenuHelpers(document);
   const fullContext = {
     window,
     document,
@@ -43,6 +44,13 @@ export async function runPage(htmlPath, scriptSrc, context = {}) {
     setTimeout,
     clearTimeout,
     crypto: globalThis.crypto,
+    // PR4 default: the real wireRowMenus()/closeAllRowMenus()/showSavedToast(),
+    // bound to THIS call's own document (see loadRowMenuHelpers/
+    // loadShowSavedToast above — unlike the other defaults here, these
+    // reach for document/setTimeout directly rather than taking a root).
+    wireRowMenus,
+    closeAllRowMenus,
+    showSavedToast: loadShowSavedToast(document, setTimeout, clearTimeout),
     // v62 default: report pages behave as for the owner side (commercial
     // notes shown, report objects untouched) unless a test overrides it.
     attachReportCommercialNotes: async () => true,
@@ -308,3 +316,40 @@ export function loadBlockSnagLabel() {
   `)();
 }
 const DEFAULT_BLOCK_SNAG_LABEL = loadBlockSnagLabel();
+
+// PR4: the real wireRowMenus()/closeAllRowMenus() and showSavedToast(),
+// extracted from tracker/js/app.js — never reimplemented. Unlike the
+// defaults above, these reach for the module-level `document`/`setTimeout`/
+// `clearTimeout` directly rather than taking a root/param, so a single
+// shared instance computed once at file load (like DEFAULT_FILL_SITE_
+// PHOTO_IMAGES) would end up bound to whichever test's jsdom document
+// happened to load this file first. loadRowMenuHelpers()/loadShowSavedToast()
+// take the document/timer functions to bind to and are called fresh,
+// once per runPage(), inside runPage() itself below.
+export function loadRowMenuHelpers(doc) {
+  const src = fs.readFileSync(new URL("../../tracker/js/app.js", import.meta.url), "utf8");
+  const bound = src.match(/let rowMenuDocumentListenerBound = false;\n/);
+  const closeFn = src.match(/export function closeAllRowMenus\(\)[\s\S]*?\n\}\n/);
+  const wireFn = src.match(/export function wireRowMenus\(container\)[\s\S]*?\n\}\n/);
+  if (!bound || !closeFn || !wireFn) return { wireRowMenus: () => {}, closeAllRowMenus: () => {} };
+  return new Function("document", `
+    ${bound[0]}
+    ${closeFn[0].replace(/^export /, "")}
+    ${wireFn[0].replace(/^export /, "")}
+    return { wireRowMenus, closeAllRowMenus };
+  `)(doc);
+}
+
+export function loadShowSavedToast(doc, timeoutFn = setTimeout, clearFn = clearTimeout) {
+  const src = fs.readFileSync(new URL("../../tracker/js/app.js", import.meta.url), "utf8");
+  const el = src.match(/let activeSavedToastEl = null;\n/);
+  const timer = src.match(/let activeSavedToastTimer = null;\n/);
+  const fn = src.match(/export function showSavedToast\([\s\S]*?\n\}\n/);
+  if (!el || !timer || !fn) return () => {};
+  return new Function("document", "setTimeout", "clearTimeout", `
+    ${el[0]}
+    ${timer[0]}
+    ${fn[0].replace(/^export /, "")}
+    return showSavedToast;
+  `)(doc, timeoutFn, clearFn);
+}

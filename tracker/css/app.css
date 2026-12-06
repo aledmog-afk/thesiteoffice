@@ -141,6 +141,36 @@ a { color: var(--blue); }
 .btn:disabled { opacity: 0.5; cursor: not-allowed; }
 .btn-row { display: flex; gap: 0.7rem; flex-wrap: wrap; }
 
+/* ─── ROW MENU ("More" dropdown, keeps Delete off by itself
+   away from Edit) ───────────────────────────────────── */
+.row-menu { position: relative; display: inline-block; }
+.row-menu-list {
+  display: none; position: absolute; right: 0; top: calc(100% + 0.3rem);
+  z-index: 30; min-width: 150px; background: var(--white);
+  border: 1px solid var(--rule); border-radius: 8px;
+  box-shadow: 0 6px 20px rgba(0,0,0,0.12); overflow: hidden;
+}
+.row-menu.open .row-menu-list { display: block; }
+.row-menu-list button {
+  display: block; width: 100%; text-align: left; border: none; background: none;
+  padding: 0.55rem 0.9rem; font-size: 0.85rem; font-family: var(--font-body);
+  color: var(--ink); cursor: pointer;
+}
+.row-menu-list button:hover { background: var(--off); }
+.row-menu-list button.danger { color: var(--red); }
+
+/* ─── SAVED/UNDO TOAST ───────────────────────────────── */
+.saved-toast {
+  position: fixed; bottom: 1.4rem; left: 50%; transform: translateX(-50%);
+  background: var(--ink); color: var(--white); padding: 0.6rem 1rem;
+  border-radius: 8px; font-size: 0.88rem; display: flex; align-items: center;
+  gap: 0.9rem; box-shadow: 0 6px 20px rgba(0,0,0,0.25); z-index: 600;
+}
+.saved-toast button {
+  background: none; border: none; color: var(--amber); font-weight: 600;
+  font-family: var(--font-body); font-size: 0.88rem; cursor: pointer; padding: 0;
+}
+
 /* ─── FORMS ──────────────────────────────────────── */
 .field { margin-bottom: 1.1rem; }
 .field label { display: block; font-weight: 600; font-size: 0.85rem; margin-bottom: 0.35rem; }
