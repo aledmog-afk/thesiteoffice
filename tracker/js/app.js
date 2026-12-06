@@ -1,4 +1,4 @@
-import { supabase } from "./supabase-client.js?v=ed0426e7d1";
+import { supabase } from "./supabase-client.js?v=258cca629b";
 
 // ─── Pagination ─────────────────────────────────────────────────
 // PostgREST (Supabase's own query layer) caps a single response at
@@ -164,6 +164,7 @@ export function mondayOf(date) {
 const SESSION_LOST_ERROR_RE = /permission denied for function|JWT expired|PGRST301|PGRST303/i;
 
 export function showError(el, err) {
+  console.error(err);
   const msg = (err && err.message) ? err.message : String(err);
   const code = (err && err.code) ? String(err.code) : "";
   if (SESSION_LOST_ERROR_RE.test(`${msg} ${code}`)) {
@@ -178,8 +179,44 @@ export function showError(el, err) {
     }).catch(() => { el.textContent = msg; });
     return;
   }
-  el.textContent = msg;
+  el.textContent = friendlyDbErrorMessage(err);
   el.style.display = "block";
+}
+
+// A feature with its own more specific per-constraint wording (e.g.
+// programme activities' friendlyProgrammeActivityError below, which
+// names the actual date rule a 23514 tripped) still translates its
+// own error FIRST — this is only the baseline every other call to
+// showError() above falls back to, so a raw Postgres shape never
+// reaches the screen just because a form's own save handler doesn't
+// have a bespoke translator. Covers the same raw shapes
+// commercialErrorMessage() already handled for the Commercial module
+// alone (RLS silently blocking access, a broken foreign key, ANY
+// check constraint or invalid-input-syntax error — not just
+// programme_activities' three date ones, since plenty of other
+// tables have their own CHECK constraints too — and a dropped network
+// request), generalised so every other form gets the same baseline.
+export function friendlyDbErrorMessage(err) {
+  const msg = (err && err.message) ? err.message : String(err);
+  if (/row-level security|permission denied for (table|relation)/i.test(msg)) {
+    return "You don't have permission to do that.";
+  }
+  if (/update or delete on table/i.test(msg) && /violates foreign key constraint/i.test(msg)) {
+    return "This is still in use elsewhere, so it can't be deleted.";
+  }
+  if (/violates foreign key constraint/i.test(msg)) {
+    return "That record couldn't be found — it may have been deleted or is no longer available.";
+  }
+  if (/duplicate key value violates unique constraint/i.test(msg)) {
+    return "That already exists.";
+  }
+  if (/violates check constraint|invalid input syntax/i.test(msg)) {
+    return "That value isn't valid — please check what you've entered and try again.";
+  }
+  if (/Failed to fetch|NetworkError|ERR_INTERNET|network/i.test(msg)) {
+    return "Network error — please check your connection and try again.";
+  }
+  return msg;
 }
 
 export function clearError(el) {
@@ -737,6 +774,7 @@ export function renderHeader(crumbs = []) {
     <div class="header-inner">
       <a href="dashboard.html" class="brand">THE SITE <span>OFFICE</span></a>
       <nav class="crumbs">${crumbHtml}</nav>
+      <a href="help.html" id="helpLink" class="btn btn-ghost btn-sm">Help</a>
       <a href="settings.html" class="btn btn-ghost btn-sm">Settings</a>
       <button id="signOutBtn" class="btn btn-ghost btn-sm">Sign out</button>
     </div>
@@ -756,14 +794,24 @@ export function formatGBP(value) {
 
 // Renders the dual baseline-vs-actual progress bar + slippage line used on
 // dashboard site cards and the site detail page.
+//
+// PR2 (make the figures agree): this slip is purely
+// actual_progress_pct minus baseline_progress_pct — two numbers with
+// no connection to the Programme module at all (a site can show
+// "ahead"/"behind" here with no programme ever created — baseline is
+// just a hand-typed figure on Site Details). It used to say "Ahead of
+// /Behind/On Programme", the exact same wording the Weekly Report's
+// own hand-picked programme-status field uses for a genuinely
+// different, human judgement call — "Baseline" names what this one
+// actually compares against, so the two can't read as the same thing.
 export function renderProgressBlock(baselinePct, actualPct, ragStatus) {
   const baseline = Number(baselinePct) || 0;
   const actual = Number(actualPct) || 0;
   const slip = actual - baseline;
   let slipHtml;
-  if (slip > 0) slipHtml = `<span class="slip-green">+${slip.toFixed(0)}% Ahead of Programme</span>`;
-  else if (slip < 0) slipHtml = `<span class="slip-red">${slip.toFixed(0)}% Behind Programme</span>`;
-  else slipHtml = `<span class="slip-grey">On Programme</span>`;
+  if (slip > 0) slipHtml = `<span class="slip-green">+${slip.toFixed(0)}% Ahead of Baseline</span>`;
+  else if (slip < 0) slipHtml = `<span class="slip-red">${slip.toFixed(0)}% Behind Baseline</span>`;
+  else slipHtml = `<span class="slip-grey">On Baseline</span>`;
 
   return `
     <div class="progress-block">
@@ -772,11 +820,44 @@ export function renderProgressBlock(baselinePct, actualPct, ragStatus) {
         <div class="progress-fill-actual rag-${ragStatus}" style="width:${actual}%;"></div>
       </div>
       <div class="progress-legend">
-        <span>Baseline ${baseline.toFixed(0)}% · Actual ${actual.toFixed(0)}%</span>
+        <span title="Typed by hand on Site Details — never calculated from the Programme module or anywhere else.">Baseline ${baseline.toFixed(0)}%</span> · <span>Actual ${actual.toFixed(0)}%</span>
         ${slipHtml}
       </div>
     </div>
   `;
+}
+
+// PR2 (make the figures agree): the Weekly Report's own hand-picked
+// "Programme status" field (programmeStatus on the form, the Clerk of
+// Works' own weekly judgement call, not computed from anything) had
+// three different labels for the same three values depending on which
+// page showed them — weekly-reports.html's own list injected the raw
+// stored value ("on-track") straight into the badge text, which its
+// shared .badge{text-transform:uppercase} CSS rule then rendered as
+// "ON-TRACK" (the hyphen survives uppercasing) right next to
+// weekly-report-view.html's own differently-worded "On track" for the
+// very same report. One shared label/badge pair now, used by every
+// page that shows this field, each wording sharing the same "X of
+// Programme" shape (no stray hyphen) — deliberately still a distinct
+// vocabulary from renderProgressBlock()'s own Baseline wording above,
+// since this one really is about the Programme, a weekly human
+// judgement rather than a baseline-vs-actual number.
+export const WEEKLY_REPORT_PROGRAMME_STATUS_LABEL = { ahead: "Ahead of Programme", "on-track": "On Programme", behind: "Behind Programme" };
+export const WEEKLY_REPORT_PROGRAMME_STATUS_BADGE = { ahead: "badge-blue", "on-track": "badge-green", behind: "badge-red" };
+
+// Review fix: once a report is actually issued (sent out to
+// stakeholders), its wording must stop moving — someone may have a
+// printed/emailed copy that said "On track", and the report re-opened
+// later on screen must say the same thing, not retroactively relabel
+// itself to the new "On Programme" wording. The badge COLOUR is
+// unchanged either way (it always matched between the two wordings);
+// only the ISSUED-report label text is frozen to what the app used to
+// show before this unification. New/live (not-yet-issued) reports
+// always get the new, unified wording above.
+export const WEEKLY_REPORT_PROGRAMME_STATUS_LABEL_ISSUED = { ahead: "Ahead of programme", "on-track": "On track", behind: "Behind programme" };
+export function weeklyReportProgrammeStatusLabel(programmeStatus, reportStatus) {
+  const map = reportStatus === "issued" ? WEEKLY_REPORT_PROGRAMME_STATUS_LABEL_ISSUED : WEEKLY_REPORT_PROGRAMME_STATUS_LABEL;
+  return map[programmeStatus] || programmeStatus;
 }
 
 // ─── Organisation ───────────────────────────────────────────────
@@ -3352,10 +3433,16 @@ export function blockProgressMode(block) {
   return Number(override) > Number(block?.progress_calculated || 0) ? "manual" : "auto";
 }
 
+// PR2 (make the figures agree): this used to say "Go-live backfill"
+// for exactly the same kind of event PLOT_STAGE_SOURCE_LABEL above
+// calls "Old grid" — the one-off data migration when this app first
+// went live, scoped to a block instead of a plot. Same wording now,
+// so the two tables' own stage-source tags never read as two
+// different things for the one event.
 export const BLOCK_STAGE_SOURCE_LABEL = {
   block_page: "Block page",
   report: "Weekly report",
-  migration: "Go-live backfill",
+  migration: "Old grid",
   backfill: "Past report",
 };
 
@@ -3374,6 +3461,31 @@ export function resolveBlockTags(tag, blockNames) {
     if (byName.has(low)) found.push(byName.get(low));
   });
   return found;
+}
+
+// PR2 (make the figures agree): "plots" meant two different things on
+// two different pages — one page's plot count included every flat
+// inside every block (a flat IS a plots row, block_id set — see
+// buildPlotGroups()'s own comment), another counted only standalone
+// houses (block_id null) and showed its block count separately. A
+// 22-flat, zero-standalone-house block site genuinely read as "22
+// plots" on one page and "0 plots, 1 block" on the other — both
+// correct for what each counted, neither explaining the other. Takes
+// the same shape every page already has (plots/blocks arrays with
+// each plot's own block_id) and returns one wording every page can
+// show, so "plots" never silently means two different things again.
+export function siteUnitsSummaryFromCounts(standalone, flats, blockCount) {
+  const total = (standalone || 0) + (flats || 0);
+  if (!blockCount) return `${total} plot${total === 1 ? "" : "s"}`;
+  if (!standalone) return `${total} unit${total === 1 ? "" : "s"} (${blockCount} block${blockCount === 1 ? "" : "s"})`;
+  return `${standalone} standalone plot${standalone === 1 ? "" : "s"} + ${flats} flat${flats === 1 ? "" : "s"} in ${blockCount} block${blockCount === 1 ? "" : "s"}`;
+}
+
+export function siteUnitsSummary(plots, blocks) {
+  const standalone = (plots || []).filter((p) => !p.block_id).length;
+  const flats = (plots || []).length - standalone;
+  const blockCount = typeof blocks === "number" ? blocks : (blocks || []).length;
+  return siteUnitsSummaryFromCounts(standalone, flats, blockCount);
 }
 
 // ─── External works (v69) ───────────────────────────────────────
@@ -5338,13 +5450,47 @@ function programmeActivityDurationWeight(activity) {
   return 1;
 }
 
+// v101: is_summary rides along too — a genuine rollup/summary bar
+// (flagged by the import, never by the v99 auto/manual tick) must
+// never count, the same way a cancelled or already-excluded row
+// doesn't. See compute_programme_complete_pct() in sql/schema.sql for
+// the identical server-side rule. Shared by computeProgrammeComplete()
+// below and describeProgrammeActivityCounting() — one predicate, so
+// the two can never quietly drift apart.
+export function countableProgrammeActivities(activities) {
+  return (activities || []).filter((a) => a.status !== "cancelled" && !a.exclude_from_progress && !a.is_summary);
+}
+
+// PR2 (make the figures agree): the "152 activities" a page's own
+// tally of ALL activities and the "123 counted" figure
+// computeProgrammeComplete() is actually weighted over are two
+// genuinely different numbers (152 minus the cancelled/excluded/
+// summary rows that don't count towards progress) — this used to
+// reach the screen as two unrelated figures with nothing joining them
+// up. Returns the three numbers a page needs to say so explicitly,
+// e.g. "123 of 152 counted (29 excluded)".
+export function describeProgrammeActivityCounting(activities) {
+  const total = (activities || []).length;
+  const counted = countableProgrammeActivities(activities).length;
+  return { total, counted, excluded: total - counted };
+}
+
+// Review fix: the first wording here ("N excluded as cancelled/summary
+// rows") named only the AUTOMATIC reason — but a row is just as often
+// left out because someone manually unticked an otherwise-ordinary row
+// in the "Counts?" column (see help.html), which has nothing to do
+// with it being cancelled or a summary row. On Red Dragon live, of 29
+// not counted only 4 are actually auto-excluded (cancelled/summary);
+// the other 25 are manual unticks. One shared sentence, named here
+// once, so every page that shows this explanation says the same
+// (accurate) thing rather than each guessing at a cause.
+export function programmeCountingNote(counting) {
+  if (!counting || counting.excluded <= 0) return "";
+  return ` — ${counting.counted} of ${counting.total} counted (${counting.excluded} not counted: auto-excluded or unticked in "Counts?")`;
+}
+
 export function computeProgrammeComplete(activities) {
-  // v101: is_summary rides along too — a genuine rollup/summary bar
-  // (flagged by the import, never by the v99 auto/manual tick) must
-  // never count, the same way a cancelled or already-excluded row
-  // doesn't. See compute_programme_complete_pct() in sql/schema.sql
-  // for the identical server-side rule.
-  const countable = (activities || []).filter((a) => a.status !== "cancelled" && !a.exclude_from_progress && !a.is_summary);
+  const countable = countableProgrammeActivities(activities);
   if (!countable.length) return null;
   let totalWeight = 0;
   let doneWeight = 0;
@@ -6463,24 +6609,15 @@ export function commercialCapabilities(rawRole) {
 export function commercialErrorMessage(err) {
   const msg = (err && err.message) ? err.message : String(err);
   console.error("Commercial module error:", err);
-  if (/row-level security|permission denied for (table|relation)/i.test(msg)) {
-    return "You don't have permission to do that.";
-  }
   // v59: only a request sent without a user session can hit this — see
   // showError() above.
   if (/permission denied for function|JWT expired/i.test(msg)) {
     return "Your session has expired. Please sign in again.";
   }
-  if (/violates foreign key constraint/i.test(msg)) {
-    return "That record couldn't be found — it may have been deleted or is no longer available.";
-  }
-  if (/violates check constraint|invalid input syntax/i.test(msg)) {
-    return "That value isn't valid — please check what you've entered and try again.";
-  }
-  if (/Failed to fetch|NetworkError|ERR_INTERNET|network/i.test(msg)) {
-    return "Network error — please check your connection and try again.";
-  }
-  return msg;
+  // Everything else raw/unfriendly (RLS, a broken foreign key, a check
+  // constraint, a dropped network request) shares the same baseline
+  // wording every other form's showError() falls back to.
+  return friendlyDbErrorMessage(err);
 }
 
 export function showCommercialError(el, err) {

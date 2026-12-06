@@ -1,0 +1,137 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<script src="js/theme-init.js?v=258cca629b"></script>
+<link rel="icon" type="image/svg+xml" href="favicon.svg">
+<title>Help – The Site Office</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Barlow+Condensed:wght@600;700;800&family=Barlow:wght@400;500;600&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="css/app.css?v=258cca629b">
+<style>
+  .glossary-term { font-weight: 700; margin-bottom: 0.2rem; }
+  .glossary-def { margin: 0; }
+  .glossary-row { padding: 0.7rem 0; border-bottom: 1px solid var(--rule); }
+  .glossary-row:last-child { border-bottom: none; }
+</style>
+</head>
+<body>
+<div id="site-header"></div>
+
+<div class="page page-900">
+  <div class="page-head">
+    <div>
+      <div class="page-title">Help</div>
+      <div class="page-sub">A plain-English glossary of the terms used around The Site Office. If something you see on screen isn't covered here, that's worth flagging so it can be added.</div>
+    </div>
+  </div>
+
+  <div class="card" style="margin-bottom:1.2rem;">
+    <h3 class="card-heading" style="margin-bottom:0.4rem;">People &amp; roles</h3>
+    <div class="glossary-row">
+      <div class="glossary-term">COW (Clerk of Works)</div>
+      <p class="glossary-def hint">The person who independently checks the contractor's work on behalf of the client — the main author of the Weekly Report in this app. "COW" is just the usual industry shorthand for the role.</p>
+    </div>
+    <div class="glossary-row">
+      <div class="glossary-term">Employer's Agent (EA)</div>
+      <p class="glossary-def hint">The client's representative who administers the building contract itself (certificates, instructions, payment) — a different role from the Clerk of Works, who checks the physical work on site. Both names appear on a site's printed reports.</p>
+    </div>
+    <div class="glossary-row">
+      <div class="glossary-term">Full access vs. Snagging only</div>
+      <p class="glossary-def hint">Full access sees and edits everything on a job (reports, plots, snags, gates, documents, drawings, commercials). Snagging only sees just the Snagging tile — for someone who closes out defects on site but shouldn't see the Commercial ledger, Weekly Reports, or anything else. Enforced by the database, not just hidden in the menu.</p>
+    </div>
+    <div class="glossary-row">
+      <div class="glossary-term">Parties / Companies on this job</div>
+      <p class="glossary-def hint">Every other company placed on a project — main contractor, subcontractors, consultants — each with their own role and access level, invited by link rather than given your own login.</p>
+    </div>
+  </div>
+
+  <div class="card" style="margin-bottom:1.2rem;">
+    <h3 class="card-heading" style="margin-bottom:0.4rem;">Progress &amp; status</h3>
+    <div class="glossary-row">
+      <div class="glossary-term">Quality Gates</div>
+      <p class="glossary-def hint">A plot's four fixed sign-off stages (e.g. Substructure &amp; Drainage, Frame &amp; Wind/Watertight, Pre-Plaster/First Fix, Pre-Handover) — each is Not Started, In Progress, Under Review, Approved, or N/A. A gate marked N/A is left out of the "X / Y approved" count entirely, so it can only help a plot's ratio, never hold it back.</p>
+    </div>
+    <div class="glossary-row">
+      <div class="glossary-term">Plot Progress %</div>
+      <p class="glossary-def hint">A plot's or block's own progress, set by hand on its own page (optionally started from "Suggest from Milestones"). A site's overall Actual Progress is the average of every plot's/block's own %, weighted so a block counts once per flat sitting on it.</p>
+    </div>
+    <div class="glossary-row">
+      <div class="glossary-term">RAG status (Red / Amber / Green)</div>
+      <p class="glossary-def hint">A site's own hand-set overall status. There's also a plain-English Attention / Watch / On Track wording used on the Dashboard and Control Summary for the same idea, worked out automatically from open issues rather than set by hand — both describe the same kind of thing, just via two different routes, which is why you may see different wording in different places.</p>
+    </div>
+    <div class="glossary-row">
+      <div class="glossary-term">Control Summary</div>
+      <p class="glossary-def hint">The "what needs my attention" box at the top of the Dashboard and each project page — overdue/blocked/high-priority Actions rolled up into one list and one plain-English reason, e.g. "Attention — 2 overdue actions (1 critical), 1 blocked." It's a live summary of Actions, Inspections and H&amp;S issues, not a separate thing you fill in yourself.</p>
+    </div>
+    <div class="glossary-row">
+      <div class="glossary-term">"Counts?" column (Programme)</div>
+      <p class="glossary-def hint">Whether a programme row is counted when working out overall % complete. It's unticked automatically for a cancelled row, or a "Summary" row (one that just rolls up other rows, e.g. a phase heading) so it isn't counted twice alongside the detailed rows underneath it — but anyone can also tick or untick any row by hand, for either reason, if it should or shouldn't be included.</p>
+    </div>
+    <div class="glossary-row">
+      <div class="glossary-term">Planned / Forecast / Actual (Programme)</div>
+      <p class="glossary-def hint">Three separate dates per programme activity: Planned is what the original programme said; Forecast is what's currently expected (starts equal to Planned until changed); Actual is what really happened. Comparing Planned to Forecast/Actual is what "Variance" and "ahead/behind programme" are based on.</p>
+    </div>
+  </div>
+
+  <div class="card" style="margin-bottom:1.2rem;">
+    <h3 class="card-heading" style="margin-bottom:0.4rem;">Documents &amp; queries</h3>
+    <div class="glossary-row">
+      <div class="glossary-term">RFI (Request for Information)</div>
+      <p class="glossary-def hint">A formal, tracked question to another party on the job — raised when you need a decision or clarification logged with a priority and a status, because it affects the work or needs a paper trail. Use the RFIs page for this.</p>
+    </div>
+    <div class="glossary-row">
+      <div class="glossary-term">General query</div>
+      <p class="glossary-def hint">Anything that doesn't need that formal tracking — a quick question or note that fits better as a Diary entry, a weekly report comment, or a snag. If in doubt: if you'd want a record of who asked what and when it was answered, raise an RFI; if it's just passing information along, it doesn't need to be one.</p>
+    </div>
+    <div class="glossary-row">
+      <div class="glossary-term">Handover Documents</div>
+      <p class="glossary-def hint">The statutory paperwork tracked per plot (Building Control, certificates, warranty, O&amp;M manuals) — separate from Quality Gates, which track the physical work itself.</p>
+    </div>
+    <div class="glossary-row">
+      <div class="glossary-term">Documents (controlled register)</div>
+      <p class="glossary-def hint">The project's drawing/specification/other-record register with a full revision history (Current vs. Superseded) — different from the plot-specific floor plans on the Drawings page, which exist to pin snags to a location.</p>
+    </div>
+  </div>
+
+  <div class="card" style="margin-bottom:1.2rem;">
+    <h3 class="card-heading" style="margin-bottom:0.4rem;">Commercial</h3>
+    <div class="glossary-row">
+      <div class="glossary-term">Commercials / the ledger</div>
+      <p class="glossary-def hint">The running log of early warnings, proposed variations and instructions for a site, each with a cost/time impact and a status (Pending / Approved / Rejected).</p>
+    </div>
+    <div class="glossary-row">
+      <div class="glossary-term">Dayworks</div>
+      <p class="glossary-def hint">Work done and charged by recorded time and materials rather than an agreed fixed price — tracked on the Dayworks &amp; Variations page alongside Variations.</p>
+    </div>
+    <div class="glossary-row">
+      <div class="glossary-term">Early Warning (Commercial)</div>
+      <p class="glossary-def hint">A heads-up logged against possible extra cost or delay before it becomes a formal variation — distinct from the Dashboard's own "Early Warnings" tile, which surfaces risks noted inside Weekly Reports. Same name, two different places they can come from.</p>
+    </div>
+  </div>
+
+  <div class="card">
+    <h3 class="card-heading" style="margin-bottom:0.4rem;">Reports</h3>
+    <div class="glossary-row">
+      <div class="glossary-term">Weekly Report</div>
+      <p class="glossary-def hint">The Clerk of Works' own compliance record for the week — programme status, weather, a quality/works audit table, labour tracker, risks, photos and more — going through Draft → Reviewed → Approved → Issued.</p>
+    </div>
+    <div class="glossary-row">
+      <div class="glossary-term">System Position</div>
+      <p class="glossary-def hint">A Weekly Report's own system-generated Attention/Watch/On Track summary and "what changed this period" list — built from the same real data as the Control Summary, for that one report, never a number you type in yourself.</p>
+    </div>
+    <div class="glossary-row">
+      <div class="glossary-term">Site Progress Report</div>
+      <p class="glossary-def hint">A one-page printable summary of a site's own build-stage progress (bars and a plot × stage grid), separate from the per-plot Plot Progress % and from the Weekly/Monthly Reports.</p>
+    </div>
+  </div>
+</div>
+
+<script type="module">
+  import { requireAuth, renderHeader } from "./js/app.js?v=258cca629b";
+  await requireAuth();
+  renderHeader([{ label: "Help" }]);
+</script>
+</body>
+</html>

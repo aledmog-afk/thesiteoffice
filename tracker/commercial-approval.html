@@ -3,12 +3,12 @@
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
-<script src="js/theme-init.js?v=ed0426e7d1"></script>
+<script src="js/theme-init.js?v=258cca629b"></script>
 <link rel="icon" type="image/svg+xml" href="favicon.svg">
 <title>Approval Request – The Site Office</title>
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link href="https://fonts.googleapis.com/css2?family=Barlow+Condensed:wght@600;700;800&family=Barlow:wght@400;500;600&display=swap" rel="stylesheet">
-<link rel="stylesheet" href="css/app.css?v=ed0426e7d1">
+<link rel="stylesheet" href="css/app.css?v=258cca629b">
 <style>
   /* touch-action: none is what actually stops the browser from treating a
      finger-drag on the canvas as a page-pan gesture — without it, the
@@ -122,9 +122,9 @@
 </div>
 
 <script type="module">
-  import { supabase } from "./js/supabase-client.js?v=ed0426e7d1";
-  import { SUPABASE_URL } from "./js/config.js?v=ed0426e7d1";
-  import { escapeHtml, formatCommercialGBP, formatDate } from "./js/app.js?v=ed0426e7d1";
+  import { supabase } from "./js/supabase-client.js?v=258cca629b";
+  import { SUPABASE_URL } from "./js/config.js?v=258cca629b";
+  import { escapeHtml, formatCommercialGBP, formatDate, friendlyDbErrorMessage } from "./js/app.js?v=258cca629b";
 
   const STATUS_LABEL = {
     pending: "Awaiting your review",
@@ -402,7 +402,12 @@
   });
 
   function clearBox(el) { el.textContent = ""; el.style.display = "none"; }
-  function showBoxError(el, err) { el.textContent = (err && err.message) || "Something went wrong. Please try again."; el.style.display = "block"; }
+  // PR1 (open bugs): this is a public, unauthenticated page (an
+  // external approver who never signs in) — a raw Postgres error here
+  // (an RLS/check-constraint/foreign-key message) would be even more
+  // meaningless to them than to a signed-in user, so this gets the
+  // same baseline translation every other form's showError() now does.
+  function showBoxError(el, err) { el.textContent = (err && err.message) ? friendlyDbErrorMessage(err) : "Something went wrong. Please try again."; el.style.display = "block"; }
 
   document.getElementById("approveBtn").addEventListener("click", async () => {
     const errBox = document.getElementById("decisionError");

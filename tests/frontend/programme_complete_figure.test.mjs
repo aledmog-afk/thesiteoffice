@@ -26,6 +26,7 @@ function extractPrivateFn(name) {
 const SCOPE = `
   ${extractPrivateFn("diffCalendarDays")}
   ${extractPrivateFn("programmeActivityDurationWeight")}
+  ${extractFn("countableProgrammeActivities")}
   ${extractFn("computeProgrammeComplete")}
   return { computeProgrammeComplete };
 `;

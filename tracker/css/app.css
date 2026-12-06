@@ -99,7 +99,7 @@ a { color: var(--blue); }
 }
 .brand span { color: var(--amber); }
 .crumbs {
-  flex: 1; color: #8892a4; font-size: 0.85rem;
+  flex: 1; min-width: 0; color: #8892a4; font-size: 0.85rem;
   display: flex; align-items: center; gap: 0.5rem; overflow: hidden;
   white-space: nowrap; text-overflow: ellipsis;
 }
@@ -107,6 +107,15 @@ a { color: var(--blue); }
 .crumbs a:hover { color: var(--white); }
 .crumbs span:last-child { color: var(--white); font-weight: 500; }
 .crumb-sep { color: #4a4d58; }
+
+/* Phone width: the brand + Help/Settings/Sign out buttons no longer
+   fit beside the crumbs at 375px once Help was added — collapse Help
+   to a small "?" icon so the row fits without a sideways scroll. */
+@media (max-width: 480px) {
+  .header-inner { gap: 0.5rem; padding: 0 12px; }
+  #helpLink { padding: 0.4rem 0.55rem; font-size: 0; }
+  #helpLink::before { content: "?"; font-size: 0.95rem; font-weight: 700; line-height: 1; }
+}
 
 /* ─── LAYOUT ─────────────────────────────────────── */
 .page { max-width: 1100px; margin: 0 auto; padding: 2rem 20px 4rem; }

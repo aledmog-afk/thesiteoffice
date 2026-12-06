@@ -18,10 +18,11 @@ function extractFunction(name) {
   if (!m) throw new Error(`${name} not found in app.js`);
   return m[0].replace(/^export /, "");
 }
-const { escapeHtml, formatDateTime } = new Function(`
+const { escapeHtml, formatDateTime, friendlyDbErrorMessage } = new Function(`
   ${extractFunction("escapeHtml")}
   ${extractFunction("formatDateTime")}
-  return { escapeHtml, formatDateTime };
+  ${extractFunction("friendlyDbErrorMessage")}
+  return { escapeHtml, formatDateTime, friendlyDbErrorMessage };
 `)();
 
 function makePack(overrides = {}) {
@@ -58,7 +59,7 @@ async function runSharePage({ pack = makePack(), url = "https://example.com/plot
     __url: url,
     URLSearchParams,
     supabase: supabase || makeSupabaseMock(pack),
-    escapeHtml, formatDateTime,
+    escapeHtml, formatDateTime, friendlyDbErrorMessage,
     buildPlotHandoverPdfDocument: () => ({ output: () => new Blob() }),
     plotHandoverPdfFilename: () => "handover.pdf",
     saveFileToDevice: async () => ({ status: "downloaded" }),
