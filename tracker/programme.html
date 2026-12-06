@@ -3,12 +3,12 @@
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
-<script src="js/theme-init.js?v=7fca945565"></script>
+<script src="js/theme-init.js?v=258cca629b"></script>
 <link rel="icon" type="image/svg+xml" href="favicon.svg">
 <title>Programme – The Site Office</title>
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link href="https://fonts.googleapis.com/css2?family=Barlow+Condensed:wght@600;700;800&family=Barlow:wght@400;500;600&display=swap" rel="stylesheet">
-<link rel="stylesheet" href="css/app.css?v=7fca945565">
+<link rel="stylesheet" href="css/app.css?v=258cca629b">
 </head>
 <body>
 <div id="site-header"></div>
@@ -158,8 +158,8 @@
 </div>
 
 <script type="module">
-  import { supabase } from "./js/supabase-client.js?v=7fca945565";
-  import { requireAuth, renderHeader, getParam, escapeHtml, formatDate, formatDateTime, todayISO, showError, clearError, PROGRAMME_STATUS_LABEL, PROGRAMME_STATUS_BADGE, ACTIVITY_STATUSES, ACTIVITY_STATUS_LABEL, ACTIVITY_STATUS_BADGE, listProgrammes, createProgramme, activateProgramme, archiveProgramme, listProgrammeActivities, createProgrammeActivity, updateProgrammeActivity, deleteProgrammeActivity, validateProgrammeActivityDates, categoriseProgrammeActivity, PROGRAMME_VARIANCE_LABEL, PROGRAMME_VARIANCE_BADGE, createActionFromProgrammeActivity, buildProgrammeActionContext, ACTION_PRIORITIES, ACTION_PRIORITY_LABEL, computeProgrammeComplete, listProgrammeImportRuns, generateProgrammeChangesPdfBlob, saveFileToDevice, deviceSaveStatusLabel } from "./js/app.js?v=7fca945565";
+  import { supabase } from "./js/supabase-client.js?v=258cca629b";
+  import { requireAuth, renderHeader, getParam, escapeHtml, formatDate, formatDateTime, todayISO, showError, clearError, PROGRAMME_STATUS_LABEL, PROGRAMME_STATUS_BADGE, ACTIVITY_STATUSES, ACTIVITY_STATUS_LABEL, ACTIVITY_STATUS_BADGE, listProgrammes, createProgramme, activateProgramme, archiveProgramme, listProgrammeActivities, createProgrammeActivity, updateProgrammeActivity, deleteProgrammeActivity, validateProgrammeActivityDates, categoriseProgrammeActivity, PROGRAMME_VARIANCE_LABEL, PROGRAMME_VARIANCE_BADGE, createActionFromProgrammeActivity, buildProgrammeActionContext, ACTION_PRIORITIES, ACTION_PRIORITY_LABEL, computeProgrammeComplete, countableProgrammeActivities, describeProgrammeActivityCounting, programmeCountingNote, listProgrammeImportRuns, generateProgrammeChangesPdfBlob, saveFileToDevice, deviceSaveStatusLabel } from "./js/app.js?v=258cca629b";
 
   await requireAuth();
   const projectId = getParam("project");
@@ -450,14 +450,15 @@
       summaryEl.style.display = "none";
       return;
     }
-    // v99/v101: "counted" = what the figure above is actually weighted
-    // over (not cancelled, not excluded, not a v101 summary/rollup
-    // row) — showing it against the counted total, not the full
-    // activity count, so a reader can see at a glance that header/
-    // summary rows were left out.
-    const counted = activities.filter((a) => a.status !== "cancelled" && !a.exclude_from_progress && !a.is_summary);
+    // Review fix on PR2: this used to re-derive the "counted" rule
+    // itself instead of calling the shared countableProgrammeActivities()
+    // from app.js — the two can never quietly drift apart now, and this
+    // shows the same "of 152" explanation project.html/dashboard.html do
+    // whenever activities are left out.
+    const counted = countableProgrammeActivities(activities);
     const completeCount = counted.filter((a) => a.status === "complete").length;
-    summaryEl.textContent = `Programme complete: ${pct.toFixed(0)}% (${completeCount} of ${counted.length} counted activities)`;
+    const countingNote = programmeCountingNote(describeProgrammeActivityCounting(activities));
+    summaryEl.textContent = `Programme complete: ${pct.toFixed(0)}% (${completeCount} of ${counted.length} counted activities)${countingNote}`;
     summaryEl.style.display = "block";
   }
 
