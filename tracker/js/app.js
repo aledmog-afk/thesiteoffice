@@ -1,4 +1,4 @@
-import { supabase } from "./supabase-client.js?v=25c87fb76c";
+import { supabase } from "./supabase-client.js?v=7fca945565";
 
 // ─── Pagination ─────────────────────────────────────────────────
 // PostgREST (Supabase's own query layer) caps a single response at
@@ -164,6 +164,7 @@ export function mondayOf(date) {
 const SESSION_LOST_ERROR_RE = /permission denied for function|JWT expired|PGRST301|PGRST303/i;
 
 export function showError(el, err) {
+  console.error(err);
   const msg = (err && err.message) ? err.message : String(err);
   const code = (err && err.code) ? String(err.code) : "";
   if (SESSION_LOST_ERROR_RE.test(`${msg} ${code}`)) {
@@ -200,8 +201,14 @@ export function friendlyDbErrorMessage(err) {
   if (/row-level security|permission denied for (table|relation)/i.test(msg)) {
     return "You don't have permission to do that.";
   }
+  if (/update or delete on table/i.test(msg) && /violates foreign key constraint/i.test(msg)) {
+    return "This is still in use elsewhere, so it can't be deleted.";
+  }
   if (/violates foreign key constraint/i.test(msg)) {
     return "That record couldn't be found — it may have been deleted or is no longer available.";
+  }
+  if (/duplicate key value violates unique constraint/i.test(msg)) {
+    return "That already exists.";
   }
   if (/violates check constraint|invalid input syntax/i.test(msg)) {
     return "That value isn't valid — please check what you've entered and try again.";
@@ -713,7 +720,7 @@ export function renderHeader(crumbs = []) {
     <div class="header-inner">
       <a href="dashboard.html" class="brand">THE SITE <span>OFFICE</span></a>
       <nav class="crumbs">${crumbHtml}</nav>
-      <a href="help.html" class="btn btn-ghost btn-sm">Help</a>
+      <a href="help.html" id="helpLink" class="btn btn-ghost btn-sm">Help</a>
       <a href="settings.html" class="btn btn-ghost btn-sm">Settings</a>
       <button id="signOutBtn" class="btn btn-ghost btn-sm">Sign out</button>
     </div>

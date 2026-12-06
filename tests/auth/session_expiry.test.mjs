@@ -33,7 +33,7 @@ const FRIENDLY_DB_MSG_SRC = section("export function friendlyDbErrorMessage", "e
 const COMMERCIAL_MSG_SRC = FRIENDLY_DB_MSG_SRC + "\n" + section("export function commercialErrorMessage", "export function showCommercialError");
 
 function loadShowError(window, supabase) {
-  return new Function("window", "supabase", `${SHOW_ERROR_SRC}\nreturn showError;`)(window, supabase);
+  return new Function("window", "supabase", "console", `${SHOW_ERROR_SRC}\nreturn showError;`)(window, supabase, { error() {} });
 }
 
 const fakeEl = () => ({ textContent: "", style: { display: "none" } });
@@ -114,6 +114,44 @@ test("showError(): a raw RLS/check-constraint/foreign-key error is translated, n
   const net = fakeEl();
   showError(net, { message: "Failed to fetch" });
   assert.equal(net.textContent, "Network error — please check your connection and try again.");
+});
+
+// Review fix on PR1: a foreign key error has two very different real
+// causes with the same "violates foreign key constraint" phrase —
+// inserting/updating a row that points at something that doesn't
+// exist ("insert or update on table ...", tested above), and trying
+// to DELETE something another row still points at ("update or delete
+// on table ..."). The first is "that record is gone"; the second is
+// "you can't delete this because something else needs it" — a very
+// different instruction to the user, so each needs its own wording.
+test("friendlyDbErrorMessage(): deleting a record something else still references gets its own 'still in use' wording, distinct from the orphan-reference case", async () => {
+  const window = { location: { href: "" } };
+  const supabase = { auth: { getSession: async () => ({ data: { session: null } }) } };
+  const showError = loadShowError(window, supabase);
+
+  const inUse = fakeEl();
+  showError(inUse, { message: "update or delete on table \"plots\" violates foreign key constraint \"quality_gates_plot_id_fkey\" on table \"quality_gates\"" });
+  assert.equal(inUse.textContent, "This is still in use elsewhere, so it can't be deleted.");
+});
+
+test("friendlyDbErrorMessage(): a duplicate-key violation gets its own plain-English wording", async () => {
+  const window = { location: { href: "" } };
+  const supabase = { auth: { getSession: async () => ({ data: { session: null } }) } };
+  const showError = loadShowError(window, supabase);
+
+  const dup = fakeEl();
+  showError(dup, { message: "duplicate key value violates unique constraint \"snag_items_reference_key\"" });
+  assert.equal(dup.textContent, "That already exists.");
+});
+
+test("showError(): the raw error is still logged to the console for diagnosis even though the screen shows a friendly message", () => {
+  const window = { location: { href: "" } };
+  const supabase = { auth: { getSession: async () => ({ data: { session: null } }) } };
+  let logged = null;
+  const showError = new Function("window", "supabase", "console", `${SHOW_ERROR_SRC}\nreturn showError;`)(window, supabase, { error: (e) => { logged = e; } });
+  const err = { message: "violates check constraint \"x\"" };
+  showError(fakeEl(), err);
+  assert.equal(logged, err);
 });
 
 test("commercialErrorMessage(): 'permission denied for function' becomes a session-expired message, not raw SQL", () => {

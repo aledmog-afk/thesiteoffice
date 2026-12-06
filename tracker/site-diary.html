@@ -3,12 +3,12 @@
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
-<script src="js/theme-init.js?v=25c87fb76c"></script>
+<script src="js/theme-init.js?v=7fca945565"></script>
 <link rel="icon" type="image/svg+xml" href="favicon.svg">
 <title>Site Diary – The Site Office</title>
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link href="https://fonts.googleapis.com/css2?family=Barlow+Condensed:wght@600;700;800&family=Barlow:wght@400;500;600&display=swap" rel="stylesheet">
-<link rel="stylesheet" href="css/app.css?v=25c87fb76c">
+<link rel="stylesheet" href="css/app.css?v=7fca945565">
 </head>
 <body>
 <div id="site-header"></div>
@@ -27,8 +27,8 @@
 </div>
 
 <script type="module">
-  import { supabase } from "./js/supabase-client.js?v=25c87fb76c";
-  import { requireAuth, renderHeader, getParam, escapeHtml, formatDate, showError, getSiteDiaryEntries, getSitePhotoUrls, getMemberEmailMap, getActionsForDiaryEntry, createAction } from "./js/app.js?v=25c87fb76c";
+  import { supabase } from "./js/supabase-client.js?v=7fca945565";
+  import { requireAuth, renderHeader, getParam, escapeHtml, formatDate, showError, getSiteDiaryEntries, getSitePhotoUrls, getMemberEmailMap, getActionsForDiaryEntry, createAction } from "./js/app.js?v=7fca945565";
 
   const me = await requireAuth();
   const projectId = getParam("project");

@@ -3,12 +3,12 @@
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
-<script src="js/theme-init.js?v=25c87fb76c"></script>
+<script src="js/theme-init.js?v=7fca945565"></script>
 <link rel="icon" type="image/svg+xml" href="favicon.svg">
 <title>Help – The Site Office</title>
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link href="https://fonts.googleapis.com/css2?family=Barlow+Condensed:wght@600;700;800&family=Barlow:wght@400;500;600&display=swap" rel="stylesheet">
-<link rel="stylesheet" href="css/app.css?v=25c87fb76c">
+<link rel="stylesheet" href="css/app.css?v=7fca945565">
 <style>
   .glossary-term { font-weight: 700; margin-bottom: 0.2rem; }
   .glossary-def { margin: 0; }
@@ -59,7 +59,7 @@
     </div>
     <div class="glossary-row">
       <div class="glossary-term">RAG status (Red / Amber / Green)</div>
-      <p class="glossary-def hint">A site's own hand-set overall status. There's also a plain-English Attention / Watch / On Track wording used on the Dashboard and Control Summary for the same idea, worked out automatically from open issues rather than set by hand — both describe the same kind of thing, just via two different routes, which is why you may see different wording in different places (see PR2 in this release for work bringing these in line).</p>
+      <p class="glossary-def hint">A site's own hand-set overall status. There's also a plain-English Attention / Watch / On Track wording used on the Dashboard and Control Summary for the same idea, worked out automatically from open issues rather than set by hand — both describe the same kind of thing, just via two different routes, which is why you may see different wording in different places.</p>
     </div>
     <div class="glossary-row">
       <div class="glossary-term">Control Summary</div>
@@ -67,7 +67,7 @@
     </div>
     <div class="glossary-row">
       <div class="glossary-term">"Counts?" column (Programme)</div>
-      <p class="glossary-def hint">Whether a programme row is counted when working out overall % complete. A "Summary" row (one that just rolls up other rows, e.g. a phase heading) is unticked so it isn't counted twice alongside the detailed rows underneath it — tick/untick it by hand if a row should or shouldn't be included.</p>
+      <p class="glossary-def hint">Whether a programme row is counted when working out overall % complete. It's unticked automatically for a cancelled row, or a "Summary" row (one that just rolls up other rows, e.g. a phase heading) so it isn't counted twice alongside the detailed rows underneath it — but anyone can also tick or untick any row by hand, for either reason, if it should or shouldn't be included.</p>
     </div>
     <div class="glossary-row">
       <div class="glossary-term">Planned / Forecast / Actual (Programme)</div>
@@ -129,7 +129,7 @@
 </div>
 
 <script type="module">
-  import { requireAuth, renderHeader } from "./js/app.js?v=25c87fb76c";
+  import { requireAuth, renderHeader } from "./js/app.js?v=7fca945565";
   await requireAuth();
   renderHeader([{ label: "Help" }]);
 </script>
