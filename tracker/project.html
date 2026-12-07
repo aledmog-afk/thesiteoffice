@@ -3,12 +3,12 @@
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
-<script src="js/theme-init.js?v=6be851da9e"></script>
+<script src="js/theme-init.js?v=798423e407"></script>
 <link rel="icon" type="image/svg+xml" href="favicon.svg">
 <title>Site – The Site Office</title>
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link href="https://fonts.googleapis.com/css2?family=Barlow+Condensed:wght@600;700;800&family=Barlow:wght@400;500;600&display=swap" rel="stylesheet">
-<link rel="stylesheet" href="css/app.css?v=6be851da9e">
+<link rel="stylesheet" href="css/app.css?v=798423e407">
 </head>
 <body>
 <div id="site-header"></div>
@@ -61,11 +61,17 @@
       <span class="badge" id="controlStatusBadge"></span>
     </div>
     <p class="hint" id="controlStatusReason" style="margin-bottom:1rem;"></p>
+    <!-- PR3 (tidy the project page): the plot-readiness cards (Not
+         Ready/At Risk/Ready/Handed Over) used to sit in their own
+         separately-headed "Plot Summary" sub-section, directly under
+         this card's own exception totals — two totals-bars stacked
+         under two headings for data that's really one picture of the
+         project. Same cards, same neutral colour (never red/amber
+         like a genuine exception — a plot being Not Ready is normal
+         lifecycle state), now appended straight into the one totals
+         bar below; see Plot Handovers for the full detail behind any
+         of these numbers. -->
     <div class="totals-bar" id="controlTotalsBar"></div>
-    <div id="plotSummaryWrap" style="display:none; margin-top:1rem;">
-      <h4 class="display-font" style="font-size:0.8rem; margin:0 0 0.4rem; color:var(--ink-soft);">Plot Summary — normal lifecycle state, not an exception (see Plot Handovers for detail)</h4>
-      <div class="totals-bar" id="plotSummaryTotalsBar"></div>
-    </div>
     <div id="controlAttentionWrap">
       <h4 class="display-font" style="font-size:0.85rem; margin:0.6rem 0;">Actions Requiring Attention</h4>
       <div class="table-wrap">
@@ -78,26 +84,18 @@
     </div>
   </div>
 
-  <div class="grid" style="grid-template-columns: repeat(auto-fill, minmax(220px,1fr)); margin-bottom:2rem;">
-    <a class="tile" href="weekly-reports.html?project=" id="reportsTile">
-      <div class="tile-icon">📋</div>
-      <div class="tile-name">Weekly Reports</div>
-      <div class="tile-stats"><div><strong id="reportCount">–</strong>reports logged</div></div>
-    </a>
-    <a class="tile" href="monthly-reports.html?project=" id="monthlyReportsTile">
-      <div class="tile-icon">🗓️</div>
-      <div class="tile-name">Monthly Reports</div>
-      <div class="tile-stats"><div><strong id="monthlyReportCount">–</strong>generated</div></div>
-    </a>
-    <a class="tile" href="snagging.html?project=" id="snaggingTile">
-      <div class="tile-icon">🔧</div>
-      <div class="tile-name">Snagging</div>
-      <div class="tile-stats">
-        <div><strong id="openSnagCount">–</strong>open</div>
-        <div><strong id="closedSnagCount">–</strong>closed</div>
-        <div><strong id="overdueSnagCount">–</strong>overdue</div>
-      </div>
-    </a>
+  <!-- PR3 (tidy the project page): ~20 tiles grouped into four
+       sections instead of one long, unordered grid — each tile keeps
+       its own id/content/href exactly as before, so every other piece
+       of this page's own script (role-based show/hide, stat updates)
+       works completely unchanged; only the surrounding markup moved. -->
+  <!-- id'd as a whole section — snagging-only hides every tile in it
+       (Plot Handovers/Site Progress Report/Programme are all editor-
+       only), so the heading itself must go too, not just leave an
+       empty-looking section behind. -->
+  <div id="progressSectionWrap">
+  <h3 class="display-font tile-section-heading">Progress</h3>
+  <div class="grid" style="grid-template-columns: repeat(auto-fill, minmax(220px,1fr)); margin-bottom:1.5rem;">
     <a class="tile" href="plot-handovers.html?project=" id="plotHandoversTile">
       <div class="tile-icon">✅</div>
       <div class="tile-name">Plot Handovers</div>
@@ -111,10 +109,24 @@
       <div class="tile-name">Site Progress Report</div>
       <div class="tile-stats"><div>Printable stage &amp; milestone summary</div></div>
     </a>
-    <a class="tile" href="weather-report.html?id=" id="weatherReportTile">
-      <div class="tile-icon">🌦️</div>
-      <div class="tile-name">Weather Report</div>
-      <div class="tile-stats"><div>Lost time by condition, over a period</div></div>
+    <a class="tile" href="programme.html?project=" id="programmeTile">
+      <div class="tile-icon">📅</div>
+      <div class="tile-name">Programme</div>
+      <div class="tile-stats"><div><strong id="programmeActivitiesCount">–</strong>activities</div></div>
+    </a>
+  </div>
+  </div>
+
+  <h3 class="display-font tile-section-heading">Quality &amp; Snags</h3>
+  <div class="grid" style="grid-template-columns: repeat(auto-fill, minmax(220px,1fr)); margin-bottom:1.5rem;">
+    <a class="tile" href="snagging.html?project=" id="snaggingTile">
+      <div class="tile-icon">🔧</div>
+      <div class="tile-name">Snagging</div>
+      <div class="tile-stats">
+        <div><strong id="openSnagCount">–</strong>open</div>
+        <div><strong id="closedSnagCount">–</strong>closed</div>
+        <div><strong id="overdueSnagCount">–</strong>overdue</div>
+      </div>
     </a>
     <a class="tile" href="hs-audits.html?project=" id="hsAuditsTile">
       <div class="tile-icon">🦺</div>
@@ -122,20 +134,10 @@
       <div class="tile-stats"><div><strong id="hsAuditCount">–</strong>logged</div></div>
       <div id="hsAuditFlag" class="badge badge-amber" style="display:none; margin-top:0.5rem;">⚠️ None this month</div>
     </a>
-    <a class="tile" href="commercials.html?project=" id="commercialsTile">
-      <div class="tile-icon">💷</div>
-      <div class="tile-name">Commercials</div>
-      <div class="tile-stats"><div><strong id="commercialsPendingCount">–</strong>pending review</div></div>
-    </a>
     <a class="tile" href="toolbox-talks.html?project=" id="toolboxTalksTile" style="display:none;">
       <div class="tile-icon">🦺</div>
       <div class="tile-name">Toolbox Talks</div>
       <div class="tile-stats"><div><strong id="toolboxTalksInProgressCount">–</strong>in progress</div></div>
-    </a>
-    <a class="tile" href="commercial-dashboard.html?project=" id="commercialModuleTile" style="display:none;">
-      <div class="tile-icon">🧾</div>
-      <div class="tile-name">Dayworks &amp; Variations</div>
-      <div class="tile-stats"><div><strong id="commercialAwaitingCount">–</strong>awaiting approval</div></div>
     </a>
     <a class="tile" href="actions.html?project=" id="actionsTile">
       <div class="tile-icon">📌</div>
@@ -146,6 +148,49 @@
       <div class="tile-icon">🔍</div>
       <div class="tile-name">Inspections</div>
       <div class="tile-stats"><div><strong id="findingsOpenCount">–</strong>open findings</div></div>
+    </a>
+  </div>
+
+  <h3 class="display-font tile-section-heading">Reports</h3>
+  <div class="grid" style="grid-template-columns: repeat(auto-fill, minmax(220px,1fr)); margin-bottom:1.5rem;">
+    <a class="tile" href="weekly-reports.html?project=" id="reportsTile">
+      <div class="tile-icon">📋</div>
+      <div class="tile-name">Weekly Reports</div>
+      <div class="tile-stats"><div><strong id="reportCount">–</strong>reports logged</div></div>
+    </a>
+    <a class="tile" href="monthly-reports.html?project=" id="monthlyReportsTile">
+      <div class="tile-icon">🗓️</div>
+      <div class="tile-name">Monthly Reports</div>
+      <div class="tile-stats"><div><strong id="monthlyReportCount">–</strong>generated</div></div>
+    </a>
+    <a class="tile" href="weather-report.html?id=" id="weatherReportTile">
+      <div class="tile-icon">🌦️</div>
+      <div class="tile-name">Weather Report</div>
+      <div class="tile-stats"><div>Lost time by condition, over a period</div></div>
+    </a>
+    <a class="tile" href="site-diary.html?project=" id="siteDiaryTile">
+      <div class="tile-icon">📓</div>
+      <div class="tile-name">Site Diary</div>
+      <div class="tile-stats"><div>Day-to-day notes from the contractor team</div></div>
+    </a>
+    <a class="tile" href="site-meeting-notes.html?project=" id="siteMeetingNotesTile">
+      <div class="tile-icon">🗒️</div>
+      <div class="tile-name">Meeting Notes</div>
+      <div class="tile-stats"><div>Site meetings and their follow-up actions</div></div>
+    </a>
+  </div>
+
+  <h3 class="display-font tile-section-heading">Commercial &amp; Admin</h3>
+  <div class="grid" style="grid-template-columns: repeat(auto-fill, minmax(220px,1fr)); margin-bottom:2rem;">
+    <a class="tile" href="commercials.html?project=" id="commercialsTile">
+      <div class="tile-icon">💷</div>
+      <div class="tile-name">Commercials</div>
+      <div class="tile-stats"><div><strong id="commercialsPendingCount">–</strong>pending review</div></div>
+    </a>
+    <a class="tile" href="commercial-dashboard.html?project=" id="commercialModuleTile" style="display:none;">
+      <div class="tile-icon">🧾</div>
+      <div class="tile-name">Dayworks &amp; Variations</div>
+      <div class="tile-stats"><div><strong id="commercialAwaitingCount">–</strong>awaiting approval</div></div>
     </a>
     <a class="tile" href="rfis.html?project=" id="rfisTile">
       <div class="tile-icon">❓</div>
@@ -162,16 +207,6 @@
       <div class="tile-name">Companies</div>
       <div class="tile-stats"><div>Invite and manage the companies on this job</div></div>
     </a>
-    <a class="tile" href="site-diary.html?project=" id="siteDiaryTile">
-      <div class="tile-icon">📓</div>
-      <div class="tile-name">Site Diary</div>
-      <div class="tile-stats"><div>Day-to-day notes from the contractor team</div></div>
-    </a>
-    <a class="tile" href="site-meeting-notes.html?project=" id="siteMeetingNotesTile">
-      <div class="tile-icon">🗒️</div>
-      <div class="tile-name">Meeting Notes</div>
-      <div class="tile-stats"><div>Site meetings and their follow-up actions</div></div>
-    </a>
     <a class="tile" href="drawings.html?project=" id="drawingsTile">
       <div class="tile-icon">📐</div>
       <div class="tile-name">Drawings &amp; Layouts</div>
@@ -181,11 +216,6 @@
       <div class="tile-icon">🗂️</div>
       <div class="tile-name">Documents</div>
       <div class="tile-stats"><div><strong id="documentsCount">–</strong>documents</div></div>
-    </a>
-    <a class="tile" href="programme.html?project=" id="programmeTile">
-      <div class="tile-icon">📅</div>
-      <div class="tile-name">Programme</div>
-      <div class="tile-stats"><div><strong id="programmeActivitiesCount">–</strong>activities</div></div>
     </a>
   </div>
 
@@ -338,8 +368,8 @@
 </div>
 
 <script type="module">
-  import { supabase } from "./js/supabase-client.js?v=6be851da9e";
-  import { requireAuth, renderHeader, getParam, escapeHtml, formatDate, formatDateTime, showError, clearError, RAG_LABEL, renderProgressBlock, geocodePostcode, generateMissingPlots, EXTERNAL_WORKS_TAG, BUILD_MILESTONES, externalWorksStale, externalWorksShareSet, externalWorksSuggestions, EXTERNAL_WORKS_STALE_DAYS, historyActorName, normalisedPackageShare, monthStartISO, getProjectControlSummary, getAttentionActions, getMemberEmailMap, CONTROL_LEVEL_BADGE, ACTION_PRIORITY_LABEL, ACTION_PRIORITY_BADGE, ACTION_STATUS_LABEL, ACTION_STATUS_BADGE, ACTION_DUE_LABEL, ACTION_DUE_BADGE, isFindingOutstanding, categoriseSnag, isSnagOutstanding, getProjectPlotReadiness, getMyCommercialRole, commercialCapabilities, getMyToolboxTalkRole, toolboxTalkCapabilities, getModuleRolesCatalog, getProjectModuleRoles, setProjectModuleRole, getCommercialOwnerAccessUserIds, getActiveProgramme, listProgrammeActivities, computeProgrammeComplete, countableProgrammeActivities, describeProgrammeActivityCounting, programmeCountingNote, siteUnitsSummaryFromCounts } from "./js/app.js?v=6be851da9e";
+  import { supabase } from "./js/supabase-client.js?v=798423e407";
+  import { requireAuth, renderHeader, getParam, escapeHtml, formatDate, formatDateTime, showError, clearError, RAG_LABEL, renderProgressBlock, geocodePostcode, generateMissingPlots, EXTERNAL_WORKS_TAG, BUILD_MILESTONES, externalWorksStale, externalWorksShareSet, externalWorksSuggestions, EXTERNAL_WORKS_STALE_DAYS, historyActorName, normalisedPackageShare, monthStartISO, getProjectControlSummary, getAttentionActions, getMemberEmailMap, CONTROL_LEVEL_BADGE, ACTION_PRIORITY_LABEL, ACTION_PRIORITY_BADGE, ACTION_STATUS_LABEL, ACTION_STATUS_BADGE, ACTION_DUE_LABEL, ACTION_DUE_BADGE, isFindingOutstanding, categoriseSnag, isSnagOutstanding, getProjectPlotReadiness, getMyCommercialRole, commercialCapabilities, getMyToolboxTalkRole, toolboxTalkCapabilities, getModuleRolesCatalog, getProjectModuleRoles, setProjectModuleRole, getCommercialOwnerAccessUserIds, getActiveProgramme, listProgrammeActivities, computeProgrammeComplete, countableProgrammeActivities, describeProgrammeActivityCounting, programmeCountingNote, siteUnitsSummaryFromCounts } from "./js/app.js?v=798423e407";
 
   await requireAuth();
   const projectId = getParam("id");
@@ -981,41 +1011,34 @@
         ["Overdue Programme", overdueProgramme, overdueProgramme > 0 ? "var(--red)" : "var(--ink)"],
         ["Programme Forecast Late", forecastLateProgramme, forecastLateProgramme > 0 ? "var(--amber)" : "var(--ink)"],
       ];
+
+      // PR3 (tidy the project page): these plot-readiness cards (Not
+      // Ready/At Risk/Ready/Handed Over) used to render in their own
+      // separately-headed "Plot Summary" sub-section — same totals-bar
+      // styling, directly underneath, for data that's really one
+      // picture of the project, not a second thing to label. Appended
+      // into this one bar instead, still always neutral-toned (P16: a
+      // plot being Not Ready is normal lifecycle state, never a red/
+      // amber exception like the cards above) — Plot Handovers remains
+      // the authoritative place to actually inspect any of these.
+      if (plotReadinessRows.length) {
+        const plotCounts = { not_ready: 0, at_risk: 0, ready: 0, handed_over: 0, restricted: 0 };
+        plotReadinessRows.forEach((r) => { if (r.readiness.status in plotCounts) plotCounts[r.readiness.status]++; });
+        cards.push(
+          ["Not Ready", plotCounts.not_ready, "var(--ink)"],
+          ["At Risk", plotCounts.at_risk, "var(--ink)"],
+          ["Ready", plotCounts.ready, "var(--ink)"],
+          ["Handed Over", plotCounts.handed_over, "var(--ink)"],
+        );
+        if (plotCounts.restricted > 0) cards.push(["Restricted", plotCounts.restricted, "var(--ink)"]);
+      }
+
       document.getElementById("controlTotalsBar").innerHTML = cards.map(([label, value, color]) => `
         <div class="totals-box">
           <div class="totals-label">${escapeHtml(label)}</div>
           <div class="totals-value" style="color:${color};">${value}</div>
         </div>
       `).join("");
-
-      // Plot Summary (P16 refinement) — a plot being NOT READY is normal
-      // lifecycle state, not an exception (a plot can genuinely take
-      // months to progress toward handover). Deliberately rendered as
-      // its own neutral-toned, separately-labelled row — never red/
-      // amber like the true exception cards above — and shown alongside
-      // Ready/Handed Over for a genuine, balanced picture rather than
-      // cherry-picking only the "bad" numbers. Plot Handovers remains
-      // the authoritative place to actually inspect any of these.
-      if (plotReadinessRows.length) {
-        const plotCounts = { not_ready: 0, at_risk: 0, ready: 0, handed_over: 0, restricted: 0 };
-        plotReadinessRows.forEach((r) => { if (r.readiness.status in plotCounts) plotCounts[r.readiness.status]++; });
-        const plotCards = [
-          ["Not Ready", plotCounts.not_ready],
-          ["At Risk", plotCounts.at_risk],
-          ["Ready", plotCounts.ready],
-          ["Handed Over", plotCounts.handed_over],
-        ];
-        if (plotCounts.restricted > 0) plotCards.push(["Restricted", plotCounts.restricted]);
-        document.getElementById("plotSummaryWrap").style.display = "block";
-        document.getElementById("plotSummaryTotalsBar").innerHTML = plotCards.map(([label, value]) => `
-          <div class="totals-box">
-            <div class="totals-label">${escapeHtml(label)}</div>
-            <div class="totals-value" style="color:var(--ink);">${value}</div>
-          </div>
-        `).join("");
-      } else {
-        document.getElementById("plotSummaryWrap").style.display = "none";
-      }
 
       document.getElementById("controlAttentionEmpty").style.display = attention.length ? "none" : "block";
       document.getElementById("controlAttentionRows").innerHTML = attention.map((a) => {
@@ -1071,6 +1094,15 @@
     document.getElementById("controlCard").style.display = "none";
     document.getElementById("detailsCard").style.display = "none";
     document.getElementById("collaboratorsCard").style.display = "none";
+    // PR3 (tidy the project page): every tile the Progress section
+    // holds (Plot Handovers/Site Progress Report/Programme) is
+    // editor-only, so the whole section — heading included — is
+    // hidden as one unit (each tile inside it hidden too, same as
+    // before, for any code/test that checks a tile's own display
+    // directly) rather than leaving its heading floating over
+    // nothing. The other three sections each keep at least one tile
+    // for a snagging-only member, so they stay visible.
+    document.getElementById("progressSectionWrap").style.display = "none";
     ["reportsTile", "monthlyReportsTile", "plotHandoversTile", "siteProgressReportTile", "weatherReportTile", "hsAuditsTile", "commercialsTile", "commercialModuleTile", "toolboxTalksTile", "drawingsTile", "actionsTile", "inspectionsTile", "rfisTile", "queriesTile", "programmeTile", "companiesTile"].forEach((id) => {
       document.getElementById(id).style.display = "none";
     });
@@ -1089,8 +1121,16 @@
       const caps = commercialCapabilities(role);
       if (!caps.canView) return;
       document.getElementById("commercialModuleTile").style.display = "block";
-      const { count } = await supabase.from("commercial_events").select("id", { count: "exact", head: true }).eq("project_id", projectId).eq("status", "submitted");
+      // Review fix (PR3): mute only when the module has NO records at
+      // all, not when nothing happens to be awaiting approval right
+      // now — a site with 40 already-approved Dayworks and nothing
+      // currently pending shouldn't look empty.
+      const [{ count }, { count: totalCount }] = await Promise.all([
+        supabase.from("commercial_events").select("id", { count: "exact", head: true }).eq("project_id", projectId).eq("status", "submitted"),
+        supabase.from("commercial_events").select("id", { count: "exact", head: true }).eq("project_id", projectId),
+      ]);
       document.getElementById("commercialAwaitingCount").textContent = count ?? 0;
+      muteTileIfEmpty("commercialModuleTile", (totalCount ?? 0) === 0);
     } catch {
       // A failed permission check must never surface as a page error —
       // it just means the tile stays hidden, same as "no grant".
@@ -1104,8 +1144,15 @@
       const caps = toolboxTalkCapabilities(role);
       if (!caps.canView) return;
       document.getElementById("toolboxTalksTile").style.display = "block";
-      const { count } = await supabase.from("toolbox_talks").select("id", { count: "exact", head: true }).eq("project_id", projectId).eq("status", "in_progress");
+      // Review fix (PR3): same reasoning as loadCommercialModuleTile()
+      // above — mute only when there are NO talks at all, not when
+      // none happens to be in progress right now.
+      const [{ count }, { count: totalCount }] = await Promise.all([
+        supabase.from("toolbox_talks").select("id", { count: "exact", head: true }).eq("project_id", projectId).eq("status", "in_progress"),
+        supabase.from("toolbox_talks").select("id", { count: "exact", head: true }).eq("project_id", projectId),
+      ]);
       document.getElementById("toolboxTalksInProgressCount").textContent = count ?? 0;
+      muteTileIfEmpty("toolboxTalksTile", (totalCount ?? 0) === 0);
     } catch {
       // Tile stays hidden — same reasoning as loadCommercialModuleTile().
     }
@@ -1130,6 +1177,7 @@
       // this page are drawn from the one real population.
       const programmeActivities = programme ? await listProgrammeActivities(programme.id) : [];
       document.getElementById("programmeActivitiesCount").textContent = programmeActivities.length;
+      muteTileIfEmpty("programmeTile", programmeActivities.length === 0);
       if (!programme) return;
       const pct = computeProgrammeComplete(programmeActivities);
       if (pct === null) return;
@@ -1230,6 +1278,34 @@
     document.getElementById("queriesOpenCount").textContent = (queries || []).filter(q => q.status !== "closed").length;
     document.getElementById("documentsCount").textContent = documentsCount ?? 0;
     updateGeneratePlotsButton();
+
+    // PR3 (tidy the project page): a tile stays a normal, clickable
+    // link either way — this only quietens one that's genuinely got
+    // nothing in it yet, so a glance at the page shows where there's
+    // real content at a glance. Tiles with no single "is this empty"
+    // number (Site Progress Report, Weather Report, Site Diary,
+    // Meeting Notes, Companies) are left alone; Programme and the
+    // role-gated tiles (Toolbox Talks, Dayworks & Variations) set
+    // their own muting in their own loaders below, once their own
+    // count is known (loadProgrammeComplete()'s own activities fetch
+    // is async, so it can't be muted here alongside everything else
+    // the Promise.all above already resolved).
+    muteTileIfEmpty("reportsTile", (reportCount ?? 0) === 0);
+    muteTileIfEmpty("monthlyReportsTile", (monthlyReportCount ?? 0) === 0);
+    muteTileIfEmpty("snaggingTile", !(snags || []).length);
+    muteTileIfEmpty("plotHandoversTile", plotsCount === 0);
+    muteTileIfEmpty("commercialsTile", !(commercials || []).length);
+    muteTileIfEmpty("drawingsTile", (drawingsCount ?? 0) === 0);
+    muteTileIfEmpty("hsAuditsTile", !(hsAudits || []).length);
+    muteTileIfEmpty("actionsTile", !(actions || []).length);
+    muteTileIfEmpty("inspectionsTile", !(findings || []).length);
+    muteTileIfEmpty("rfisTile", !(rfis || []).length);
+    muteTileIfEmpty("queriesTile", !(queries || []).length);
+    muteTileIfEmpty("documentsTile", (documentsCount ?? 0) === 0);
+  }
+
+  function muteTileIfEmpty(tileId, isEmpty) {
+    document.getElementById(tileId)?.classList.toggle("tile-empty", Boolean(isEmpty));
   }
 
   load();

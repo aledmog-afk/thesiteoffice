@@ -3,12 +3,12 @@
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
-<script src="js/theme-init.js?v=6be851da9e"></script>
+<script src="js/theme-init.js?v=798423e407"></script>
 <link rel="icon" type="image/svg+xml" href="favicon.svg">
 <title>Variation – The Site Office</title>
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link href="https://fonts.googleapis.com/css2?family=Barlow+Condensed:wght@600;700;800&family=Barlow:wght@400;500;600&display=swap" rel="stylesheet">
-<link rel="stylesheet" href="css/app.css?v=6be851da9e">
+<link rel="stylesheet" href="css/app.css?v=798423e407">
 </head>
 <body>
 <div id="site-header"></div>
@@ -228,8 +228,8 @@
 </div>
 
 <script type="module">
-  import { supabase } from "./js/supabase-client.js?v=6be851da9e";
-  import { requireAuth, renderHeader, getParam, escapeHtml, formatDate, showCommercialError, clearError, getMyCommercialRole, commercialCapabilities, getCommercialEventView, createVariation, getVariation, updateVariation, listEligibleDayworksForLinking, getLinkedDayworks, linkDaywork, unlinkDaywork, getCommercialLineItems, addCommercialLineItem, deleteCommercialLineItem, getCommercialEvidence, addCommercialEvidencePhoto, removeCommercialEvidenceLink, getCommercialSignatures, submitCommercialEvent, approveCommercialEvent, rejectCommercialEvent, reopenCommercialEvent, previewLineTotal, previewVariationTotal, formatCommercialGBP, getMemberEmailMap, getDocumentFileUrl, todayISO, comparePlotNumbers, COMMERCIAL_STATUS_LABEL, COMMERCIAL_STATUS_BADGE, COMMERCIAL_LINE_TYPES, COMMERCIAL_LINE_TYPE_LABEL, generateCommercialEventPdfBlob, saveFileToDevice, deviceSaveStatusLabel, getCommercialApprovalRequests, requestCommercialApproval, revokeCommercialApprovalRequest, buildCommercialApprovalUrl, COMMERCIAL_APPROVAL_STATUS_LABEL, COMMERCIAL_APPROVAL_STATUS_BADGE } from "./js/app.js?v=6be851da9e";
+  import { supabase } from "./js/supabase-client.js?v=798423e407";
+  import { requireAuth, renderHeader, getParam, escapeHtml, formatDate, showCommercialError, clearError, getMyCommercialRole, commercialCapabilities, getCommercialEventView, createVariation, getVariation, updateVariation, listEligibleDayworksForLinking, getLinkedDayworks, linkDaywork, unlinkDaywork, getCommercialLineItems, addCommercialLineItem, deleteCommercialLineItem, getCommercialEvidence, addCommercialEvidencePhoto, removeCommercialEvidenceLink, getCommercialSignatures, submitCommercialEvent, approveCommercialEvent, rejectCommercialEvent, reopenCommercialEvent, previewLineTotal, previewVariationTotal, formatCommercialGBP, getMemberEmailMap, getDocumentFileUrl, todayISO, comparePlotNumbers, COMMERCIAL_STATUS_LABEL, COMMERCIAL_STATUS_BADGE, COMMERCIAL_LINE_TYPES, COMMERCIAL_LINE_TYPE_LABEL, generateCommercialEventPdfBlob, saveFileToDevice, deviceSaveStatusLabel, getCommercialApprovalRequests, requestCommercialApproval, revokeCommercialApprovalRequest, buildCommercialApprovalUrl, COMMERCIAL_APPROVAL_STATUS_LABEL, COMMERCIAL_APPROVAL_STATUS_BADGE } from "./js/app.js?v=798423e407";
 
   await requireAuth();
   const eventId = getParam("id");
