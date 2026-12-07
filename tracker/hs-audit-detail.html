@@ -140,8 +140,9 @@
         const patch = { status: newStatus };
         if (newStatus !== "non_compliant") patch.severity = null;
         clearError(errorBox);
-        const { error } = await supabase.from("hs_audit_items").update(patch).eq("id", item.id);
+        const { data, error } = await supabase.from("hs_audit_items").update(patch).eq("id", item.id).select();
         if (error) { showError(errorBox, error); return; }
+        if (!data || !data.length) { showError(errorBox, { message: "Couldn't save that status change — the update didn't take effect." }); return; }
         Object.assign(item, patch);
         renderChecklist();
       });
@@ -151,8 +152,9 @@
         const item = items.find((i) => i.id === sel.dataset.itemId);
         const newSeverity = sel.value || null;
         clearError(errorBox);
-        const { error } = await supabase.from("hs_audit_items").update({ severity: newSeverity }).eq("id", item.id);
+        const { data, error } = await supabase.from("hs_audit_items").update({ severity: newSeverity }).eq("id", item.id).select();
         if (error) { showError(errorBox, error); return; }
+        if (!data || !data.length) { showError(errorBox, { message: "Couldn't save that severity change — the update didn't take effect." }); return; }
         item.severity = newSeverity;
         sel.className = `status-select ${newSeverity ? HS_SEVERITY_BADGE[newSeverity] : ""}`;
       });

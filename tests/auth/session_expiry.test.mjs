@@ -116,6 +116,45 @@ test("showError(): a raw RLS/check-constraint/foreign-key error is translated, n
   assert.equal(net.textContent, "Network error — please check your connection and try again.");
 });
 
+// Review fix on PR4 follow-up: the network check used to be a bare
+// /network/i, which swallowed any ordinary error that happens to
+// mention the word "network" (e.g. a column or feature actually named
+// that) into the generic "check your connection" message, hiding the
+// real problem. Narrowed to the specific phrases a real network
+// failure actually produces.
+test("friendlyDbErrorMessage(): an ordinary error that merely mentions the word 'network' shows its real message, not the generic network-error one", async () => {
+  const window = { location: { href: "" } };
+  const supabase = { auth: { getSession: async () => ({ data: { session: null } }) } };
+  const showError = loadShowError(window, supabase);
+
+  const el = fakeEl();
+  showError(el, { message: "The network_zone column is required for this site." });
+  assert.equal(el.textContent, "The network_zone column is required for this site.");
+
+  const el2 = fakeEl();
+  showError(el2, { message: "This project already has a network diagram attached." });
+  assert.equal(el2.textContent, "This project already has a network diagram attached.");
+});
+
+test("friendlyDbErrorMessage(): real network failures (fetch failure, NetworkError, a dropped request, Chrome's net:: codes) are still caught", async () => {
+  const window = { location: { href: "" } };
+  const supabase = { auth: { getSession: async () => ({ data: { session: null } }) } };
+  const showError = loadShowError(window, supabase);
+  const expected = "Network error — please check your connection and try again.";
+
+  for (const message of [
+    "Failed to fetch",
+    "NetworkError when attempting to fetch resource.",
+    "network request failed",
+    "Network error",
+    "net::ERR_INTERNET_DISCONNECTED",
+  ]) {
+    const el = fakeEl();
+    showError(el, { message });
+    assert.equal(el.textContent, expected, `expected "${message}" to be treated as a network error`);
+  }
+});
+
 // Review fix on PR1: a foreign key error has two very different real
 // causes with the same "violates foreign key constraint" phrase —
 // inserting/updating a row that points at something that doesn't
