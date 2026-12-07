@@ -224,6 +224,11 @@ textarea { resize: vertical; min-height: 5em; }
   transition: box-shadow 0.15s, border-color 0.15s;
 }
 .tile:hover { box-shadow: 0 4px 16px rgba(0,0,0,0.07); border-color: var(--amber); }
+/* PR3 (tidy the project page): a tile whose own stats are genuinely
+   all zero (nothing logged there yet) — still a normal, clickable
+   tile, just visually quieter than one with real content. */
+.tile-empty { opacity: 0.55; }
+.tile-empty:hover { opacity: 0.85; }
 .tile-name { font-family: var(--font-display); font-size: 1.25rem; font-weight: 700; margin-bottom: 0.3rem; }
 .tile-meta { color: var(--ink-soft); font-size: 0.83rem; margin-bottom: 0.8rem; }
 .tile-stats { display: flex; gap: 1.2rem; font-size: 0.8rem; color: var(--ink-soft); }
@@ -360,6 +365,9 @@ a.link-unavailable { color: var(--ink-soft); cursor: default; text-decoration: n
    differs from the default stays inline on the element. */
 .display-font { font-family: var(--font-display); }
 .card-heading { font-family: var(--font-display); font-size: 1rem; margin-bottom: 1rem; }
+/* PR3 (tidy the project page): groups project.html's ~20 tiles into
+   named sections instead of one long unordered grid. */
+.tile-section-heading { font-size: 0.95rem; font-weight: 700; margin: 0 0 0.6rem; color: var(--ink-soft); }
 
 /* ─── LOGO SETTINGS ──────────────────────────────── */
 .logo-preview { max-width: 260px; max-height: 120px; object-fit: contain; border: 1px solid var(--rule); border-radius: 6px; padding: 0.8rem; background: var(--white); }
