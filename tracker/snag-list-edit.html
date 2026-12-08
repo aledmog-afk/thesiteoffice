@@ -3,12 +3,12 @@
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
-<script src="js/theme-init.js?v=962ae60148"></script>
+<script src="js/theme-init.js?v=90ae136dfd"></script>
 <link rel="icon" type="image/svg+xml" href="favicon.svg">
 <title>Snag List – The Site Office</title>
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link href="https://fonts.googleapis.com/css2?family=Barlow+Condensed:wght@600;700;800&family=Barlow:wght@400;500;600&display=swap" rel="stylesheet">
-<link rel="stylesheet" href="css/app.css?v=962ae60148">
+<link rel="stylesheet" href="css/app.css?v=90ae136dfd">
 </head>
 <body>
 <div id="site-header"></div>
@@ -24,6 +24,23 @@
       <button class="btn btn-danger btn-sm" id="deleteListBtn" style="display:none;">Delete List</button>
       <a class="btn btn-outline" id="viewLink" href="#" target="_blank">Download PDF</a>
       <button class="btn btn-amber" id="newSnagBtn">+ Add Item</button>
+    </div>
+  </div>
+
+  <!-- v114: free-text notes for the whole list, printed at the top of
+       the PDF. Editors get a textarea; everyone else reads the text (and
+       sees nothing at all when it's empty). The page only decides what to
+       offer — snag_lists' own update policy decides who can save. Hidden
+       entirely on a database without v114 (no notes column in the row). -->
+  <div class="card" id="notesCard" style="display:none; margin-bottom:1.5rem;">
+    <div id="notesError" class="error-box"></div>
+    <div class="field" style="margin-bottom:0;">
+      <label for="notesInput" id="notesLabel">General notes</label>
+      <textarea id="notesInput" rows="3" maxlength="10000" style="display:none;" placeholder="Anything that applies to the whole list, e.g. access arrangements, or what this snag round covers"></textarea>
+      <div id="notesReadOnly" style="display:none; white-space:pre-wrap; font-size:0.9rem;"></div>
+    </div>
+    <div class="btn-row" id="notesActions" style="display:none; margin-top:0.6rem;">
+      <button type="button" class="btn btn-amber btn-sm" id="saveNotesBtn">Save notes</button>
     </div>
   </div>
 
@@ -172,10 +189,10 @@
 <input type="file" id="completionPhotoInput" accept="image/*" style="display:none;">
 
 <script type="module">
-  import { supabase } from "./js/supabase-client.js?v=962ae60148";
-  import { requireAuth, fillSitePhotoImages, renderHeader, getParam, escapeHtml, formatDate, showError, clearError, uploadImage, todayISO, comparePlotNumbers, SNAG_PRIORITIES, SNAG_PRIORITY_LABEL, SNAG_PRIORITY_BADGE, SNAG_STATUS_LABEL, SNAG_STATUS_BADGE, SNAG_ROOMS, SNAG_TRADES, getOrgCustomTrades, addOrgCustomTrade, getOrgCustomSnagDescriptions, addOrgCustomSnagDescription, categoriseSnag, assignSnag, verifySnag, unverifySnag, completeSnagWithPhoto, closeSnagWithEvidence, submitSnagForReview, approveSnagReview, rejectSnagReview, getSnagPhotos, addSnagPhoto, deleteSnagPhoto, getSnagCompletionPhotoCounts, createActionFromSnag, ACTION_STATUS_LABEL, ACTION_STATUS_BADGE, saveFileToDevice, deviceSavePhotoFilename, deviceSaveStatusLabel, moveSnagItemsToPlot, getProjectDrawings, getSnagDrawingPin, getDrawing, createDrawingPin, DRAWING_STOREYS, getSitePhotoUrl } from "./js/app.js?v=962ae60148";
+  import { supabase } from "./js/supabase-client.js?v=90ae136dfd";
+  import { requireAuth, fillSitePhotoImages, renderHeader, getParam, escapeHtml, formatDate, showError, clearError, wireRowMenus, showSavedToast, uploadImage, todayISO, comparePlotNumbers, SNAG_PRIORITIES, SNAG_PRIORITY_LABEL, SNAG_PRIORITY_BADGE, SNAG_STATUS_LABEL, SNAG_STATUS_BADGE, SNAG_ROOMS, SNAG_TRADES, getOrgCustomTrades, addOrgCustomTrade, getOrgCustomSnagDescriptions, addOrgCustomSnagDescription, categoriseSnag, assignSnag, verifySnag, unverifySnag, completeSnagWithPhoto, closeSnagWithEvidence, submitSnagForReview, approveSnagReview, rejectSnagReview, getSnagPhotos, addSnagPhoto, deleteSnagPhoto, getSnagCompletionPhotoCounts, createActionFromSnag, ACTION_STATUS_LABEL, ACTION_STATUS_BADGE, saveFileToDevice, deviceSavePhotoFilename, deviceSaveStatusLabel, moveSnagItemsToPlot, getProjectDrawings, getSnagDrawingPin, getDrawing, createDrawingPin, DRAWING_STOREYS, getSitePhotoUrl } from "./js/app.js?v=90ae136dfd";
 
-  import { drawingCoversPlot, blockSnagLabel } from "./js/app.js?v=962ae60148";
+  import { drawingCoversPlot, blockSnagLabel } from "./js/app.js?v=90ae136dfd";
   await requireAuth();
   const listId = getParam("id");
   if (!listId) window.location.href = "dashboard.html";
@@ -906,9 +923,22 @@
   }
   window.rejectReview = rejectReview;
 
-  async function quickAssign(id, userId) {
-    try { await assignSnag(id, userId || null); loadSnags(); }
-    catch (err) { alert("Couldn't save that assignment: " + err.message); }
+  async function quickAssign(id, userId, skipToast) {
+    const previous = allSnags.find((s) => s.id === id)?.assigned_to || null;
+    try {
+      // skipToast only ever true for the Undo's own re-invocation —
+      // "previous" there is the assignee as it stands right now
+      // (whatever the earlier save set it to), so passing it as the
+      // guard is an optimistic-concurrency check: only revert if nobody
+      // else has since reassigned it.
+      const expectedCurrentUserId = skipToast ? previous : undefined;
+      await assignSnag(id, userId || null, expectedCurrentUserId);
+      loadSnags();
+      if (!skipToast) showSavedToast("Assignee saved.", () => quickAssign(id, previous, true));
+    }
+    catch (err) {
+      alert((skipToast ? "Couldn't undo — " : "Couldn't save that assignment: ") + err.message);
+    }
   }
   window.quickAssign = quickAssign;
 
@@ -1003,7 +1033,9 @@
 
   async function deleteSnag(id) {
     if (!confirm("Delete this snag item?")) return;
-    await supabase.from("snag_items").delete().eq("id", id);
+    clearError(errorBox);
+    const { error } = await supabase.from("snag_items").delete().eq("id", id);
+    if (error) { showError(errorBox, error); return; }
     loadSnags();
   }
   window.deleteSnag = deleteSnag;
@@ -1013,6 +1045,56 @@
   }
 
   const isEditor = () => myRole === "owner" || myRole === "collaborator";
+
+  // v114: General notes. Shown only when the row actually carries a notes
+  // column (a database without v114 hides it rather than failing on save).
+  const notesCard = document.getElementById("notesCard");
+  const notesInput = document.getElementById("notesInput");
+  const notesReadOnly = document.getElementById("notesReadOnly");
+  const notesActions = document.getElementById("notesActions");
+  const notesError = document.getElementById("notesError");
+  const saveNotesBtn = document.getElementById("saveNotesBtn");
+
+  function renderNotes() {
+    if (!snagList || !("notes" in snagList)) { notesCard.style.display = "none"; return; }
+    const current = snagList.notes || "";
+    if (isEditor()) {
+      notesInput.value = current;
+      notesInput.style.display = "block";
+      notesActions.style.display = "flex";
+      notesReadOnly.style.display = "none";
+      notesCard.style.display = "block";
+    } else if (current.trim()) {
+      notesReadOnly.textContent = current;
+      notesReadOnly.style.display = "block";
+      notesInput.style.display = "none";
+      notesActions.style.display = "none";
+      notesCard.style.display = "block";
+    } else {
+      notesCard.style.display = "none";
+    }
+  }
+
+  saveNotesBtn.addEventListener("click", async () => {
+    clearError(notesError);
+    const value = notesInput.value.trim();
+    saveNotesBtn.disabled = true;
+    try {
+      const { data, error } = await supabase.from("snag_lists").update({ notes: value || null }).eq("id", listId).select();
+      if (error) { showError(notesError, error); return; }
+      if (!data || !data.length) {
+        showError(notesError, { message: "Your notes weren't saved. You may not have permission to edit this list." });
+        return;
+      }
+      snagList.notes = data[0].notes || null;
+      notesInput.value = snagList.notes || "";
+      showSavedToast("Notes saved.");
+    } catch (err) {
+      showError(notesError, err);
+    } finally {
+      saveNotesBtn.disabled = false;
+    }
+  });
 
   // v52: the status cell's action set, entirely driven by the snag's
   // own current status — the database (snag_items_before_write()) is
@@ -1106,11 +1188,15 @@
           <button class="btn btn-outline btn-sm" onclick="editSnag('${s.id}')">Edit</button>
           ${!s.action_id ? `<button class="btn btn-outline btn-sm" onclick="quickCreateAction('${s.id}')">Create Action</button>` : ""}
           <button class="btn btn-outline btn-sm" onclick="toggleDelayFlag('${s.id}', ${s.delay_flag})">${s.delay_flag ? "Clear Flag" : "Flag Delay"}</button>
-          <button class="btn btn-danger btn-sm" onclick="deleteSnag('${s.id}')">Delete</button>
+          <span class="row-menu">
+            <button type="button" class="btn btn-outline btn-sm row-menu-btn" aria-label="More actions">⋯</button>
+            <span class="row-menu-list"><button type="button" class="danger" onclick="deleteSnag('${s.id}')">Delete</button></span>
+          </span>
         </td>
       </tr>
     `;
     }).join("");
+    wireRowMenus(document.getElementById("snagRows"));
     updateBulkBar();
   }
 
@@ -1234,6 +1320,7 @@
     ]);
     members = memberRows || [];
     myRole = role;
+    renderNotes();
     assignedToSelect.innerHTML = `<option value="">Unassigned</option>` +
       members.map((m) => `<option value="${m.user_id}">${escapeHtml(m.email)}</option>`).join("");
     document.getElementById("bulkAssignSelect").innerHTML = `<option value="">Unassigned</option>` +

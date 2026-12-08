@@ -20312,3 +20312,66 @@ create trigger trg_snag_items_plot_tag_check
 
 alter table public.drawings drop constraint if exists drawings_storey_check;
 alter table public.drawings add constraint drawings_storey_check check (storey in ('GF', 'FF', 'SF', 'TF', '4F'));
+
+-- ============================================================
+-- v114 ADDITIONS — Snag lists: a free-text "General notes" field.
+-- See sql/migrations/v114_snag_list_notes.sql for the rationale
+-- (no policy or trigger change) and the same block as a standalone,
+-- reviewable file — byte-identical here from the first statement on.
+-- ============================================================
+
+alter table public.snag_lists add column if not exists notes text;
+do $$
+begin
+  if not exists (
+    select 1 from pg_constraint
+    where conrelid = 'public.snag_lists'::regclass and conname = 'snag_lists_notes_length_check'
+  ) then
+    alter table public.snag_lists add constraint snag_lists_notes_length_check check (notes is null or char_length(notes) <= 10000);
+  end if;
+end $$;
+
+-- ============================================================
+-- v115 ADDITIONS — audit_log made append-only at the privilege layer:
+-- table grants cut to SELECT-for-authenticated, plus a trigger that
+-- refuses UPDATE/DELETE/TRUNCATE (except the ON DELETE SET NULL link
+-- clearing). See sql/migrations/v115_audit_log_lockdown.sql for the
+-- rationale and the same block as a standalone, reviewable file —
+-- byte-identical here from the first statement on.
+-- ============================================================
+
+revoke all on table public.audit_log from anon, authenticated;
+grant select on table public.audit_log to authenticated;
+
+create or replace function public.audit_log_append_only()
+returns trigger
+language plpgsql
+set search_path = public, pg_catalog
+as $$
+begin
+  if TG_OP = 'UPDATE' then
+    if (to_jsonb(new) - 'org_id' - 'project_id' - 'user_id')
+         = (to_jsonb(old) - 'org_id' - 'project_id' - 'user_id')
+       and (new.org_id is null or new.org_id is not distinct from old.org_id)
+       and (new.project_id is null or new.project_id is not distinct from old.project_id)
+       and (new.user_id is null or new.user_id is not distinct from old.user_id)
+    then
+      return new;
+    end if;
+  end if;
+  raise exception 'audit_log is append-only: % is not allowed', TG_OP
+    using errcode = '42501';
+end;
+$$;
+
+revoke all on function public.audit_log_append_only() from public, anon, authenticated;
+
+drop trigger if exists trg_guard_audit_log_append_only on public.audit_log;
+create trigger trg_guard_audit_log_append_only
+  before update or delete on public.audit_log
+  for each row execute function public.audit_log_append_only();
+
+drop trigger if exists trg_guard_audit_log_no_truncate on public.audit_log;
+create trigger trg_guard_audit_log_no_truncate
+  before truncate on public.audit_log
+  for each statement execute function public.audit_log_append_only();

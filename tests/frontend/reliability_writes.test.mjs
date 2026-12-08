@@ -34,12 +34,16 @@ function makeSupabase({ gateUpdateShouldFail = false } = {}) {
         update(payload) {
           calls.push({ table, op: "update", payload });
           return {
-            eq: async () => {
-              if (table === "quality_gates" && gateUpdateShouldFail) {
-                return { error: { message: "network error saving gate" }, data: null };
-              }
-              if (table === "quality_gates" && payload.status) gate.status = payload.status;
-              return { error: null, data: null };
+            eq() {
+              return {
+                select: async () => {
+                  if (table === "quality_gates" && gateUpdateShouldFail) {
+                    return { error: { message: "network error saving gate" }, data: null };
+                  }
+                  if (table === "quality_gates" && payload.status) gate.status = payload.status;
+                  return { error: null, data: table === "quality_gates" ? [{ ...gate }] : [] };
+                },
+              };
             },
           };
         },

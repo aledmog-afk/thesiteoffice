@@ -3,12 +3,12 @@
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
-<script src="js/theme-init.js?v=962ae60148"></script>
+<script src="js/theme-init.js?v=90ae136dfd"></script>
 <link rel="icon" type="image/svg+xml" href="favicon.svg">
 <title>My Diary – The Site Office</title>
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link href="https://fonts.googleapis.com/css2?family=Barlow+Condensed:wght@600;700;800&family=Barlow:wght@400;500;600&display=swap" rel="stylesheet">
-<link rel="stylesheet" href="css/app.css?v=962ae60148">
+<link rel="stylesheet" href="css/app.css?v=90ae136dfd">
 </head>
 <body>
 <div id="site-header"></div>
@@ -61,8 +61,8 @@
 </div>
 
 <script type="module">
-  import { supabase } from "./js/supabase-client.js?v=962ae60148";
-  import { requireAuth, renderHeader, escapeHtml, formatDate, showError, clearError, getMyDiaryEntries, createDiaryEntry, updateDiaryEntry, deleteDiaryEntry, uploadPhoto, getSitePhotoUrls, getActionsForDiaryEntry, createAction } from "./js/app.js?v=962ae60148";
+  import { supabase } from "./js/supabase-client.js?v=90ae136dfd";
+  import { requireAuth, renderHeader, escapeHtml, formatDate, showError, clearError, wireRowMenus, getMyDiaryEntries, createDiaryEntry, updateDiaryEntry, deleteDiaryEntry, uploadPhoto, getSitePhotoUrls, getActionsForDiaryEntry, createAction } from "./js/app.js?v=90ae136dfd";
 
   const me = await requireAuth();
   renderHeader([{ label: "Dashboard", href: "dashboard.html" }, { label: "My Diary" }]);
@@ -151,7 +151,10 @@
           </div>
           <div class="btn-row">
             <button type="button" class="btn btn-outline btn-sm" data-edit="${e.id}">Edit</button>
-            <button type="button" class="btn btn-outline btn-sm" data-delete="${e.id}">Delete</button>
+            <span class="row-menu">
+              <button type="button" class="btn btn-outline btn-sm row-menu-btn" aria-label="More actions">⋯</button>
+              <span class="row-menu-list"><button type="button" class="danger" data-delete="${e.id}">Delete</button></span>
+            </span>
           </div>
         </div>
         ${e.body ? `<p style="margin-top:0.5rem;">${escapeHtml(e.body)}</p>` : ""}
@@ -169,6 +172,7 @@
       </div>`;
     }));
     document.getElementById("entryList").innerHTML = rows.join("");
+    wireRowMenus(document.getElementById("entryList"));
 
     for (const e of entries) {
       if ((e.photos || []).length) {

@@ -3,12 +3,12 @@
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
-<script src="js/theme-init.js?v=962ae60148"></script>
+<script src="js/theme-init.js?v=90ae136dfd"></script>
 <link rel="icon" type="image/svg+xml" href="favicon.svg">
 <title>Help – The Site Office</title>
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link href="https://fonts.googleapis.com/css2?family=Barlow+Condensed:wght@600;700;800&family=Barlow:wght@400;500;600&display=swap" rel="stylesheet">
-<link rel="stylesheet" href="css/app.css?v=962ae60148">
+<link rel="stylesheet" href="css/app.css?v=90ae136dfd">
 <style>
   .glossary-term { font-weight: 700; margin-bottom: 0.2rem; }
   .glossary-def { margin: 0; }
@@ -67,7 +67,7 @@
     </div>
     <div class="glossary-row">
       <div class="glossary-term">"Counts?" column (Programme)</div>
-      <p class="glossary-def hint">Whether a programme row is counted when working out overall % complete. It's unticked automatically when a row's own span covers 90% or more of the whole programme — a sign it's acting as a summary/rollup bar even if it isn't explicitly marked "Summary" (e.g. a phase heading), so it isn't counted twice alongside the detailed rows underneath it. Milestones are exempt from this 90% rule — they're never auto-unticked by it, whatever their span. A cancelled row, or one explicitly marked "Summary", is simply left out of the % entirely regardless of this tick. Anyone can also tick or untick any other row by hand, if it should or shouldn't be included.</p>
+      <p class="glossary-def hint">Whether a programme row is counted when working out overall % complete. It's unticked automatically for a cancelled row, or a "Summary" row (one that just rolls up other rows, e.g. a phase heading) so it isn't counted twice alongside the detailed rows underneath it — but anyone can also tick or untick any row by hand, for either reason, if it should or shouldn't be included.</p>
     </div>
     <div class="glossary-row">
       <div class="glossary-term">Planned / Forecast / Actual (Programme)</div>
@@ -129,7 +129,7 @@
 </div>
 
 <script type="module">
-  import { requireAuth, renderHeader } from "./js/app.js?v=962ae60148";
+  import { requireAuth, renderHeader } from "./js/app.js?v=90ae136dfd";
   await requireAuth();
   renderHeader([{ label: "Help" }]);
 </script>

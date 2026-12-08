@@ -70,6 +70,7 @@ test("reset-password.html: no recovery session -> shows an invalid/expired state
   };
   const { document } = await runPage(RESET_HTML, extractScript(RESET_HTML), {
     __url: "https://example.com/reset-password.html",
+    checkPasswordBreached: async () => ({ status: "ok" }),
     supabase,
     showError: (el, err) => { el.textContent = (err && err.message) || String(err); el.style.display = "block"; },
     clearError: (el) => { el.textContent = ""; el.style.display = "none"; },
@@ -91,6 +92,7 @@ test("reset-password.html: a real PASSWORD_RECOVERY session activates the form a
   };
   const { document, window } = await runPage(RESET_HTML, extractScript(RESET_HTML), {
     __url: "https://example.com/reset-password.html",
+    checkPasswordBreached: async () => ({ status: "ok" }),
     supabase,
     showError: (el, err) => { el.textContent = (err && err.message) || String(err); el.style.display = "block"; },
     clearError: (el) => { el.textContent = ""; el.style.display = "none"; },
@@ -118,14 +120,15 @@ test("reset-password.html: mismatched password/confirm is rejected before callin
   };
   const { document } = await runPage(RESET_HTML, extractScript(RESET_HTML), {
     __url: "https://example.com/reset-password.html",
+    checkPasswordBreached: async () => ({ status: "ok" }),
     supabase,
     showError: (el, err) => { el.textContent = (err && err.message) || String(err); el.style.display = "block"; },
     clearError: (el) => { el.textContent = ""; el.style.display = "none"; },
   });
   await wait(100);
 
-  document.getElementById("password").value = "passwordOne";
-  document.getElementById("confirmPassword").value = "passwordTwo";
+  document.getElementById("password").value = "passwordNumberOne";
+  document.getElementById("confirmPassword").value = "passwordNumberTwo";
   fireEvent(document.getElementById("resetForm"), "submit");
   await wait(30);
 

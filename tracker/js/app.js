@@ -1,4 +1,4 @@
-import { supabase } from "./supabase-client.js?v=962ae60148";
+import { supabase } from "./supabase-client.js?v=90ae136dfd";
 
 // ─── Pagination ─────────────────────────────────────────────────
 // PostgREST (Supabase's own query layer) caps a single response at
@@ -89,6 +89,51 @@ export function safeNextPage(raw, fallback = "dashboard.html") {
     current = decoded;
   }
   return /^[A-Za-z0-9_-]+\.html(?:[?#][^\s]*)?$/.test(raw) ? raw : fallback;
+}
+
+// Checks a password against Have I Been Pwned's "Pwned Passwords" list
+// using its k-anonymity range API: only the first 5 hex characters of the
+// password's SHA-1 are sent; the full hash and the password never leave
+// the browser, and the matching suffix is looked for locally. The
+// `Add-Padding` header makes the API pad each response with fake
+// zero-count rows so the response size doesn't hint at the prefix; those
+// rows are ignored here (count 0 is never a match).
+// Returns { status: "breached", count } | { status: "ok" } |
+// { status: "unchecked" }. "unchecked" (offline, blocked, timeout,
+// non-200, no Web Crypto) is deliberately NOT an error: the caller
+// decides, and the password pages fail open with a warning, because a
+// third-party outage must not lock people out of setting a password.
+// Client-side only: it does not stop someone calling the Auth API directly.
+export async function checkPasswordBreached(password, { fetchImpl = globalThis.fetch, timeoutMs = 5000 } = {}) {
+  try {
+    const digest = await globalThis.crypto.subtle.digest("SHA-1", new TextEncoder().encode(password));
+    const hex = Array.from(new Uint8Array(digest), (b) => b.toString(16).padStart(2, "0")).join("").toUpperCase();
+    const prefix = hex.slice(0, 5);
+    const suffix = hex.slice(5);
+    const controller = typeof AbortController !== "undefined" ? new AbortController() : null;
+    const timer = controller ? setTimeout(() => controller.abort(), timeoutMs) : null;
+    let res;
+    try {
+      res = await fetchImpl(`https://api.pwnedpasswords.com/range/${prefix}`, {
+        headers: { "Add-Padding": "true" },
+        signal: controller ? controller.signal : undefined,
+      });
+    } finally {
+      if (timer) clearTimeout(timer);
+    }
+    if (!res || !res.ok) return { status: "unchecked" };
+    const body = await res.text();
+    for (const line of body.split("\n")) {
+      const [lineSuffix, rawCount] = line.trim().split(":");
+      if (lineSuffix && lineSuffix.toUpperCase() === suffix) {
+        const count = parseInt(rawCount, 10) || 0;
+        if (count > 0) return { status: "breached", count };
+      }
+    }
+    return { status: "ok" };
+  } catch {
+    return { status: "unchecked" };
+  }
 }
 
 export function escapeHtml(str) {
@@ -222,6 +267,107 @@ export function friendlyDbErrorMessage(err) {
 export function clearError(el) {
   el.textContent = "";
   el.style.display = "none";
+}
+
+// ─── Row "More" menu ─────────────────────────────────────────────
+// Keeps Delete out of a plain row of buttons sitting right next to
+// Edit, where a misclick deletes instead of edits. Pages keep their
+// own onclick="..."/data-* attributes on the buttons inside — this
+// only toggles which menu is open. One open at a time; closes on an
+// outside click, Escape, or opening another menu.
+let rowMenuDocumentListenerBound = false;
+export function closeAllRowMenus() {
+  document.querySelectorAll(".row-menu.open").forEach((m) => {
+    m.classList.remove("open");
+    const list = m.querySelector(".row-menu-list");
+    if (list) { list.style.top = ""; list.style.bottom = ""; list.style.left = ""; list.style.right = ""; }
+  });
+}
+// Review fix: a plain CSS position (relative to the row-menu button)
+// got clipped inside a table — .table-wrap's own overflow-x: auto
+// clips the other axis too, hiding Delete. The menu is position:
+// fixed in CSS now, so this computes its real on-screen coordinates
+// from the button's own getBoundingClientRect(), opening upward near
+// the bottom of the viewport and flipping to the left if there's not
+// enough room on the right, so it's always fully visible regardless
+// of where its row sits.
+function positionRowMenuList(menu) {
+  const btn = menu.querySelector(".row-menu-btn");
+  const list = menu.querySelector(".row-menu-list");
+  if (!btn || !list) return;
+  const btnRect = btn.getBoundingClientRect();
+  const listRect = list.getBoundingClientRect();
+  const spaceBelow = window.innerHeight - btnRect.bottom;
+  if (spaceBelow < listRect.height && btnRect.top > listRect.height) {
+    list.style.bottom = `${window.innerHeight - btnRect.top + 4}px`;
+    list.style.top = "";
+  } else {
+    list.style.top = `${btnRect.bottom + 4}px`;
+    list.style.bottom = "";
+  }
+  let left;
+  if (window.innerWidth - btnRect.right >= listRect.width) {
+    left = btnRect.left; // room to open rightward from the button's own left edge
+  } else if (btnRect.right >= listRect.width) {
+    left = btnRect.right - listRect.width; // no room on the right — open leftward instead
+  } else {
+    left = Math.max(0, Math.min(btnRect.left, window.innerWidth - listRect.width)); // fits neither way — clamp on-screen
+  }
+  list.style.left = `${left}px`;
+  list.style.right = "auto";
+}
+export function wireRowMenus(container) {
+  container.querySelectorAll(".row-menu-btn").forEach((btn) => {
+    btn.addEventListener("click", (e) => {
+      e.stopPropagation();
+      const menu = btn.closest(".row-menu");
+      const wasOpen = menu.classList.contains("open");
+      closeAllRowMenus();
+      if (!wasOpen) {
+        menu.classList.add("open");
+        positionRowMenuList(menu);
+      }
+    });
+  });
+  if (!rowMenuDocumentListenerBound) {
+    rowMenuDocumentListenerBound = true;
+    document.addEventListener("click", closeAllRowMenus);
+    document.addEventListener("keydown", (e) => { if (e.key === "Escape") closeAllRowMenus(); });
+    // A fixed-position menu doesn't move with a scrolling ancestor
+    // (e.g. .table-wrap's own horizontal/vertical scroll) the way an
+    // absolutely-positioned one would have — closing on any scroll
+    // (capture: true, since an inner element's own scroll event never
+    // bubbles) avoids it visually detaching from its button.
+    document.addEventListener("scroll", closeAllRowMenus, true);
+    window.addEventListener("resize", closeAllRowMenus);
+  }
+}
+
+// ─── Saved/Undo toast ────────────────────────────────────────────
+// Feedback for the dropdowns that save the instant they change (snag
+// assignee, quality gate status, inspection finding status, ...) —
+// those used to save silently on success, with no visible sign the
+// change actually went through. Pass a fixed, non-interpolated
+// message (never raw user/DB text — this is set via innerHTML) and,
+// where the previous value can be restored, an undoFn that re-saves it.
+let activeSavedToastEl = null;
+let activeSavedToastTimer = null;
+export function showSavedToast(message, undoFn) {
+  if (activeSavedToastEl) activeSavedToastEl.remove();
+  if (activeSavedToastTimer) clearTimeout(activeSavedToastTimer);
+  const el = document.createElement("div");
+  el.className = "saved-toast";
+  el.innerHTML = `<span>${message}</span>${undoFn ? `<button type="button">Undo</button>` : ""}`;
+  document.body.appendChild(el);
+  activeSavedToastEl = el;
+  const dismiss = () => {
+    el.remove();
+    if (activeSavedToastEl === el) activeSavedToastEl = null;
+  };
+  if (undoFn) {
+    el.querySelector("button").addEventListener("click", () => { dismiss(); undoFn(); });
+  }
+  activeSavedToastTimer = setTimeout(dismiss, 6000);
 }
 
 // ─── Colour scheme (Settings → Appearance) ──────────────────────
@@ -1327,10 +1473,27 @@ export async function createFinding(inspectionId, projectId, { title, descriptio
   return data;
 }
 
-export async function updateFinding(findingId, fields) {
-  const { data, error } = await supabase.from("inspection_findings").update(fields).eq("id", findingId).select().single();
+// expectedCurrent is an optional { field: currentValue } guard — when
+// given, the update only "takes" if the row's live value for that
+// field still matches (optimistic concurrency, used by the Undo on a
+// finding-status toast; every other caller here omits it and keeps the
+// plain by-id update it always had).
+export async function updateFinding(findingId, fields, expectedCurrent = null) {
+  let query = supabase.from("inspection_findings").update(fields).eq("id", findingId);
+  if (!expectedCurrent) {
+    const { data, error } = await query.select().single();
+    if (error) throw error;
+    return data;
+  }
+  for (const [field, value] of Object.entries(expectedCurrent)) {
+    query = value === null ? query.is(field, value) : query.eq(field, value);
+  }
+  const { data, error } = await query.select();
   if (error) throw error;
-  return data;
+  if (!data || !data.length) {
+    throw Object.assign(new Error("Couldn't save — someone else has already changed this finding's status since."), { code: "CONCURRENT_UPDATE" });
+  }
+  return data[0];
 }
 
 // Explicit, human-driven only — never called automatically because an
@@ -1505,14 +1668,29 @@ export async function getSnag(snagId) {
   return data;
 }
 
-export async function updateSnag(snagId, fields) {
-  const { data, error } = await supabase.from("snag_items").update(fields).eq("id", snagId).select().single();
+// expectedCurrent is an optional { field: currentValue } guard — see
+// updateFinding() above for why; used here by assignSnag()'s Undo.
+export async function updateSnag(snagId, fields, expectedCurrent = null) {
+  let query = supabase.from("snag_items").update(fields).eq("id", snagId);
+  if (!expectedCurrent) {
+    const { data, error } = await query.select().single();
+    if (error) throw error;
+    return data;
+  }
+  for (const [field, value] of Object.entries(expectedCurrent)) {
+    query = value === null ? query.is(field, value) : query.eq(field, value);
+  }
+  const { data, error } = await query.select();
   if (error) throw error;
-  return data;
+  if (!data || !data.length) {
+    throw Object.assign(new Error("someone else has already changed this snag's assignment since."), { code: "CONCURRENT_UPDATE" });
+  }
+  return data[0];
 }
 
-export async function assignSnag(snagId, userId) {
-  return updateSnag(snagId, { assigned_to: userId });
+export async function assignSnag(snagId, userId, expectedCurrentUserId) {
+  const expectedCurrent = expectedCurrentUserId !== undefined ? { assigned_to: expectedCurrentUserId } : null;
+  return updateSnag(snagId, { assigned_to: userId }, expectedCurrent);
 }
 
 // v77: transplants the given snag_items into the target plot's own
