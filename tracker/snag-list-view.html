@@ -145,6 +145,12 @@
       </div>
     ` : "";
 
+    // v114: the list's General notes, printed above the items — omitted
+    // entirely when empty. The .body-text rule keeps the line breaks.
+    const notesHtml = list.notes && list.notes.trim()
+      ? `<div class="doc-section"><h3>General Notes</h3><div class="body-text">${escapeHtml(list.notes.trim())}</div></div>`
+      : "";
+
     document.getElementById("doc").innerHTML = `
       <div class="doc-head">
         <div>
@@ -159,6 +165,7 @@
         </div>
       </div>
 
+      ${notesHtml}
       <div class="table-wrap">
         <table class="snag-table">
           <thead>

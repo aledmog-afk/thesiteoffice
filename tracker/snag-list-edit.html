@@ -27,6 +27,23 @@
     </div>
   </div>
 
+  <!-- v114: free-text notes for the whole list, printed at the top of
+       the PDF. Editors get a textarea; everyone else reads the text (and
+       sees nothing at all when it's empty). The page only decides what to
+       offer — snag_lists' own update policy decides who can save. Hidden
+       entirely on a database without v114 (no notes column in the row). -->
+  <div class="card" id="notesCard" style="display:none; margin-bottom:1.5rem;">
+    <div id="notesError" class="error-box"></div>
+    <div class="field" style="margin-bottom:0;">
+      <label for="notesInput" id="notesLabel">General notes</label>
+      <textarea id="notesInput" rows="3" maxlength="10000" style="display:none;" placeholder="Anything that applies to the whole list, e.g. access arrangements, or what this snag round covers"></textarea>
+      <div id="notesReadOnly" style="display:none; white-space:pre-wrap; font-size:0.9rem;"></div>
+    </div>
+    <div class="btn-row" id="notesActions" style="display:none; margin-top:0.6rem;">
+      <button type="button" class="btn btn-amber btn-sm" id="saveNotesBtn">Save notes</button>
+    </div>
+  </div>
+
   <!-- v77: a plot gets exactly one snag list (1:1), so a list added
        under the wrong plot can't just be re-pointed — this moves every
        item in it into the correct plot's own (already-existing) list,
@@ -1029,6 +1046,56 @@
 
   const isEditor = () => myRole === "owner" || myRole === "collaborator";
 
+  // v114: General notes. Shown only when the row actually carries a notes
+  // column (a database without v114 hides it rather than failing on save).
+  const notesCard = document.getElementById("notesCard");
+  const notesInput = document.getElementById("notesInput");
+  const notesReadOnly = document.getElementById("notesReadOnly");
+  const notesActions = document.getElementById("notesActions");
+  const notesError = document.getElementById("notesError");
+  const saveNotesBtn = document.getElementById("saveNotesBtn");
+
+  function renderNotes() {
+    if (!snagList || !("notes" in snagList)) { notesCard.style.display = "none"; return; }
+    const current = snagList.notes || "";
+    if (isEditor()) {
+      notesInput.value = current;
+      notesInput.style.display = "block";
+      notesActions.style.display = "flex";
+      notesReadOnly.style.display = "none";
+      notesCard.style.display = "block";
+    } else if (current.trim()) {
+      notesReadOnly.textContent = current;
+      notesReadOnly.style.display = "block";
+      notesInput.style.display = "none";
+      notesActions.style.display = "none";
+      notesCard.style.display = "block";
+    } else {
+      notesCard.style.display = "none";
+    }
+  }
+
+  saveNotesBtn.addEventListener("click", async () => {
+    clearError(notesError);
+    const value = notesInput.value.trim();
+    saveNotesBtn.disabled = true;
+    try {
+      const { data, error } = await supabase.from("snag_lists").update({ notes: value || null }).eq("id", listId).select();
+      if (error) { showError(notesError, error); return; }
+      if (!data || !data.length) {
+        showError(notesError, { message: "Your notes weren't saved. You may not have permission to edit this list." });
+        return;
+      }
+      snagList.notes = data[0].notes || null;
+      notesInput.value = snagList.notes || "";
+      showSavedToast("Notes saved.");
+    } catch (err) {
+      showError(notesError, err);
+    } finally {
+      saveNotesBtn.disabled = false;
+    }
+  });
+
   // v52: the status cell's action set, entirely driven by the snag's
   // own current status — the database (snag_items_before_write()) is
   // still the real authority for every one of these; this only decides
@@ -1253,6 +1320,7 @@
     ]);
     members = memberRows || [];
     myRole = role;
+    renderNotes();
     assignedToSelect.innerHTML = `<option value="">Unassigned</option>` +
       members.map((m) => `<option value="${m.user_id}">${escapeHtml(m.email)}</option>`).join("");
     document.getElementById("bulkAssignSelect").innerHTML = `<option value="">Unassigned</option>` +
