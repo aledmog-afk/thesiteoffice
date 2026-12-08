@@ -241,7 +241,7 @@ test("Tamper prevention: an ordinary authenticated user cannot INSERT a fabricat
         [fx.orgA, fx.projA, OWNER_A, fx.projA]
       ),
       (err) => isRlsError(err),
-      "audit_log has no INSERT policy for ordinary clients — only the security-definer trigger function can write to it"
+      "authenticated holds no INSERT privilege on audit_log (v115) and there is no INSERT policy either — only the security-definer trigger function can write to it"
     );
   } finally {
     await ownerA.end();
@@ -256,8 +256,11 @@ test("Tamper prevention: an ordinary authenticated user cannot UPDATE an existin
       [fx.projA]
     );
     assert.ok(target.rowCount >= 1, "sanity check: there is a real audit row to attempt to tamper with");
-    const upd = await ownerA.query("update public.audit_log set old_data = '{}'::jsonb where id = $1", [target.rows[0].id]);
-    assert.equal(upd.rowCount, 0, "audit_log has no UPDATE policy — the row must be left completely unmodified");
+    await assert.rejects(
+      () => ownerA.query("update public.audit_log set old_data = '{}'::jsonb where id = $1", [target.rows[0].id]),
+      (err) => isRlsError(err),
+      "authenticated holds no UPDATE privilege on audit_log since v115 (and has no UPDATE policy)"
+    );
   } finally {
     await ownerA.end();
   }
@@ -267,8 +270,11 @@ test("Tamper prevention: an ordinary authenticated user cannot DELETE an audit_l
   const ownerA = await userClient(DB, OWNER_A);
   try {
     const before = await ownerA.query("select count(*)::int as n from public.audit_log where project_id = $1", [fx.projA]);
-    const del = await ownerA.query("delete from public.audit_log where project_id = $1", [fx.projA]);
-    assert.equal(del.rowCount, 0, "audit_log has no DELETE policy — historical records must be undeletable by any authenticated client");
+    await assert.rejects(
+      () => ownerA.query("delete from public.audit_log where project_id = $1", [fx.projA]),
+      (err) => isRlsError(err),
+      "authenticated holds no DELETE privilege on audit_log since v115 — historical records are undeletable by any client"
+    );
     const after = await ownerA.query("select count(*)::int as n from public.audit_log where project_id = $1", [fx.projA]);
     assert.equal(after.rows[0].n, before.rows[0].n, "row count must be unchanged");
   } finally {

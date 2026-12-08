@@ -1751,3 +1751,77 @@ test("v91: a fresh install has zero platform_admins — nobody is a platform adm
     await dropTestDatabase(db);
   }
 });
+
+test("v115: audit_log lockdown stays single across repeated re-application, and the migration matches schema.sql", async () => {
+  const db = "tracker_test_v115_idempotent";
+  await createTestDatabase(db);
+  const client = adminClient(db);
+  await client.connect();
+  try {
+    await runSqlFile(client, MOCK_SETUP);
+    for (let i = 0; i < 3; i++) {
+      await runSqlFile(client, CURRENT_SCHEMA);
+    }
+    const migration = path.join(__dirname, "../../sql/migrations/v115_audit_log_lockdown.sql");
+    await runSqlFile(client, migration);
+    await runSqlFile(client, migration);
+
+    const trg = await client.query("select tgname from pg_trigger where tgrelid = 'public.audit_log'::regclass and not tgisinternal order by 1");
+    assert.deepEqual(trg.rows.map((r) => r.tgname), ["trg_guard_audit_log_append_only", "trg_guard_audit_log_no_truncate"], "one of each trigger, never duplicated");
+    const grants = await client.query("select grantee, privilege_type from information_schema.role_table_grants where table_schema = 'public' and table_name = 'audit_log' and grantee in ('anon', 'authenticated')");
+    assert.deepEqual(grants.rows, [{ grantee: "authenticated", privilege_type: "SELECT" }]);
+    const pols = await client.query("select count(*)::int n from pg_policies where schemaname = 'public' and tablename = 'audit_log'");
+    assert.equal(pols.rows[0].n, 1, "v115 adds no policy");
+
+    const fs = await import("node:fs");
+    const body = (txt) => txt.slice(txt.indexOf("revoke all on table public.audit_log from anon, authenticated;"));
+    const schemaTxt = fs.readFileSync(CURRENT_SCHEMA, "utf8");
+    assert.ok(body(schemaTxt.slice(schemaTxt.indexOf("-- v115 ADDITIONS"))).startsWith(body(fs.readFileSync(migration, "utf8")).trimEnd()));
+  } finally {
+    await client.end();
+    await dropTestDatabase(db);
+  }
+});
+
+test("v115: applying it to a database that already has audit history keeps every row, and the rollback restores the old grants and is itself re-runnable", async () => {
+  const db = "tracker_test_v115_upgrade";
+  await createTestDatabase(db);
+  const client = adminClient(db);
+  await client.connect();
+  try {
+    await runSqlFile(client, MOCK_SETUP);
+    await runSqlFile(client, CURRENT_SCHEMA);
+    const org = (await client.query("insert into public.organisations (name) values ('Audit Org') returning id")).rows[0].id;
+    const proj = (await client.query("insert into public.projects (name, org_id) values ('Tudor Inn', $1) returning id", [org])).rows[0].id;
+    await client.query("update public.projects set status = 'on hold' where id = $1", [proj]);
+
+    // Put the table back to its pre-v115 shape: Supabase's default grants, no triggers.
+    await client.query("drop trigger trg_guard_audit_log_append_only on public.audit_log");
+    await client.query("drop trigger trg_guard_audit_log_no_truncate on public.audit_log");
+    await client.query("drop function public.audit_log_append_only()");
+    await client.query("grant all on table public.audit_log to anon, authenticated");
+    const countBefore = (await client.query("select count(*)::int n from public.audit_log")).rows[0].n;
+    assert.ok(countBefore >= 2);
+
+    const migration = path.join(__dirname, "../../sql/migrations/v115_audit_log_lockdown.sql");
+    await runSqlFile(client, migration);
+    assert.equal((await client.query("select count(*)::int n from public.audit_log")).rows[0].n, countBefore, "no audit row lost or changed by the migration");
+    const grants = await client.query("select grantee, privilege_type from information_schema.role_table_grants where table_schema = 'public' and table_name = 'audit_log' and grantee in ('anon', 'authenticated')");
+    assert.deepEqual(grants.rows, [{ grantee: "authenticated", privilege_type: "SELECT" }]);
+    await assert.rejects(() => client.query("delete from public.audit_log"), /append-only/);
+
+    const rollback = path.join(__dirname, "../../sql/rollback/v115_audit_log_lockdown_rollback.sql");
+    await runSqlFile(client, rollback);
+    await runSqlFile(client, rollback);
+    const restored = await client.query("select privilege_type from information_schema.role_table_grants where table_schema = 'public' and table_name = 'audit_log' and grantee = 'authenticated' order by 1");
+    assert.deepEqual(restored.rows.map((r) => r.privilege_type), ["DELETE", "INSERT", "REFERENCES", "SELECT", "TRIGGER", "TRUNCATE", "UPDATE"]);
+    const none = await client.query("select count(*)::int n from pg_trigger where tgrelid = 'public.audit_log'::regclass and not tgisinternal");
+    assert.equal(none.rows[0].n, 0);
+    assert.equal((await client.query("select count(*)::int n from public.audit_log")).rows[0].n, countBefore, "the rollback touches no data");
+    await runSqlFile(client, migration);
+    assert.equal((await client.query("select count(*)::int n from pg_trigger where tgrelid = 'public.audit_log'::regclass and not tgisinternal")).rows[0].n, 2, "and the migration can be applied again afterwards");
+  } finally {
+    await client.end();
+    await dropTestDatabase(db);
+  }
+});
