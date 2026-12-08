@@ -148,11 +148,29 @@ test("friendlyDbErrorMessage(): real network failures (fetch failure, NetworkErr
     "network request failed",
     "Network error",
     "net::ERR_INTERNET_DISCONNECTED",
+    "Load failed",
+    "net::ERR_NETWORK_CHANGED",
+    "The network connection was lost.",
   ]) {
     const el = fakeEl();
     showError(el, { message });
     assert.equal(el.textContent, expected, `expected "${message}" to be treated as a network error`);
   }
+});
+
+// Round 3 review fix: Safari/iOS reports a dropped fetch as "Load
+// failed" (no "network" or "fetch" wording at all), and Chrome/Edge
+// also report ERR_NETWORK_CHANGED (distinct from the already-caught
+// ERR_INTERNET_* codes) and "The network connection was lost." —
+// none of these matched the previous regex.
+test("friendlyDbErrorMessage(): a plain unrelated error is never mistaken for a network failure", async () => {
+  const window = { location: { href: "" } };
+  const supabase = { auth: { getSession: async () => ({ data: { session: null } }) } };
+  const showError = loadShowError(window, supabase);
+
+  const el = fakeEl();
+  showError(el, { message: "Invalid date format." });
+  assert.equal(el.textContent, "Invalid date format.");
 });
 
 // Review fix on PR1: a foreign key error has two very different real

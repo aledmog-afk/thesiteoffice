@@ -38,6 +38,7 @@ function hsSupabaseMock(store) {
               eq() {
                 return {
                   select: async () => {
+                    if (store.failSaveOnce) { store.failSaveOnce = false; return { data: null, error: { message: "network error saving item" } }; }
                     if (store.blockSaveOnce) { store.blockSaveOnce = false; return { data: [], error: null }; }
                     const row = store.items.find((i) => i.id === "i1");
                     Object.assign(row, updates);
@@ -102,6 +103,29 @@ test("hs-audit-detail.html: a finding status save RLS silently blocks shows an e
   assert.equal(store.items[0].status, "compliant", "the row must not look changed when the write never took");
   assert.equal(store.errors.length, 1, "an error must be shown");
   assert.match(store.errors[0], /didn't take effect/i);
+  assert.equal(select.value, "compliant", "the dropdown must revert to the previous status, not keep looking saved");
+});
+
+// Round 3 review fix: the error was shown but the dropdown itself kept
+// whatever the user had just picked, so the row looked saved even
+// though it visibly wasn't (an error banner above a dropdown still
+// showing the new value reads as "saved, but something else also went
+// wrong" rather than "not saved"). Same revert-on-failure pattern
+// block-detail.html's gate status handler already uses.
+test("hs-audit-detail.html: a finding status save that errors reverts the dropdown to the previous status", async () => {
+  const store = makeStore();
+  const { document } = await runHsAuditDetail(store);
+  await wait(30);
+
+  store.failSaveOnce = true;
+  const select = document.querySelector('select[data-field="status"][data-item-id="i1"]');
+  select.value = "non_compliant";
+  fireEvent(select, "change");
+  await wait(30);
+
+  assert.equal(store.items[0].status, "compliant");
+  assert.equal(store.errors.length, 1);
+  assert.equal(select.value, "compliant", "the dropdown must revert to the previous status after a genuine save error");
 });
 
 test("hs-audit-detail.html: a successful finding severity save persists", async () => {
@@ -134,4 +158,23 @@ test("hs-audit-detail.html: a finding severity save RLS silently blocks shows an
   assert.equal(store.items[0].severity, null, "the row must not look changed when the write never took");
   assert.equal(store.errors.length, 1, "an error must be shown");
   assert.match(store.errors[0], /didn't take effect/i);
+  assert.equal(select.value, "", "the dropdown must revert to the previous (blank) severity, not keep looking saved");
+});
+
+test("hs-audit-detail.html: a finding severity save that errors reverts the dropdown to the previous severity", async () => {
+  const store = makeStore();
+  store.items[0].status = "non_compliant";
+  store.items[0].severity = "low";
+  const { document } = await runHsAuditDetail(store);
+  await wait(30);
+
+  store.failSaveOnce = true;
+  const select = document.querySelector('select[data-field="severity"][data-item-id="i1"]');
+  select.value = "high";
+  fireEvent(select, "change");
+  await wait(30);
+
+  assert.equal(store.items[0].severity, "low");
+  assert.equal(store.errors.length, 1);
+  assert.equal(select.value, "low", "the dropdown must revert to the previous severity after a genuine save error");
 });
