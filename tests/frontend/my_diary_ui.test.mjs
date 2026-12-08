@@ -47,6 +47,7 @@ function ctx(overrides = {}) {
       getSitePhotoUrls: async () => new Map(),
       getActionsForDiaryEntry: async () => [],
       createAction: async (projectId, fields) => { calls.push(["createAction", projectId, fields]); return { id: "a1" }; },
+      stripImageMetadata: async (f) => { calls.push(["strip", f.name]); return f; },
       ...overrides,
     },
   };
@@ -151,4 +152,32 @@ test("my-diary.html: adding a follow-up calls createAction with the entry's own 
   assert.equal(created[1], "p1");
   assert.equal(created[2].title, "Order more hi-vis", "the title is exactly what the user typed, never the diary note's own body");
   assert.equal(created[2].sourceDiaryEntryId, "d1");
+});
+
+// Compliance fix: every diary photo must go through stripImageMetadata()
+// (which strips EXIF/GPS via the same canvas round-trip
+// compressImage/compressDrawing already use) before it reaches
+// uploadPhoto() — a raw uploadPhoto(f, ...) call used to ship a phone
+// photo's location data straight to storage with nothing removed.
+test("my-diary.html: a selected photo is run through stripImageMetadata() before uploadPhoto() ever sees it", async () => {
+  const { ctx: c, calls } = ctx();
+  const { document, window } = await runPage(PAGE, extractScript(PAGE), c);
+  await wait(30);
+
+  document.getElementById("entrySite").value = "p1";
+  fireEvent(document.getElementById("entrySite"), "change");
+  await wait(10);
+
+  document.getElementById("entryDate").value = "2026-11-01";
+  const file = new window.File(["fake-bytes"], "site-photo.jpg", { type: "image/jpeg" });
+  const input = document.getElementById("entryPhotos");
+  Object.defineProperty(input, "files", { value: [file], writable: false });
+  fireEvent(document.getElementById("entryForm"), "submit");
+  await wait(30);
+
+  const stripIdx = calls.findIndex((x) => x[0] === "strip" && x[1] === "site-photo.jpg");
+  const uploadIdx = calls.findIndex((x) => x[0] === "upload");
+  assert.ok(stripIdx !== -1, "stripImageMetadata must be called with the selected file");
+  assert.ok(uploadIdx !== -1, "uploadPhoto must be called");
+  assert.ok(stripIdx < uploadIdx, "stripImageMetadata must run BEFORE uploadPhoto, not after");
 });

@@ -3,12 +3,12 @@
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
-<script src="js/theme-init.js?v=f456922893"></script>
+<script src="js/theme-init.js?v=c7445ed4c9"></script>
 <link rel="icon" type="image/svg+xml" href="favicon.svg">
 <title>Settings – The Site Office</title>
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link href="https://fonts.googleapis.com/css2?family=Barlow+Condensed:wght@600;700;800&family=Barlow:wght@400;500;600&display=swap" rel="stylesheet">
-<link rel="stylesheet" href="css/app.css?v=f456922893">
+<link rel="stylesheet" href="css/app.css?v=c7445ed4c9">
 </head>
 <body>
 <div id="site-header"></div>
@@ -104,8 +104,8 @@
 </div>
 
 <script type="module">
-  import { supabase } from "./js/supabase-client.js?v=f456922893";
-  import { requireAuth, renderHeader, showError, clearError, escapeHtml, formatDate, uploadPhoto, getPrimaryOrganisation, getOrganisationMembers, getOrganisationMembershipRequests, approveOrganisationMembership, rejectOrganisationMembership, createStaffInvite, resendStaffInvite, cancelStaffInvite, getPendingStaffInvites, staffInviteLink, sendStaffInviteAccountEmail, THEME_OPTIONS, getTheme, setTheme } from "./js/app.js?v=f456922893";
+  import { supabase } from "./js/supabase-client.js?v=c7445ed4c9";
+  import { requireAuth, renderHeader, showError, clearError, escapeHtml, formatDate, uploadPhoto, stripImageMetadata, getPrimaryOrganisation, getOrganisationMembers, getOrganisationMembershipRequests, approveOrganisationMembership, rejectOrganisationMembership, createStaffInvite, resendStaffInvite, cancelStaffInvite, getPendingStaffInvites, staffInviteLink, sendStaffInviteAccountEmail, THEME_OPTIONS, getTheme, setTheme } from "./js/app.js?v=c7445ed4c9";
 
   const currentUser = await requireAuth();
   renderHeader([{ label: "Settings" }]);
@@ -187,7 +187,7 @@
     clearError(errorBox);
     logoInput.disabled = true;
     try {
-      const url = await uploadPhoto(file, "org-logo");
+      const url = await uploadPhoto(await stripImageMetadata(file), "org-logo");
       const { error } = await supabase.from("org_settings").upsert({ org_id: orgId, logo_url: url, updated_at: new Date().toISOString() }, { onConflict: "org_id" });
       if (error) throw error;
       showLogo(url);

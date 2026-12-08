@@ -1,4 +1,4 @@
-import { supabase } from "./supabase-client.js?v=f456922893";
+import { supabase } from "./supabase-client.js?v=c7445ed4c9";
 
 // ─── Pagination ─────────────────────────────────────────────────
 // PostgREST (Supabase's own query layer) caps a single response at
@@ -683,6 +683,24 @@ export async function compressImage(file, { maxDimension = 1920, quality = 0.78 
 // unchanged; everything else (PNG, JPEG, WebP, ...) gets converted.
 export async function compressDrawing(file, { maxDimension = 2560, quality = 0.75 } = {}) {
   return resizeAndEncode(file, { maxDimension, quality, mimeType: "image/webp", extension: "webp" });
+}
+
+// Strips EXIF/GPS metadata from an image file WITHOUT resizing or
+// changing its format/quality meaningfully — for paths that
+// deliberately don't want compressImage's forced lossy JPEG
+// conversion (a logo needing PNG transparency, a controlled document
+// needing to stay visually faithful) but still must never let a
+// phone photo's location data reach storage. Shares resizeAndEncode's
+// canvas round-trip with compressImage/compressDrawing — a
+// canvas-decoded-then-redrawn image can never carry EXIF forward
+// (the Canvas 2D API has no way to write it), so this is the exact
+// same stripping mechanism, just without the resize/format-change.
+// Non-image files (PDFs, Office documents, SVG) pass through
+// completely unchanged, same as resizeAndEncode's own early return.
+export async function stripImageMetadata(file) {
+  const extMatch = /\.([^.]+)$/.exec(file.name);
+  const extension = extMatch ? extMatch[1] : "jpg";
+  return resizeAndEncode(file, { maxDimension: Infinity, quality: 0.95, mimeType: file.type || "image/jpeg", extension });
 }
 
 // Compresses (if it's an image) then uploads to the "site-photos" bucket.
@@ -5098,14 +5116,20 @@ const CONTROLLED_DOCUMENT_MIME_TYPES = new Set([
 ]);
 
 // Uploads a controlled document's file to the private
-// "controlled-documents" bucket, unmodified — deliberately NO
-// compression (unlike uploadImage/uploadDrawing), since a controlled
-// document must stay byte-faithful to what was actually issued, the
-// same reasoning the organisation logo upload already established.
-// Returns the raw object PATH, never a public URL — this bucket has no
-// public read policy at all; resolve a path via getDocumentFileUrl()
-// or downloadDocumentFile() below whenever it's actually needed.
+// "controlled-documents" bucket — deliberately NO resize/compression
+// (unlike uploadImage/uploadDrawing), since a controlled document must
+// stay visually byte-faithful to what was actually issued. An IMAGE
+// file (CONTROLLED_DOCUMENT_MIME_TYPES allows photos as evidence, not
+// just PDFs/Office documents) still goes through stripImageMetadata()
+// first — a phone photo's GPS location has no business reaching
+// storage just because it came in as "evidence" rather than a plain
+// site photo — but a non-image (PDF, Word, Excel, ...) is genuinely
+// untouched, exactly as before. Returns the raw object PATH, never a
+// public URL — this bucket has no public read policy at all; resolve
+// a path via getDocumentFileUrl() or downloadDocumentFile() below
+// whenever it's actually needed.
 export async function uploadControlledDocument(file, path) {
+  file = await stripImageMetadata(file);
   if (file.size > MAX_UPLOAD_BYTES) {
     throw new Error(`"${file.name}" is ${(file.size / 1024 / 1024).toFixed(1)} MB — the limit is 50 MB.`);
   }

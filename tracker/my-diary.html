@@ -3,12 +3,12 @@
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
-<script src="js/theme-init.js?v=f456922893"></script>
+<script src="js/theme-init.js?v=c7445ed4c9"></script>
 <link rel="icon" type="image/svg+xml" href="favicon.svg">
 <title>My Diary – The Site Office</title>
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link href="https://fonts.googleapis.com/css2?family=Barlow+Condensed:wght@600;700;800&family=Barlow:wght@400;500;600&display=swap" rel="stylesheet">
-<link rel="stylesheet" href="css/app.css?v=f456922893">
+<link rel="stylesheet" href="css/app.css?v=c7445ed4c9">
 </head>
 <body>
 <div id="site-header"></div>
@@ -61,8 +61,8 @@
 </div>
 
 <script type="module">
-  import { supabase } from "./js/supabase-client.js?v=f456922893";
-  import { requireAuth, renderHeader, escapeHtml, formatDate, showError, clearError, wireRowMenus, getMyDiaryEntries, createDiaryEntry, updateDiaryEntry, deleteDiaryEntry, uploadPhoto, getSitePhotoUrls, getActionsForDiaryEntry, createAction } from "./js/app.js?v=f456922893";
+  import { supabase } from "./js/supabase-client.js?v=c7445ed4c9";
+  import { requireAuth, renderHeader, escapeHtml, formatDate, showError, clearError, wireRowMenus, getMyDiaryEntries, createDiaryEntry, updateDiaryEntry, deleteDiaryEntry, uploadPhoto, stripImageMetadata, getSitePhotoUrls, getActionsForDiaryEntry, createAction } from "./js/app.js?v=c7445ed4c9";
 
   const me = await requireAuth();
   renderHeader([{ label: "Dashboard", href: "dashboard.html" }, { label: "My Diary" }]);
@@ -216,7 +216,7 @@
     const fileInput = document.getElementById("entryPhotos");
     try {
       if (projectId && fileInput.files.length) {
-        const uploaded = await Promise.all([...fileInput.files].map((f) => uploadPhoto(f, `${projectId}/diary`)));
+        const uploaded = await Promise.all([...fileInput.files].map(async (f) => uploadPhoto(await stripImageMetadata(f), `${projectId}/diary`)));
         photos = [...photos, ...uploaded.map((path) => ({ path }))];
       }
       const fields = {
