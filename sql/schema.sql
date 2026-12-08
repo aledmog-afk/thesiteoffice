@@ -20312,3 +20312,21 @@ create trigger trg_snag_items_plot_tag_check
 
 alter table public.drawings drop constraint if exists drawings_storey_check;
 alter table public.drawings add constraint drawings_storey_check check (storey in ('GF', 'FF', 'SF', 'TF', '4F'));
+
+-- ============================================================
+-- v114 ADDITIONS — Snag lists: a free-text "General notes" field.
+-- See sql/migrations/v114_snag_list_notes.sql for the rationale
+-- (no policy or trigger change) and the same block as a standalone,
+-- reviewable file — byte-identical here from the first statement on.
+-- ============================================================
+
+alter table public.snag_lists add column if not exists notes text;
+do $$
+begin
+  if not exists (
+    select 1 from pg_constraint
+    where conrelid = 'public.snag_lists'::regclass and conname = 'snag_lists_notes_length_check'
+  ) then
+    alter table public.snag_lists add constraint snag_lists_notes_length_check check (notes is null or char_length(notes) <= 10000);
+  end if;
+end $$;

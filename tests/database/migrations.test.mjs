@@ -1663,6 +1663,77 @@ test("v113: re-running on a database that still has the old GF/FF/SF-only check 
   }
 });
 
+test("v114: snag_lists.notes and its length check stay single across repeated re-application, and the migration matches schema.sql", async () => {
+  const db = "tracker_test_v114_idempotent";
+  await createTestDatabase(db);
+  const client = adminClient(db);
+  await client.connect();
+  try {
+    await runSqlFile(client, MOCK_SETUP);
+    for (let i = 0; i < 3; i++) {
+      await runSqlFile(client, CURRENT_SCHEMA);
+    }
+    const migration = path.join(__dirname, "../../sql/migrations/v114_snag_list_notes.sql");
+    await runSqlFile(client, migration);
+    await runSqlFile(client, migration);
+
+    const cols = await client.query("select data_type, is_nullable, column_default from information_schema.columns where table_schema = 'public' and table_name = 'snag_lists' and column_name = 'notes'");
+    assert.deepEqual(cols.rows, [{ data_type: "text", is_nullable: "YES", column_default: null }]);
+    const checks = await client.query("select pg_get_constraintdef(oid) def from pg_constraint where conrelid = 'public.snag_lists'::regclass and conname = 'snag_lists_notes_length_check'");
+    assert.equal(checks.rows.length, 1, "exactly one length check, never duplicated");
+    assert.match(checks.rows[0].def, /char_length\(notes\) <= 10000/);
+    const pols = await client.query("select count(*)::int n from pg_policies where schemaname = 'public' and tablename = 'snag_lists'");
+    assert.equal(pols.rows[0].n, 4, "v114 adds no policy");
+
+    // The standalone file and schema.sql's v114 section carry the same statements.
+    const fs = await import("node:fs");
+    const body = (txt) => txt.slice(txt.indexOf("alter table public.snag_lists add column if not exists notes"));
+    const schemaTxt = fs.readFileSync(CURRENT_SCHEMA, "utf8");
+    assert.ok(body(schemaTxt.slice(schemaTxt.indexOf("-- v114 ADDITIONS"))).startsWith(body(fs.readFileSync(migration, "utf8")).trimEnd()));
+  } finally {
+    await client.end();
+    await dropTestDatabase(db);
+  }
+});
+
+test("v114: applying it to a database that predates notes keeps every existing snag list row, and the rollback removes the column and is itself re-runnable", async () => {
+  const db = "tracker_test_v114_upgrade";
+  await createTestDatabase(db);
+  const client = adminClient(db);
+  await client.connect();
+  try {
+    await runSqlFile(client, MOCK_SETUP);
+    await runSqlFile(client, CURRENT_SCHEMA);
+    const org = (await client.query("insert into public.organisations (name) values ('Notes Org') returning id")).rows[0].id;
+    const proj = (await client.query("insert into public.projects (name, org_id) values ('Tudor Inn', $1) returning id", [org])).rows[0].id;
+    await client.query("insert into public.snag_lists (project_id, title) values ($1, 'Site walk')", [proj]);
+
+    // Put the table back to its pre-v114 shape.
+    await client.query("alter table public.snag_lists drop constraint if exists snag_lists_notes_length_check");
+    await client.query("alter table public.snag_lists drop column if exists notes");
+
+    const migration = path.join(__dirname, "../../sql/migrations/v114_snag_list_notes.sql");
+    await runSqlFile(client, migration);
+    const lists = await client.query("select title, notes from public.snag_lists where project_id = $1", [proj]);
+    assert.deepEqual(lists.rows, [{ title: "Site walk", notes: null }], "existing lists survive with null notes");
+    await client.query("update public.snag_lists set notes = 'hello' where project_id = $1", [proj]);
+    await runSqlFile(client, migration);
+    assert.equal((await client.query("select notes from public.snag_lists where project_id = $1", [proj])).rows[0].notes, "hello", "re-running never wipes notes already typed");
+
+    const rollback = path.join(__dirname, "../../sql/rollback/v114_snag_list_notes_rollback.sql");
+    await runSqlFile(client, rollback);
+    await runSqlFile(client, rollback);
+    const gone = await client.query("select (select count(*)::int from information_schema.columns where table_schema = 'public' and table_name = 'snag_lists' and column_name = 'notes') cols, (select count(*)::int from pg_constraint where conname = 'snag_lists_notes_length_check') checks");
+    assert.deepEqual(gone.rows, [{ cols: 0, checks: 0 }]);
+    assert.equal((await client.query("select count(*)::int n from public.snag_lists where project_id = $1", [proj])).rows[0].n, 1, "the lists themselves are untouched by the rollback");
+    await runSqlFile(client, migration);
+    assert.equal((await client.query("select count(*)::int n from information_schema.columns where table_schema = 'public' and table_name = 'snag_lists' and column_name = 'notes'")).rows[0].n, 1, "and the migration can be applied again afterwards");
+  } finally {
+    await client.end();
+    await dropTestDatabase(db);
+  }
+});
+
 test("v91: a fresh install has zero platform_admins — nobody is a platform admin by default", async () => {
   const db = "tracker_test_v91_no_backfill";
   await createTestDatabase(db);
