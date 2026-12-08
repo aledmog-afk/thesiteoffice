@@ -117,6 +117,17 @@ a { color: var(--blue); }
   #helpLink::before { content: "?"; font-size: 0.95rem; font-weight: 700; line-height: 1; }
 }
 
+/* Even narrower (320px) still overflowed by ~20px on top of the
+   480px fix above — the brand text and Settings/Sign out's own
+   padding were still too wide to fit. Shrink those a bit further
+   rather than collapsing them to icons too (unlike Help, their text
+   is the only label they have). */
+@media (max-width: 360px) {
+  .header-inner { gap: 0.3rem; }
+  .brand { font-size: 1.05rem; }
+  .header-inner .btn-ghost.btn-sm { padding: 0.4rem 0.55rem; }
+}
+
 /* ─── LAYOUT ─────────────────────────────────────── */
 .page { max-width: 1100px; margin: 0 auto; padding: 2rem 20px 4rem; }
 .page-head { display: flex; align-items: flex-end; justify-content: space-between; gap: 1rem; margin-bottom: 1.8rem; flex-wrap: wrap; }

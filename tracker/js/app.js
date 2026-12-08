@@ -1,4 +1,4 @@
-import { supabase } from "./supabase-client.js?v=90ae136dfd";
+import { supabase } from "./supabase-client.js?v=0767efcda1";
 
 // ─── Pagination ─────────────────────────────────────────────────
 // PostgREST (Supabase's own query layer) caps a single response at
@@ -258,7 +258,7 @@ export function friendlyDbErrorMessage(err) {
   if (/violates check constraint|invalid input syntax/i.test(msg)) {
     return "That value isn't valid — please check what you've entered and try again.";
   }
-  if (/Failed to fetch|NetworkError|ERR_INTERNET|network/i.test(msg)) {
+  if (/Failed to fetch|Load failed|NetworkError|ERR_INTERNET|ERR_NETWORK|network request failed|network error|network connection was lost/i.test(msg)) {
     return "Network error — please check your connection and try again.";
   }
   return msg;

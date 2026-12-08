@@ -3,12 +3,12 @@
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
-<script src="js/theme-init.js?v=90ae136dfd"></script>
+<script src="js/theme-init.js?v=0767efcda1"></script>
 <link rel="icon" type="image/svg+xml" href="favicon.svg">
 <title>H&amp;S Audit – The Site Office</title>
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link href="https://fonts.googleapis.com/css2?family=Barlow+Condensed:wght@600;700;800&family=Barlow:wght@400;500;600&display=swap" rel="stylesheet">
-<link rel="stylesheet" href="css/app.css?v=90ae136dfd">
+<link rel="stylesheet" href="css/app.css?v=0767efcda1">
 </head>
 <body>
 <div id="site-header"></div>
@@ -64,8 +64,8 @@
 </div>
 
 <script type="module">
-  import { supabase } from "./js/supabase-client.js?v=90ae136dfd";
-  import { requireAuth, fillSitePhotoImages, renderHeader, getParam, escapeHtml, showError, clearError, showSavedToast, uploadImage, HS_STATUS_LABEL, HS_STATUS_BADGE, HS_SEVERITY_LABEL, HS_SEVERITY_BADGE, hsAuditScore } from "./js/app.js?v=90ae136dfd";
+  import { supabase } from "./js/supabase-client.js?v=0767efcda1";
+  import { requireAuth, fillSitePhotoImages, renderHeader, getParam, escapeHtml, showError, clearError, showSavedToast, uploadImage, HS_STATUS_LABEL, HS_STATUS_BADGE, HS_SEVERITY_LABEL, HS_SEVERITY_BADGE, hsAuditScore } from "./js/app.js?v=0767efcda1";
 
   await requireAuth();
   const auditId = getParam("id");
@@ -142,8 +142,9 @@
         const patch = { status: newStatus };
         if (newStatus !== "non_compliant") patch.severity = null;
         clearError(errorBox);
-        const { error } = await supabase.from("hs_audit_items").update(patch).eq("id", item.id);
-        if (error) { showError(errorBox, error); return; }
+        const { data, error } = await supabase.from("hs_audit_items").update(patch).eq("id", item.id).select();
+        if (error) { showError(errorBox, error); sel.value = item.status; return; }
+        if (!data || !data.length) { showError(errorBox, { message: "Couldn't save that status change — the update didn't take effect." }); sel.value = item.status; return; }
         Object.assign(item, patch);
         renderChecklist();
         showSavedToast("Finding status saved.", async () => {
@@ -169,8 +170,9 @@
         const previousSeverity = item.severity;
         const newSeverity = sel.value || null;
         clearError(errorBox);
-        const { error } = await supabase.from("hs_audit_items").update({ severity: newSeverity }).eq("id", item.id);
-        if (error) { showError(errorBox, error); return; }
+        const { data, error } = await supabase.from("hs_audit_items").update({ severity: newSeverity }).eq("id", item.id).select();
+        if (error) { showError(errorBox, error); sel.value = item.severity || ""; return; }
+        if (!data || !data.length) { showError(errorBox, { message: "Couldn't save that severity change — the update didn't take effect." }); sel.value = item.severity || ""; return; }
         item.severity = newSeverity;
         sel.className = `status-select ${newSeverity ? HS_SEVERITY_BADGE[newSeverity] : ""}`;
         showSavedToast("Severity saved.", async () => {

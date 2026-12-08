@@ -3,13 +3,13 @@
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
-<script src="js/theme-init.js?v=90ae136dfd"></script>
+<script src="js/theme-init.js?v=0767efcda1"></script>
 <link rel="icon" type="image/svg+xml" href="favicon.svg">
 <title>The Site Office</title>
 </head>
 <body>
 <script type="module">
-  import { supabase } from "./js/supabase-client.js?v=90ae136dfd";
+  import { supabase } from "./js/supabase-client.js?v=0767efcda1";
   const { data: { session } } = await supabase.auth.getSession();
   window.location.replace(session ? "dashboard.html" : "login.html");
 </script>
