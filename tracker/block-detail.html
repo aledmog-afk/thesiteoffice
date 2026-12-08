@@ -3,12 +3,12 @@
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
-<script src="js/theme-init.js?v=798423e407"></script>
+<script src="js/theme-init.js?v=f456922893"></script>
 <link rel="icon" type="image/svg+xml" href="favicon.svg">
 <title>Block – The Site Office</title>
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link href="https://fonts.googleapis.com/css2?family=Barlow+Condensed:wght@600;700;800&family=Barlow:wght@400;500;600&display=swap" rel="stylesheet">
-<link rel="stylesheet" href="css/app.css?v=798423e407">
+<link rel="stylesheet" href="css/app.css?v=f456922893">
 </head>
 <body>
 <div id="site-header"></div>
@@ -114,8 +114,8 @@
 </div>
 
 <script type="module">
-  import { supabase } from "./js/supabase-client.js?v=798423e407";
-  import { requireAuth, fillSitePhotoImages, renderHeader, getParam, escapeHtml, formatDate, formatDateTime, showError, clearError, uploadImage, comparePlotNumbers, generateFlatsFromSpec, blockProgressMode, BLOCK_STAGE_SOURCE_LABEL, historyActorName } from "./js/app.js?v=798423e407";
+  import { supabase } from "./js/supabase-client.js?v=f456922893";
+  import { requireAuth, fillSitePhotoImages, renderHeader, getParam, escapeHtml, formatDate, formatDateTime, showError, clearError, showSavedToast, uploadImage, comparePlotNumbers, generateFlatsFromSpec, blockProgressMode, BLOCK_STAGE_SOURCE_LABEL, historyActorName } from "./js/app.js?v=f456922893";
 
   await requireAuth();
   const blockId = getParam("id");
@@ -164,10 +164,19 @@
     select.value = gate.status;
     select.addEventListener("change", async () => {
       const newStatus = select.value;
-      const { error } = await supabase.from("quality_gates").update({ status: newStatus }).eq("id", gate.id);
-      if (error) { alert("Couldn't save that status change: " + error.message); select.value = gate.status; return; }
+      const previousStatus = gate.status;
+      const { data: saveData, error } = await supabase.from("quality_gates").update({ status: newStatus }).eq("id", gate.id).select();
+      if (error) { alert("Couldn't save that status change: " + error.message); select.value = previousStatus; return; }
+      if (!saveData || !saveData.length) { alert("Couldn't save that status change — the update didn't take effect."); select.value = previousStatus; return; }
       gate.status = newStatus;
       rerenderGateCard(gate);
+      showSavedToast("Gate status saved.", async () => {
+        const { data: undoData, error: undoError } = await supabase.from("quality_gates").update({ status: previousStatus }).eq("id", gate.id).eq("status", newStatus).select();
+        if (undoError) { alert("Couldn't undo that status change: " + undoError.message); return; }
+        if (!undoData || !undoData.length) { alert("Couldn't undo — someone else has already changed this gate's status since."); loadGates(); return; }
+        gate.status = previousStatus;
+        rerenderGateCard(gate);
+      });
     });
 
     document.querySelectorAll(`input[type="checkbox"][data-gate-id="${gate.id}"]`).forEach((cb) => {
@@ -239,9 +248,18 @@
     select.value = doc.status;
     select.addEventListener("change", async () => {
       const newStatus = select.value;
-      const { error } = await supabase.from("handover_documents").update({ status: newStatus, updated_at: new Date().toISOString() }).eq("id", doc.id);
-      if (error) { alert("Couldn't save that status change: " + error.message); select.value = doc.status; return; }
+      const previousStatus = doc.status;
+      const { data: saveData, error } = await supabase.from("handover_documents").update({ status: newStatus, updated_at: new Date().toISOString() }).eq("id", doc.id).select();
+      if (error) { alert("Couldn't save that status change: " + error.message); select.value = previousStatus; return; }
+      if (!saveData || !saveData.length) { alert("Couldn't save that status change — the update didn't take effect."); select.value = previousStatus; return; }
       doc.status = newStatus;
+      showSavedToast("Document status saved.", async () => {
+        const { data: undoData, error: undoError } = await supabase.from("handover_documents").update({ status: previousStatus, updated_at: new Date().toISOString() }).eq("id", doc.id).eq("status", newStatus).select();
+        if (undoError) { alert("Couldn't undo that status change: " + undoError.message); return; }
+        if (!undoData || !undoData.length) { alert("Couldn't undo — someone else has already changed this document's status since."); loadDocs(); return; }
+        doc.status = previousStatus;
+        select.value = previousStatus;
+      });
     });
 
     const fileInput = document.querySelector(`input[type="file"][data-doc-id="${doc.id}"]`);
@@ -536,7 +554,8 @@
 
   async function deleteFlat(id, name) {
     if (!confirm(`Delete "${name}" and all its quality gates and handover documents? This cannot be undone.`)) return;
-    await supabase.from("plots").delete().eq("id", id);
+    const { error } = await supabase.from("plots").delete().eq("id", id);
+    if (error) { showError(errorBox, error); return; }
     loadFlats();
   }
   window.deleteFlat = deleteFlat;

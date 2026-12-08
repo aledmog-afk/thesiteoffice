@@ -3,12 +3,12 @@
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
-<script src="js/theme-init.js?v=798423e407"></script>
+<script src="js/theme-init.js?v=f456922893"></script>
 <link rel="icon" type="image/svg+xml" href="favicon.svg">
 <title>H&amp;S Audit – The Site Office</title>
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link href="https://fonts.googleapis.com/css2?family=Barlow+Condensed:wght@600;700;800&family=Barlow:wght@400;500;600&display=swap" rel="stylesheet">
-<link rel="stylesheet" href="css/app.css?v=798423e407">
+<link rel="stylesheet" href="css/app.css?v=f456922893">
 </head>
 <body>
 <div id="site-header"></div>
@@ -64,8 +64,8 @@
 </div>
 
 <script type="module">
-  import { supabase } from "./js/supabase-client.js?v=798423e407";
-  import { requireAuth, fillSitePhotoImages, renderHeader, getParam, escapeHtml, showError, clearError, uploadImage, HS_STATUS_LABEL, HS_STATUS_BADGE, HS_SEVERITY_LABEL, HS_SEVERITY_BADGE, hsAuditScore } from "./js/app.js?v=798423e407";
+  import { supabase } from "./js/supabase-client.js?v=f456922893";
+  import { requireAuth, fillSitePhotoImages, renderHeader, getParam, escapeHtml, showError, clearError, showSavedToast, uploadImage, HS_STATUS_LABEL, HS_STATUS_BADGE, HS_SEVERITY_LABEL, HS_SEVERITY_BADGE, hsAuditScore } from "./js/app.js?v=f456922893";
 
   await requireAuth();
   const auditId = getParam("id");
@@ -136,6 +136,8 @@
     document.querySelectorAll('select[data-field="status"]').forEach((sel) => {
       sel.addEventListener("change", async () => {
         const item = items.find((i) => i.id === sel.dataset.itemId);
+        const previousStatus = item.status;
+        const previousSeverity = item.severity;
         const newStatus = sel.value;
         const patch = { status: newStatus };
         if (newStatus !== "non_compliant") patch.severity = null;
@@ -144,17 +146,50 @@
         if (error) { showError(errorBox, error); return; }
         Object.assign(item, patch);
         renderChecklist();
+        showSavedToast("Finding status saved.", async () => {
+          clearError(errorBox);
+          const { data: undoData, error: undoError } = await supabase.from("hs_audit_items").update({ status: previousStatus, severity: previousSeverity }).eq("id", item.id).eq("status", newStatus).select();
+          if (undoError) { showError(errorBox, undoError); return; }
+          if (!undoData || !undoData.length) {
+            showError(errorBox, { message: "Couldn't undo — someone else has already changed this finding's status since." });
+            const { data: freshItems } = await supabase.from("hs_audit_items").select("*").eq("audit_id", auditId).order("sort_order", { ascending: true });
+            items = freshItems || [];
+            renderChecklist();
+            return;
+          }
+          item.status = previousStatus;
+          item.severity = previousSeverity;
+          renderChecklist();
+        });
       });
     });
     document.querySelectorAll('select[data-field="severity"]').forEach((sel) => {
       sel.addEventListener("change", async () => {
         const item = items.find((i) => i.id === sel.dataset.itemId);
+        const previousSeverity = item.severity;
         const newSeverity = sel.value || null;
         clearError(errorBox);
         const { error } = await supabase.from("hs_audit_items").update({ severity: newSeverity }).eq("id", item.id);
         if (error) { showError(errorBox, error); return; }
         item.severity = newSeverity;
         sel.className = `status-select ${newSeverity ? HS_SEVERITY_BADGE[newSeverity] : ""}`;
+        showSavedToast("Severity saved.", async () => {
+          clearError(errorBox);
+          let undoQuery = supabase.from("hs_audit_items").update({ severity: previousSeverity }).eq("id", item.id);
+          undoQuery = newSeverity === null ? undoQuery.is("severity", null) : undoQuery.eq("severity", newSeverity);
+          const { data: undoData, error: undoError } = await undoQuery.select();
+          if (undoError) { showError(errorBox, undoError); return; }
+          if (!undoData || !undoData.length) {
+            showError(errorBox, { message: "Couldn't undo — someone else has already changed this finding's severity since." });
+            const { data: freshItems } = await supabase.from("hs_audit_items").select("*").eq("audit_id", auditId).order("sort_order", { ascending: true });
+            items = freshItems || [];
+            renderChecklist();
+            return;
+          }
+          item.severity = previousSeverity;
+          sel.value = previousSeverity || "";
+          sel.className = `status-select ${previousSeverity ? HS_SEVERITY_BADGE[previousSeverity] : ""}`;
+        });
       });
     });
     document.querySelectorAll(".item-notes-input").forEach((input) => {

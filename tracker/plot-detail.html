@@ -3,12 +3,12 @@
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
-<script src="js/theme-init.js?v=798423e407"></script>
+<script src="js/theme-init.js?v=f456922893"></script>
 <link rel="icon" type="image/svg+xml" href="favicon.svg">
 <title>Plot – The Site Office</title>
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link href="https://fonts.googleapis.com/css2?family=Barlow+Condensed:wght@600;700;800&family=Barlow:wght@400;500;600&display=swap" rel="stylesheet">
-<link rel="stylesheet" href="css/app.css?v=798423e407">
+<link rel="stylesheet" href="css/app.css?v=f456922893">
 <style>
   /* Same P18c mobile-stability fix as commercial-approval.html's own
      #sigCanvas — see the comment above sigStartDraw() below for why
@@ -189,8 +189,8 @@
 </div>
 
 <script type="module">
-  import { supabase } from "./js/supabase-client.js?v=798423e407";
-  import { requireAuth, fillSitePhotoImages, renderHeader, getParam, escapeHtml, showError, clearError, uploadImage, plotProgressMode, PLOT_STAGE_SOURCE_LABEL, formatDate, formatDateTime, historyActorName, getPlotHandoverReadiness, PLOT_READINESS_LABEL, PLOT_READINESS_BADGE, RFI_STATUS_BADGE, SNAG_STATUS_LABEL, SNAG_STATUS_BADGE, confirmPlotHandover, getPlotHandoverConfirmation, requestPlotHandoverShare, revokePlotHandoverShare, getPlotHandoverShares, buildPlotHandoverShareUrl, PLOT_HANDOVER_SHARE_STATUS_LABEL, PLOT_HANDOVER_SHARE_STATUS_BADGE, generatePlotHandoverPdfBlob, saveFileToDevice, deviceSaveStatusLabel } from "./js/app.js?v=798423e407";
+  import { supabase } from "./js/supabase-client.js?v=f456922893";
+  import { requireAuth, fillSitePhotoImages, renderHeader, getParam, escapeHtml, showError, clearError, showSavedToast, uploadImage, plotProgressMode, PLOT_STAGE_SOURCE_LABEL, formatDate, formatDateTime, historyActorName, getPlotHandoverReadiness, PLOT_READINESS_LABEL, PLOT_READINESS_BADGE, RFI_STATUS_BADGE, SNAG_STATUS_LABEL, SNAG_STATUS_BADGE, confirmPlotHandover, getPlotHandoverConfirmation, requestPlotHandoverShare, revokePlotHandoverShare, getPlotHandoverShares, buildPlotHandoverShareUrl, PLOT_HANDOVER_SHARE_STATUS_LABEL, PLOT_HANDOVER_SHARE_STATUS_BADGE, generatePlotHandoverPdfBlob, saveFileToDevice, deviceSaveStatusLabel } from "./js/app.js?v=f456922893";
 
   await requireAuth();
   const plotId = getParam("id");
@@ -395,12 +395,23 @@
     select.value = gate.status;
     select.addEventListener("change", async () => {
       const newStatus = select.value;
-      const { error } = await supabase.from("quality_gates").update({ status: newStatus }).eq("id", gate.id);
-      if (error) { alert("Couldn't save that status change: " + error.message); select.value = gate.status; return; }
+      const previousStatus = gate.status;
+      const { data: saveData, error } = await supabase.from("quality_gates").update({ status: newStatus }).eq("id", gate.id).select();
+      if (error) { alert("Couldn't save that status change: " + error.message); select.value = previousStatus; return; }
+      if (!saveData || !saveData.length) { alert("Couldn't save that status change — the update didn't take effect."); select.value = previousStatus; return; }
       gate.status = newStatus;
       rerenderGateCard(gate);
       loadPlotControl();
       loadHandover();
+      showSavedToast("Gate status saved.", async () => {
+        const { data: undoData, error: undoError } = await supabase.from("quality_gates").update({ status: previousStatus }).eq("id", gate.id).eq("status", newStatus).select();
+        if (undoError) { alert("Couldn't undo that status change: " + undoError.message); return; }
+        if (!undoData || !undoData.length) { alert("Couldn't undo — someone else has already changed this gate's status since."); loadPlotControl(); loadHandover(); return; }
+        gate.status = previousStatus;
+        rerenderGateCard(gate);
+        loadPlotControl();
+        loadHandover();
+      });
     });
 
     document.querySelectorAll(`input[type="checkbox"][data-gate-id="${gate.id}"]`).forEach((cb) => {
@@ -552,11 +563,22 @@
     select.value = doc.status;
     select.addEventListener("change", async () => {
       const newStatus = select.value;
-      const { error } = await supabase.from("handover_documents").update({ status: newStatus, updated_at: new Date().toISOString() }).eq("id", doc.id);
-      if (error) { alert("Couldn't save that status change: " + error.message); select.value = doc.status; return; }
+      const previousStatus = doc.status;
+      const { data: saveData, error } = await supabase.from("handover_documents").update({ status: newStatus, updated_at: new Date().toISOString() }).eq("id", doc.id).select();
+      if (error) { alert("Couldn't save that status change: " + error.message); select.value = previousStatus; return; }
+      if (!saveData || !saveData.length) { alert("Couldn't save that status change — the update didn't take effect."); select.value = previousStatus; return; }
       doc.status = newStatus;
       loadPlotControl();
       loadHandover();
+      showSavedToast("Document status saved.", async () => {
+        const { data: undoData, error: undoError } = await supabase.from("handover_documents").update({ status: previousStatus, updated_at: new Date().toISOString() }).eq("id", doc.id).eq("status", newStatus).select();
+        if (undoError) { alert("Couldn't undo that status change: " + undoError.message); return; }
+        if (!undoData || !undoData.length) { alert("Couldn't undo — someone else has already changed this document's status since."); loadPlotControl(); loadHandover(); return; }
+        doc.status = previousStatus;
+        select.value = previousStatus;
+        loadPlotControl();
+        loadHandover();
+      });
     });
 
     const fileInput = document.querySelector(`input[type="file"][data-doc-id="${doc.id}"]`);
