@@ -1,5 +1,5 @@
 import { checksSections } from '../../checks/reportLines';
-import { APP_NAME } from '../../config';
+import { APP_NAME, TEST_VERSION_NOTICE } from '../../config';
 import { CHECK_ANEMOMETER, CHECK_OPERATOR, DECISION_LABEL, DECISION_OWNERSHIP, INTEGRITY_NOTE, tickLabel, verifyRecord, type DecisionRecord } from '../../lift/record';
 import { buildBriefingPdf } from '../../pdf/briefingPdf';
 import { buildRecordPdf, pdfFilename } from '../../pdf/recordPdf';
@@ -15,6 +15,7 @@ import { card } from '../fields';
 import { hhmm, hourLabel, instant, longDate, num, pct, speed, ukToday } from '../format';
 import { banner, flagCounts, loadsCard, statusPill } from './assessment';
 import { windLogView } from './windlog';
+import { canShareFiles, shareFile } from '../share';
 
 /** Result of the last import, shown once after the list is rebuilt. */
 let sessionNote = '';
@@ -41,6 +42,33 @@ function briefingButton(record: DecisionRecord): HTMLButtonElement {
       download(pdfFilename(record).replace('.pdf', '-briefing.pdf'), doc.output('blob'));
     } finally {
       b.disabled = false;
+    }
+  });
+  return b;
+}
+
+/**
+ * "Share…" for the record PDF and the briefing sheet, shown only on devices whose
+ * share sheet takes files. Falls back to a download if sharing fails.
+ */
+function shareButton(record: DecisionRecord, store: RecordStore, kind: 'record' | 'briefing'): HTMLButtonElement | null {
+  const probe = new File([''], 'x.pdf', { type: 'application/pdf' });
+  if (!canShareFiles(navigator, probe)) return null;
+  const label = kind === 'record' ? 'Share PDF…' : 'Share briefing…';
+  const b = h('button', { class: 'btn small', type: 'button' }, label);
+  b.addEventListener('click', async () => {
+    b.disabled = true;
+    b.textContent = 'Making PDF…';
+    try {
+      const doc = kind === 'record' ? await buildRecordPdf(record, await verifyRecord(record), await store.listLog(record.id)) : await buildBriefingPdf(record);
+      const name = kind === 'record' ? pdfFilename(record) : pdfFilename(record).replace('.pdf', '-briefing.pdf');
+      const file = new File([doc.output('blob')], name, { type: 'application/pdf' });
+      const what = kind === 'record' ? 'Lift decision record' : 'Lift briefing sheet';
+      const result = await shareFile(navigator, file, `${APP_NAME}: ${what.toLowerCase()}, ${record.assessment.liftDate}`, `${what} for ${record.assessment.liftDate}. ${TEST_VERSION_NOTICE}`);
+      if (result === 'unavailable') download(name, file);
+    } finally {
+      b.disabled = false;
+      b.textContent = label;
     }
   });
   return b;
@@ -217,6 +245,7 @@ function recordView(ctx: Ctx, r: DecisionRecord, integrityOk: boolean): HTMLElem
       'div',
       { class: 'actions', style: 'margin:-4px 0 14px' },
       pdfButton(r, ctx.state.store, true),
+      shareButton(r, ctx.state.store, 'record'),
       h(
         'button',
         {
@@ -230,6 +259,7 @@ function recordView(ctx: Ctx, r: DecisionRecord, integrityOk: boolean): HTMLElem
         'Wind log on the day',
       ),
       briefingButton(r),
+      shareButton(r, ctx.state.store, 'briefing'),
       h(
         'button',
         {
