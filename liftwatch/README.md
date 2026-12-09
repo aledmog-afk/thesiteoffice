@@ -60,10 +60,23 @@ or crane library.
 5. **Records**: list, view, full PDF, one-page crew **briefing sheet**, JSON
    export/import, "Use as new set-up", and the **wind log** for the day: crane
    anemometer readings with the stop / 30-minute wait / reset pattern from CPA
-   6.4.3, and a comparison with the forecast.
+   6.4.3, and a comparison with the forecast. On phones, **Share PDF…** and **Share
+   briefing…** send either PDF straight to email, WhatsApp or Files.
+6. **Lift plans**: save the set-up as a named plan (with its checks draft), keep
+   many plans for different lifts, sites and days, and open, copy to the next day
+   or delete them. The **plans board** checks every upcoming plan against its site's
+   forecast with the same method as the Assessment screen, soonest first (planning
+   guidance only; one forecast fetch per site). Plans are editable drafts; only the
+   Decision screen creates a record.
+7. **Send feedback** (footer of every screen): the user writes what happened; the
+   app adds its version, the screen and the browser, shows the message, and the
+   user emails it (if `VITE_FEEDBACK_EMAIL` is set), shares it or copies it.
+   Nothing is sent automatically.
 
 It works offline: the app is kept on the phone, and the last forecast for the site
-is used, clearly labelled, when there is no signal.
+is used, clearly labelled, when there is no signal. The method, privacy and terms
+pages open offline too. It can be **installed** to the home screen (web manifest
+and icons in `public/`), where it opens full screen like an app.
 
 Every screen, both PDFs (on every page) and the method, privacy and terms pages carry
 a neutral grey banner: "Test version – not for operational use. Feedback only."
@@ -105,7 +118,11 @@ npx wrangler dev                     # http://localhost:8787/forecast?lat=53.48&
 ```
 
 Other scripts: `npm run build` (typecheck + production build into `dist/`),
-`npm run preview`, `npm run typecheck` (app and Worker).
+`npm run preview`, `npm run typecheck` (app and Worker), and `npm run e2e`:
+browser end-to-end tests (Playwright, `e2e/*.e2e.ts`) that build the app, serve it
+and drive it in a phone-sized Chromium with a mocked forecast. Run
+`npx playwright install chromium` once first. CI runs the unit tests, typecheck and
+browser tests on every push.
 
 ## Configuration
 
@@ -117,6 +134,7 @@ project settings):
 | `VITE_FORECAST_PROXY_URL` | empty | URL of the Worker's `/forecast` endpoint. Empty: call Open-Meteo directly. |
 | `VITE_OPEN_METEO_BASE_URL` | `https://api.open-meteo.com/v1/forecast` | Endpoint for direct calls only. |
 | `VITE_OPEN_METEO_API_KEY` | empty | Direct calls only. It ends up in the browser bundle, so put a commercial key in the Worker instead. |
+| `VITE_FEEDBACK_EMAIL` | empty | Address the "Email feedback" button writes to. Empty: feedback can be shared or copied only. |
 | `VITE_ENABLE_CALCULATORS` | empty (off) | `true` turns on the capacity, sling and ground-bearing calculators. Leave off until a qualified AP has reviewed them. |
 
 Worker (`worker/wrangler.toml` `[vars]`, plus secrets):
@@ -195,12 +213,14 @@ src/data/      Open-Meteo request/parse (shared with the Worker), forecast fetch
 src/lift/      set-up validation, lift assessment, decision records, method summary
 src/storage/   RecordStore interface, IndexedDB and memory stores, JSON export/import
 src/pdf/       jsPDF record export (loaded on demand)
-src/ui/        screens, chart, form helpers
+src/plans/     saved lift plans and the plans board (pure; storage passed in)
+src/ui/        screens, chart, form helpers, sharing
 worker/        Cloudflare Worker
 tests/         Vitest (*.spec.ts)
+e2e/           Playwright browser tests (*.e2e.ts) with a mocked forecast
 ```
 
-Dependencies: Vite, TypeScript, Vitest (dev) and jsPDF. The Worker is deployed with
+Dependencies: Vite, TypeScript, Vitest and Playwright (dev only) and jsPDF. The Worker is deployed with
 `npx wrangler`, which is not a project dependency.
 
 ## Known limitations
@@ -225,8 +245,9 @@ Dependencies: Vite, TypeScript, Vitest (dev) and jsPDF. The Worker is deployed w
   cover tower cranes, other load shapes, dynamic effects, out-of-service wind or
   the crane's own wind area. If the chart limit is a 10-minute mean, the app does
   not assess, and asks for the gust figure.
-- **Records stored on this device only.** Records live in one browser's
-  IndexedDB. Clearing site data, private browsing, or losing or changing the
+- **Records and plans stored on this device only.** Records live in one browser's
+  IndexedDB and plans in its local storage; there is no sharing of plans between
+  people or devices yet. Clearing site data, private browsing, or losing or changing the
   device loses them. Export to JSON regularly. There is no sync, no sign-in and no
   central audit trail in the pilot.
 - **Open-Meteo free tier is non-commercial.** The default endpoint is for
