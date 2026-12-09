@@ -6,6 +6,8 @@ import { assessmentScreen } from './screens/assessment';
 import { checksScreen } from './screens/checks';
 import { decisionScreen } from './screens/decision';
 import { recordsScreen } from './screens/records';
+import { feedbackScreen, openFeedback } from './screens/feedback';
+import { plansScreen } from './screens/plans';
 import { setupScreen } from './screens/setup';
 import { createState, type AppState, type Screen } from './state';
 
@@ -45,8 +47,13 @@ export function testBanner(): HTMLElement {
   return h('div', { class: 'test-banner', role: 'note' }, TEST_VERSION_NOTICE);
 }
 
-function siteFooter(): HTMLElement {
-  return h('footer', { class: 'site-footer' }, FOOTER_LINKS.map((l) => h('a', { href: l.href }, l.label)));
+function siteFooter(ctx: Ctx): HTMLElement {
+  return h(
+    'footer',
+    { class: 'site-footer' },
+    FOOTER_LINKS.map((l) => h('a', { href: l.href }, l.label)),
+    h('button', { class: 'link', type: 'button', onclick: () => openFeedback(ctx) }, 'Send feedback'),
+  );
 }
 
 export function startApp(root: HTMLElement): void {
@@ -100,6 +107,8 @@ export function startApp(root: HTMLElement): void {
       checks: checksScreen,
       decision: decisionScreen,
       records: recordsScreen,
+      plans: plansScreen,
+      feedback: feedbackScreen,
     };
     root.append(
       h(
@@ -113,7 +122,7 @@ export function startApp(root: HTMLElement): void {
           h('div', { class: 'links' }, h('a', { href: METHOD_PAGE_PATH }, 'Method'), themeButton()),
         ),
       ),
-      h('main', null, screens[state.screen](ctx), siteFooter()),
+      h('main', null, screens[state.screen](ctx), siteFooter(ctx)),
       h(
         'nav',
         { class: 'tabs', 'aria-label': 'Screens' },

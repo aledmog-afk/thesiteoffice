@@ -74,7 +74,7 @@ describe('footer', () => {
   it('links the privacy notice and terms from every screen', () => {
     expect(PRIVACY_PAGE_PATH).toBe('/privacy.html');
     expect(TERMS_PAGE_PATH).toBe('/terms.html');
-    expect(app).toMatch(/h\('main', null, screens\[state\.screen\]\(ctx\), siteFooter\(\)\)/);
+    expect(app).toMatch(/h\('main', null, screens\[state\.screen\]\(ctx\), siteFooter\(ctx\)\)/);
     expect(app).toMatch(/PRIVACY_PAGE_PATH, label: 'Privacy \(draft\)'/);
     expect(app).toMatch(/TERMS_PAGE_PATH, label: 'Terms \(draft\)'/);
   });

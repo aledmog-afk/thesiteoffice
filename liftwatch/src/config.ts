@@ -45,6 +45,15 @@ export const FEATURES = Object.freeze({
 /** Shown in place of a calculator while `FEATURES.calculators` is off. */
 export const CALCULATORS_UNAVAILABLE = 'Not available: awaiting review by a qualified Appointed Person';
 
+/**
+ * Where feedback emails go. Set VITE_FEEDBACK_EMAIL at build time (e.g. in the Pages
+ * project settings). Empty: the feedback screen offers copy and share only.
+ */
+export const FEEDBACK_EMAIL = ((env.VITE_FEEDBACK_EMAIL as string | undefined) ?? '').trim();
+
+/** Identifies the build in feedback: set by vite.config.ts from the commit, or "dev". */
+export const BUILD_ID = (env.VITE_BUILD_ID as string | undefined) || 'dev';
+
 export const POSTCODE_API_URL = 'https://api.postcodes.io/postcodes/';
 
 /** Footer required on every PDF and shown under the assessment. */
