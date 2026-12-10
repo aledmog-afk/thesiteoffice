@@ -1,6 +1,6 @@
 # Testing LiftWatch: step by step
 
-About 20 minutes on your phone at **https://liftwatch.pages.dev**. Each step says
+About 30 minutes on your phone at **https://liftwatch.pages.dev**. Each step says
 what to do and what you should see. If anything doesn't match, screenshot it and
 send it over.
 
@@ -137,6 +137,32 @@ saved forecast"** notice with the time the forecast was fetched.
 On a saved record, tap **Use as new set-up**. **You should see** the set-up screen
 with the same site, terrain, crane and loads. On Checks, the dates, cards and
 calculations are kept, and the checklist answers and sign-ons are cleared.
+
+## 8. Lift plans (4 minutes)
+
+1. On **1 Set-up**, with a lift filled in, type a plan name (e.g. "Plot 12 walls")
+   and tap **Save as a plan**. **You should see** "Saved as …" and "Working on the
+   saved plan …".
+2. Change the date or a load, and tap **Save changes to this plan**.
+3. Tap **All plans (1) →**. **You should see** the plan with its status badge (blue-grey,
+   amber or red), the % of the permitted speed, the worst hour and when the forecast
+   was fetched, marked **Planning guidance only**.
+4. Tap **Copy to next day**. **You should see** "… (copy)" for the next day. Delete
+   it: the original stays.
+5. Tap **New blank set-up** on Set-up: the form empties, **All plans** still shows
+   your plan. Open it again from the board: the set-up comes back.
+
+## 9. Install, share and feedback (3 minutes)
+
+1. In your phone browser's menu, choose **Add to Home Screen** / **Install app**.
+   **You should see** the LiftWatch icon on the home screen; it opens full screen
+   with the grey test-version banner at the top.
+2. On a saved record, tap **Share PDF…**. **You should see** your phone's share sheet
+   with the PDF attached (email, WhatsApp, Files). Do the same with **Share
+   briefing…**. (On a computer these buttons are hidden; use **PDF**.)
+3. At the bottom of any screen tap **Send feedback**, write a line and tap **Copy
+   text** (or **Email feedback** / **Share…** if offered). **You should see** the
+   message with the app version and screen added; nothing is sent until you send it.
 
 ## What to look out for
 

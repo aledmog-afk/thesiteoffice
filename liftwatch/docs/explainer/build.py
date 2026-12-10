@@ -296,6 +296,26 @@ B([
     'has been made for 7 days.',
     'Shows whether the browser granted persistent storage (navigator.storage.persist()), which asks it not to clear '
     'the records when space runs low.',
+    'On phones, <b>Share PDF…</b> and <b>Share briefing…</b> hand either PDF to the share sheet (email, WhatsApp, Files); '
+    'hidden where the device cannot share files.',
+])
+H2('5.6 Lift plans')
+B([
+    'The set-up can be saved as a named <b>plan</b> (with its checks draft); many plans can be kept for different lifts, '
+    'sites and days. Plans are editable drafts: open, save changes, copy to the next day, delete. Only the Decision '
+    'screen creates a record.',
+    'The <b>plans board</b> lists plans soonest first and checks each upcoming one against its site’s forecast with the '
+    'same method as the Assessment screen: status, % of the permitted speed, worst hour, governing load and forecast '
+    'fetch time. Labelled planning guidance only. One forecast fetch per site; the offline copy is used with no signal. '
+    'Plans past their date, beyond the 7-day forecast, or not filled in are explained instead.',
+])
+H2('5.7 Install, offline and feedback')
+B([
+    'Installable to the home screen (web manifest, icons); opens full screen. The app, method, privacy and terms pages '
+    'all open offline once visited.',
+    '<b>Send feedback</b> (footer): the user writes what happened; the app adds its version, screen, browser and time, '
+    'shows the message, and the user emails it (if a feedback address is configured), shares or copies it. Nothing is '
+    'sent automatically.',
 ])
 P('A neutral grey banner, “Test version – not for operational use. Feedback only.”, is on every screen, every page '
   'of both PDFs and the method, privacy and terms pages. Every page carries robots noindex, nofollow; robots.txt '
@@ -533,15 +553,16 @@ P('Free UK postcode lookup to latitude/longitude. Latitude/longitude can also be
 H1('Architecture and technology')
 T([
     ['Part', 'Detail'],
-    ['Front end', 'Vite 8 + TypeScript, no framework, mobile-first. Five screens, an SVG hourly chart, a method page '
-                  'built from METHOD.md.'],
+    ['Front end', 'Vite 8 + TypeScript, no framework, mobile-first. Five tabs plus plans and feedback screens, an SVG '
+                  'hourly chart, a method page built from METHOD.md. Installable (web manifest).'],
     ['Pure logic', '<font face="Mono">src/wind</font> (wind maths), <font face="Mono">src/checks</font> (capacity, '
                    'slings, bearing, dates, checklist), <font face="Mono">src/windlog</font> (stop/wait/reset), '
                    '<font face="Mono">src/lift</font> (set-up, assessment, records). No screen or network code.'],
     ['Data', '<font face="Mono">src/data</font>: Open-Meteo request and parsing (shared with the Worker), postcode '
              'lookup, offline forecast copy.'],
     ['Storage', 'IndexedDB on the phone (records and wind log), behind an append-only RecordStore interface '
-                '(list, get, add, addLogEntry, listLog) so it can move to Supabase. Drafts in localStorage.'],
+                '(list, get, add, addLogEntry, listLog) so it can move to Supabase. Drafts and saved lift plans in '
+                'localStorage (src/plans, pure logic with the storage passed in).'],
     ['PDFs', 'jsPDF in the browser, loaded on demand.'],
     ['Offline', 'A service worker keeps the app and PDF library on the phone. The last forecast per site (up to 48 h '
                 'old) is used with no signal, with a clear warning and its fetch time.'],
@@ -552,10 +573,12 @@ T([
               '29 Mar 2026), the gust timing rule (rising and falling wind, clock changes), decision wording, a sweep of '
               'user-facing text for banned words, thresholds, wording and colours, invalid inputs, parsing, Worker, records and integrity, '
               'export/import and reminders, checks and the calculator flag, wind log, PDFs, privacy and terms pages. '
-              'GitHub Actions runs npm test and npm run typecheck in liftwatch/ on every push. Plus scripted browser runs.'],
+              'Plus Playwright browser tests (npm run e2e) of the built app in a phone-sized Chromium with a mocked forecast: '
+              'set-up to PDF, a windy day, plans, offline, installability, banner and noindex on every page, feedback, '
+              'and no sideways scrolling at 360 px. GitHub Actions runs unit tests, typecheck and browser tests on every push.'],
     ['Feature flags', 'Capacity, sling and ground-bearing calculators: off (VITE_ENABLE_CALCULATORS=true for a review '
                       'build).'],
-    ['Dependencies', 'Vite, TypeScript, Vitest, jsPDF only.'],
+    ['Dependencies', 'Vite, TypeScript, Vitest and Playwright (development only), jsPDF.'],
 ], [30, 140])
 
 # ---------------------------------------------------------------- 13
@@ -582,8 +605,8 @@ B([
     'hills and the UK National Annex’s detailed procedure are not used.',
     '<b>Forecast gust definition:</b> a model maximum over the preceding hour, not a stated 3-second gust (section 6.6).',
     '<b>Single scenario:</b> flat loads, mobile crane, gust-based chart limit, up to 150 m.',
-    '<b>Records on the device only:</b> lost if site data is cleared or the phone is lost; the app asks for persistent '
-    'storage and prompts an export every 7 days.',
+    '<b>Records and plans on the device only:</b> lost if site data is cleared or the phone is lost; the app asks for '
+    'persistent storage and prompts an export every 7 days. Plans cannot yet be shared between people or devices.',
     '<b>Open-Meteo free tier</b> is non-commercial.',
     '<b>Calculators switched off:</b> capacity, sling and bearing are simple calculations (chart figure entered; '
     'centred hook and equal legs; stiff mat) and are off until reviewed.',

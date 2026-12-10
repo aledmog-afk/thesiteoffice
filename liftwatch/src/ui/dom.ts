@@ -74,6 +74,28 @@ export const safeStorage = {
       /* not available: fine, it is only a convenience */
     }
   },
+  remove(key: string): void {
+    try {
+      localStorage.removeItem(key);
+    } catch {
+      /* not available */
+    }
+  },
+};
+
+/**
+ * localStorage for data the user saves on purpose (lift plans): a failed write is
+ * reported, never silently dropped.
+ */
+export const savedStorage = {
+  get: (key: string): string | null => safeStorage.get(key),
+  set(key: string, value: string): void {
+    try {
+      localStorage.setItem(key, value);
+    } catch {
+      throw new Error('Could not save on this device: its storage is full or blocked (for example in a private window).');
+    }
+  },
 };
 
 export function download(filename: string, content: Blob): void {

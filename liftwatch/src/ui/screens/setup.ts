@@ -8,7 +8,14 @@ import { clear, h, readNumber } from '../dom';
 import { card, field, numberInput, textInput, type FieldHandle } from '../fields';
 import { loadsEditor } from '../loadsEditor';
 import { addDays, longDate, num, speed, ukToday } from '../format';
-import { saveSetup } from '../state';
+import { emptyChecks } from '../../checks/model';
+import { emptySetup } from '../../lift/setup';
+import { defaultPlanName, getPlan, listPlans, savePlan } from '../../plans/plans';
+import { savedStorage } from '../dom';
+import { saveChecks, saveSetup, setCurrentPlan } from '../state';
+
+/** One-off confirmation shown after saving a plan (survives the re-render). */
+let planNote = '';
 
 export function setupScreen(ctx: Ctx): HTMLElement {
   const { state } = ctx;
@@ -267,11 +274,64 @@ export function setupScreen(ctx: Ctx): HTMLElement {
   });
 
   handles.site = siteHandle;
+
+  // ---------- Lift plans ----------
+  const current = state.currentPlanId ? getPlan(savedStorage, state.currentPlanId) : undefined;
+  const planCount = listPlans(savedStorage).length;
+  const planMsg = h('p', { role: 'status', class: 'small' });
+  const planName = h('input', { type: 'text', value: current?.name ?? '', placeholder: defaultPlanName(setup), maxlength: 80 });
+  const savePlanAs = (id: string, verb: string) => {
+    try {
+      const saved = savePlan(savedStorage, { id, name: planName.value, setup, checks: state.checks });
+      setCurrentPlan(state, saved.id);
+      planNote = `${verb} "${saved.name}".`;
+      ctx.rerender();
+    } catch (err) {
+      planMsg.textContent = err instanceof Error ? err.message : String(err);
+    }
+  };
+  const plansCard = card(
+    h('h2', null, 'Lift plans'),
+    h('p', { class: 'small muted' }, current ? `Working on the saved plan "${current.name}".` : 'Save this set-up as a plan to come back to it, or to plan several lifts, sites and days.'),
+    field('Plan name', planName, 'e.g. "Plot 12 wall panels, Tuesday"').el,
+    h(
+      'div',
+      { class: 'actions' },
+      current
+        ? h('button', { class: 'btn small primary', type: 'button', onclick: () => savePlanAs(current.id, 'Saved changes to') }, 'Save changes to this plan')
+        : null,
+      h('button', { class: `btn small${current ? '' : ' primary'}`, type: 'button', onclick: () => savePlanAs(crypto.randomUUID(), 'Saved as') }, current ? 'Save as a new plan' : 'Save as a plan'),
+      h('button', { class: 'btn small', type: 'button', onclick: () => ctx.go('plans') }, `All plans (${planCount}) →`),
+      h(
+        'button',
+        {
+          class: 'btn small',
+          type: 'button',
+          onclick: () => {
+            if (!confirm('Start a new, empty set-up? Anything not saved as a plan is cleared. Saved plans and records are not affected.')) return;
+            state.setup = emptySetup(ukToday());
+            state.checks = emptyChecks();
+            saveSetup(state.setup);
+            saveChecks(state.checks);
+            setCurrentPlan(state, null);
+            state.assessment = null;
+            ctx.rerender();
+          },
+        },
+        'New blank set-up',
+      ),
+    ),
+    planNote ? h('p', { class: 'notice', role: 'status' }, planNote) : null,
+    planMsg,
+  );
+  planNote = '';
+
   const el = h(
     'div',
     null,
     h('h1', { tabindex: -1 }, 'Lift set-up'),
     h('p', { class: 'lede' }, 'Enter the lift as planned. The permitted wind speed and the working update as you type.'),
+    plansCard,
     card(
       h('h2', null, 'Site'),
       siteBox,

@@ -19,3 +19,8 @@ other AI tools. Whenever the platform changes (features, method, checks, wording
 `tests/docs/explainer.spec.ts` fails if the source has changed since the PDF was last built.
 
 Also keep METHOD.md, README.md, TESTING.md and docs/RESEARCH.md in step with the change.
+
+## Before release
+
+Run `npm test`, `npm run typecheck` and `npm run e2e` (browser tests; `npx playwright install chromium`
+once). CI runs all three on every push. Work on a branch: `ccr-649a1917-zo4he2` deploys to production.

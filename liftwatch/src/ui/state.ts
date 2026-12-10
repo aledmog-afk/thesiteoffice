@@ -4,11 +4,12 @@ import { AssessmentError, assessLift, type LiftAssessment } from '../lift/assess
 import { emptySetup, validateSetup, type LiftSetup } from '../lift/setup';
 import type { RecordStore } from '../storage/types';
 import { OutsideMethodRangeError, WindInputError } from '../wind';
+import type { LiftPlan } from '../plans/plans';
 import type { PersistState } from '../storage/persistence';
 import { safeStorage } from './dom';
 import { ukToday } from './format';
 
-export type Screen = 'setup' | 'assessment' | 'checks' | 'decision' | 'records';
+export type Screen = 'setup' | 'assessment' | 'checks' | 'decision' | 'records' | 'plans' | 'feedback';
 
 export interface AppState {
   screen: Screen;
@@ -34,10 +35,21 @@ export interface AppState {
   storePersistent: boolean;
   /** Answer to navigator.storage.persist(), shown on the Records screen. */
   persistState: PersistState;
+  /** The saved lift plan the set-up came from, if any, so "Save plan" updates it. */
+  currentPlanId: string | null;
+  /** Forecasts fetched for the plans board this session, by rounded site. */
+  planForecasts: Map<string, PlanForecast>;
 }
+
+/** A site's forecast for the plans board: live, the offline copy, loading, or failed. */
+export type PlanForecast =
+  | { state: 'loading' }
+  | { state: 'ok'; forecast: Forecast; offline: boolean }
+  | { state: 'error'; message: string };
 
 const SETUP_KEY = 'liftwatch.setup.v1';
 const CHECKS_KEY = 'liftwatch.checks.v1';
+const CURRENT_PLAN_KEY = 'liftwatch.currentPlan.v1';
 
 function loadChecks(): LiftChecks {
   try {
@@ -88,7 +100,34 @@ export function createState(store: RecordStore, persistent: boolean): AppState {
     store,
     storePersistent: persistent,
     persistState: 'pending',
+    currentPlanId: safeStorage.get(CURRENT_PLAN_KEY),
+    planForecasts: new Map(),
   };
+}
+
+/** Remembers (or forgets, with null) which saved plan the set-up belongs to. */
+export function setCurrentPlan(state: AppState, id: string | null): void {
+  state.currentPlanId = id;
+  if (id) safeStorage.set(CURRENT_PLAN_KEY, id);
+  else safeStorage.remove(CURRENT_PLAN_KEY);
+}
+
+/**
+ * Loads a saved plan into the set-up and checks drafts. A plan whose date has passed
+ * starts from today, as a draft does. The forecast is fetched again for the new site.
+ */
+export function openPlan(state: AppState, plan: LiftPlan): void {
+  const today = ukToday();
+  state.setup = { ...emptySetup(today), ...structuredClone(plan.setup) };
+  if (state.setup.liftDate < today) state.setup.liftDate = today;
+  state.checks = { ...emptyChecks(), ...(plan.checks ? structuredClone(plan.checks) : {}) };
+  saveSetup(state.setup);
+  saveChecks(state.checks);
+  setCurrentPlan(state, plan.id);
+  state.assessment = null;
+  state.assessmentError = null;
+  state.selectedHour = null;
+  recompute(state);
 }
 
 export function setupReady(setup: LiftSetup): boolean {
