@@ -87,11 +87,10 @@ cp package/xlsx.mjs tracker/js/vendor/xlsx/xlsx.mjs
 SheetJS project stopped publishing to npm after 0.18.5 — which has
 known prototype-pollution and ReDoS CVEs — and now only publishes
 patched releases via their own CDN (unreachable from some build
-environments, including this one). `@e965/xlsx` is a legitimate,
-actively-maintained republish of the genuine current SheetJS codebase
-(confirmed: the file's own header comment reads `/*! xlsx.js (C)
-2013-present SheetJS -- http://sheetjs.com */`), at a current, patched
-version. Same `XLSX.read`/`XLSX.utils.*`/`XLSX.writeFile` API as the
+environments, including this one). `@e965/xlsx@0.20.3` is an unmodified republish of SheetJS 0.20.3
+(confirmed: the vendored file is byte-identical to the official
+`xlsx-0.20.3` tarball on cdn.sheetjs.com, and the file's own header
+comment reads `/*! xlsx.js (C) 2013-present SheetJS -- http://sheetjs.com */`). Same `XLSX.read`/`XLSX.utils.*`/`XLSX.writeFile` API as the
 old `xlsx@0.18.5`, so no call-site code changed, only the import path.
 Not re-bundled or minified deliberately, so it stays byte-diffable
 against upstream.
@@ -99,3 +98,19 @@ against upstream.
 Used to read an uploaded programme-import workbook (`tracker/js/app.js`)
 and to write the "Export Trackers" and "download template" workbooks
 (`tracker/plot-handovers.html`, `tracker/programme-import.html`).
+
+## LICENSES/
+
+Licence texts copied verbatim from the npm packages the vendored files
+were built from (exact versions above), plus the bundled dependencies
+that esbuild pulled into each bundle:
+
+- `supabase-js-MIT.txt` — @supabase/supabase-js and its @supabase/* sub-packages (auth-js, functions-js, postgrest-js, realtime-js, storage-js; identical MIT text)
+- `phoenix-MIT.md`, `tslib-0BSD.txt`, `iceberg-js-MIT.txt` — bundled into supabase-js
+- `xlsx-Apache-2.0.txt` — @e965/xlsx 0.20.3 (SheetJS)
+- `jspdf-MIT.txt` — jspdf 2.5.2
+- `html2canvas-MIT.txt`, `canvg-MIT.txt`, `dompurify-Apache-2.0-or-MPL-2.0.txt`, `fflate-MIT.txt`, `core-js-MIT.txt`, `babel-runtime-MIT.txt`, `rgbcolor-MIT.md`, `stackblur-canvas-MIT.txt`, `svg-pathdata-MIT.txt`, `performance-now-MIT.txt`, `raf-MIT.txt` — bundled into jspdf
+- `jszip-MIT-or-GPL-3.0.md` — jszip 3.10.1 (used under MIT)
+- `pako-MIT.txt`, `lie-MIT.md` — bundled inside jszip's own browser build
+
+The Barlow / Barlow Condensed fonts' licence is `tracker/css/fonts/OFL.txt`.
