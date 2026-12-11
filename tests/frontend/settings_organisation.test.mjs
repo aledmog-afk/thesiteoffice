@@ -276,3 +276,23 @@ test("Settings: a selected logo file is run through stripImageMetadata() before 
   assert.ok(uploadIdx !== -1, "uploadPhoto must be called");
   assert.ok(stripIdx < uploadIdx, "stripImageMetadata must run BEFORE uploadPhoto, not after");
 });
+
+test("Settings: a logo that can't be stripped is refused with the page's error box, nothing is uploaded or saved, and the control comes back", async () => {
+  const MESSAGE = "Couldn't remove location data from this photo — save it as JPEG and try again.";
+  const ctx = makeContext({ members: ADMIN_MEMBERS, requests: [] });
+  ctx.stripImageMetadata = async (f) => { ctx.__calls.push({ fn: "stripImageMetadata", name: f.name }); throw Object.assign(new Error(MESSAGE), { name: "ImageStripError" }); };
+  const { document, window } = await run(ctx);
+  await wait(30);
+
+  const file = new window.File(["fake-bytes"], "logo.heic", { type: "image/heic" });
+  const input = document.getElementById("logoInput");
+  Object.defineProperty(input, "files", { value: [file], writable: true, configurable: true });
+  fireEvent(input, "change");
+  await wait(30);
+
+  const box = document.getElementById("errorBox");
+  assert.equal(box.textContent, MESSAGE);
+  assert.equal(box.style.display, "block");
+  assert.equal(ctx.__calls.filter((c) => c.fn === "uploadPhoto").length, 0, "nothing reaches storage");
+  assert.equal(input.disabled, false, "the logo control is usable again");
+});

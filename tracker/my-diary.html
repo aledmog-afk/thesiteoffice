@@ -3,10 +3,10 @@
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
-<script src="js/theme-init.js?v=ef958280f8"></script>
+<script src="js/theme-init.js?v=51812a77aa"></script>
 <link rel="icon" type="image/svg+xml" href="favicon.svg">
 <title>My Diary – The Site Office</title>
-<link rel="stylesheet" href="css/app.css?v=ef958280f8">
+<link rel="stylesheet" href="css/app.css?v=51812a77aa">
 </head>
 <body>
 <div id="site-header"></div>
@@ -59,8 +59,8 @@
 </div>
 
 <script type="module">
-  import { supabase } from "./js/supabase-client.js?v=ef958280f8";
-  import { requireAuth, renderHeader, escapeHtml, formatDate, showError, clearError, wireRowMenus, getMyDiaryEntries, createDiaryEntry, updateDiaryEntry, deleteDiaryEntry, uploadPhoto, getSitePhotoUrls, getActionsForDiaryEntry, createAction } from "./js/app.js?v=ef958280f8";
+  import { supabase } from "./js/supabase-client.js?v=51812a77aa";
+  import { requireAuth, renderHeader, escapeHtml, formatDate, showError, clearError, wireRowMenus, getMyDiaryEntries, createDiaryEntry, updateDiaryEntry, deleteDiaryEntry, uploadPhoto, compressImage, getSitePhotoUrls, getActionsForDiaryEntry, createAction } from "./js/app.js?v=51812a77aa";
 
   const me = await requireAuth();
   renderHeader([{ label: "Dashboard", href: "dashboard.html" }, { label: "My Diary" }]);
@@ -214,7 +214,13 @@
     const fileInput = document.getElementById("entryPhotos");
     try {
       if (projectId && fileInput.files.length) {
-        const uploaded = await Promise.all([...fileInput.files].map(async (f) => uploadPhoto(await stripImageMetadata(f), `${projectId}/diary`)));
+        // Same downsize-and-strip step as every other site photo
+        // (uploadImage = compressImage + uploadPhoto). All photos are
+        // prepared before any is uploaded, so one that can't be
+        // stripped is refused without leaving the others in storage.
+        const prepared = await Promise.all([...fileInput.files].map((f) => compressImage(f)));
+        const uploaded = [];
+        for (const f of prepared) uploaded.push(await uploadPhoto(f, `${projectId}/diary`));
         photos = [...photos, ...uploaded.map((path) => ({ path }))];
       }
       const fields = {
@@ -232,7 +238,12 @@
       else await createDiaryEntry(fields);
       resetForm();
       await loadEntries();
-    } catch (err) { showError(errorBox, err); }
+    } catch (err) {
+      showError(errorBox, err);
+      // A photo that was refused would be refused again, so drop the
+      // selection (the rest of the entry the user typed stays put).
+      if (err && err.name === "ImageStripError") fileInput.value = "";
+    }
   });
 
   await loadProjects();

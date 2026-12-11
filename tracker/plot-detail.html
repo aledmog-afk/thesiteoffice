@@ -3,10 +3,10 @@
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
-<script src="js/theme-init.js?v=ef958280f8"></script>
+<script src="js/theme-init.js?v=51812a77aa"></script>
 <link rel="icon" type="image/svg+xml" href="favicon.svg">
 <title>Plot – The Site Office</title>
-<link rel="stylesheet" href="css/app.css?v=ef958280f8">
+<link rel="stylesheet" href="css/app.css?v=51812a77aa">
 <style>
   /* Same P18c mobile-stability fix as commercial-approval.html's own
      #sigCanvas — see the comment above sigStartDraw() below for why
@@ -187,8 +187,8 @@
 </div>
 
 <script type="module">
-  import { supabase } from "./js/supabase-client.js?v=ef958280f8";
-  import { requireAuth, fillSitePhotoImages, renderHeader, getParam, escapeHtml, showError, clearError, showSavedToast, uploadImage, plotProgressMode, PLOT_STAGE_SOURCE_LABEL, formatDate, formatDateTime, historyActorName, getPlotHandoverReadiness, PLOT_READINESS_LABEL, PLOT_READINESS_BADGE, RFI_STATUS_BADGE, SNAG_STATUS_LABEL, SNAG_STATUS_BADGE, confirmPlotHandover, getPlotHandoverConfirmation, requestPlotHandoverShare, revokePlotHandoverShare, getPlotHandoverShares, buildPlotHandoverShareUrl, PLOT_HANDOVER_SHARE_STATUS_LABEL, PLOT_HANDOVER_SHARE_STATUS_BADGE, generatePlotHandoverPdfBlob, saveFileToDevice, deviceSaveStatusLabel } from "./js/app.js?v=ef958280f8";
+  import { supabase } from "./js/supabase-client.js?v=51812a77aa";
+  import { requireAuth, fillSitePhotoImages, renderHeader, getParam, escapeHtml, showError, clearError, showSavedToast, uploadImage, plotProgressMode, PLOT_STAGE_SOURCE_LABEL, formatDate, formatDateTime, historyActorName, getPlotHandoverReadiness, PLOT_READINESS_LABEL, PLOT_READINESS_BADGE, RFI_STATUS_BADGE, SNAG_STATUS_LABEL, SNAG_STATUS_BADGE, confirmPlotHandover, getPlotHandoverConfirmation, requestPlotHandoverShare, revokePlotHandoverShare, getPlotHandoverShares, buildPlotHandoverShareUrl, PLOT_HANDOVER_SHARE_STATUS_LABEL, PLOT_HANDOVER_SHARE_STATUS_BADGE, generatePlotHandoverPdfBlob, saveFileToDevice, deviceSaveStatusLabel } from "./js/app.js?v=51812a77aa";
 
   await requireAuth();
   const plotId = getParam("id");
@@ -597,6 +597,7 @@
         showError(errorBox, err);
       } finally {
         fileInput.disabled = false;
+        fileInput.value = "";
       }
     });
 

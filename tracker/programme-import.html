@@ -3,10 +3,10 @@
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
-<script src="js/theme-init.js?v=ef958280f8"></script>
+<script src="js/theme-init.js?v=51812a77aa"></script>
 <link rel="icon" type="image/svg+xml" href="favicon.svg">
 <title>Import Programme – The Site Office</title>
-<link rel="stylesheet" href="css/app.css?v=ef958280f8">
+<link rel="stylesheet" href="css/app.css?v=51812a77aa">
 <style>
   .step-track { display: flex; align-items: center; flex-wrap: wrap; gap: 0.4rem; margin-bottom: 1.5rem; }
   .step-node { display: flex; align-items: center; gap: 0.5rem; font-size: 0.82rem; color: var(--ink-soft); }
@@ -172,8 +172,8 @@
 </div>
 
 <script type="module">
-  import { supabase } from "./js/supabase-client.js?v=ef958280f8";
-  import { requireAuth, renderHeader, getParam, escapeHtml, formatDate, showError, clearError, friendlyDbErrorMessage, PROGRAMME_STATUS_LABEL, listProgrammes, listProgrammeActivities, validateImportFile, readWorkbookFile, splitSheetHeaderAndRows, suggestColumnMapping, mapRowsToImportRows, buildImportReconciliation, importProgrammeActivities, createDocument, generateProgrammeChangesPdfBlob, saveFileToDevice, deviceSaveStatusLabel } from "./js/app.js?v=ef958280f8";
+  import { supabase } from "./js/supabase-client.js?v=51812a77aa";
+  import { requireAuth, renderHeader, getParam, escapeHtml, formatDate, showError, clearError, friendlyDbErrorMessage, PROGRAMME_STATUS_LABEL, listProgrammes, listProgrammeActivities, validateImportFile, readWorkbookFile, splitSheetHeaderAndRows, suggestColumnMapping, mapRowsToImportRows, buildImportReconciliation, importProgrammeActivities, createDocument, generateProgrammeChangesPdfBlob, saveFileToDevice, deviceSaveStatusLabel } from "./js/app.js?v=51812a77aa";
 
   await requireAuth();
   const projectId = getParam("project");

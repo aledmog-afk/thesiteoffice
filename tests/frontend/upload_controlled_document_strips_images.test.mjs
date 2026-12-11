@@ -24,67 +24,15 @@
 // call, untouched).
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import fs from "node:fs";
+import { loadImageFunctions, makeSupabase, makeFakeDocument } from "../lib/image_strip_loader.mjs";
 
-const APP_JS = fs.readFileSync(new URL("../../tracker/js/app.js", import.meta.url).pathname, "utf8");
-
-function extractFn(pattern, name) {
-  const m = APP_JS.match(pattern);
-  assert.ok(m, `${name} not found in app.js`);
-  return m[0].replace(/^export /, "");
-}
-const RESIZE_AND_ENCODE = extractFn(/async function resizeAndEncode\([\s\S]*?\n\}\n/, "resizeAndEncode");
-const STRIP_IMAGE_METADATA = extractFn(/export async function stripImageMetadata\([\s\S]*?\n\}\n/, "stripImageMetadata");
-const UPLOAD_CONTROLLED_DOCUMENT = extractFn(/export async function uploadControlledDocument\([\s\S]*?\n\}\n/, "uploadControlledDocument");
-const CONTROLLED_DOCUMENT_MIME_TYPES_SRC = extractFn(/const CONTROLLED_DOCUMENT_MIME_TYPES = new Set\(\[[\s\S]*?\]\);\n/, "CONTROLLED_DOCUMENT_MIME_TYPES");
-const MAX_UPLOAD_BYTES_SRC = extractFn(/export const MAX_UPLOAD_BYTES = [^\n]*\n/, "MAX_UPLOAD_BYTES");
-
-// A fake canvas/document: real jsdom's getContext("2d") returns null
-// without the native `canvas` npm package (not installed here), so a
-// real canvas round-trip can't run under jsdom at all — this fake
-// still exercises the REAL resizeAndEncode control flow (decode check,
-// resize-skip with maxDimension:Infinity, re-encode, new File/name),
-// just with a stand-in pixel pipeline. The real pixel-level stripping
-// claim is proven separately, against a real browser, in
-// strip_image_metadata_real_fixture.test.mjs.
-function makeFakeDocument() {
-  return {
-    createElement(tag) {
-      assert.equal(tag, "canvas");
-      return {
-        width: 0, height: 0,
-        getContext() { return { drawImage() {} }; },
-        toBlob(cb, mimeType) { cb(new Blob(["stripped-bytes"], { type: mimeType })); },
-      };
-    },
-  };
-}
-const fakeCreateImageBitmap = async () => ({ width: 10, height: 10, close() {} });
-
-function loadUploadControlledDocument({ supabase, document = makeFakeDocument(), createImageBitmap = fakeCreateImageBitmap } = {}) {
-  return new Function(
-    "document", "createImageBitmap", "supabase", "crypto", "File", "Blob",
-    `
-    ${CONTROLLED_DOCUMENT_MIME_TYPES_SRC}
-    ${MAX_UPLOAD_BYTES_SRC}
-    ${RESIZE_AND_ENCODE}
-    ${STRIP_IMAGE_METADATA}
-    ${UPLOAD_CONTROLLED_DOCUMENT}
-    return uploadControlledDocument;
-    `
-  )(document, createImageBitmap, supabase, crypto, File, Blob);
-}
-
-function makeSupabase(uploads) {
-  return {
-    storage: {
-      from(bucket) {
-        return {
-          upload: async (key, file, opts) => { uploads.push({ bucket, key, file, opts }); return { error: null }; },
-        };
-      },
-    },
-  };
+// The real functions come from tests/lib/image_strip_loader.mjs, which
+// slices them straight out of tracker/js/app.js (never reimplements
+// them) and gives them a fake canvas + createImageBitmap — jsdom has no
+// canvas pixel pipeline. The control flow under test (classify, decode,
+// re-encode, new File vs the untouched original) is the real code.
+function loadUploadControlledDocument({ supabase }) {
+  return loadImageFunctions({ supabase, document: makeFakeDocument() }).uploadControlledDocument;
 }
 
 test("uploadControlledDocument(): an image file is run through stripImageMetadata — a genuinely different File reaches the upload call", async () => {

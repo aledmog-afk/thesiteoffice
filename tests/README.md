@@ -700,6 +700,16 @@ and `tests/database/` create and drop their own disposable
 network connection at all; their "Supabase" is a plain JS object
 provided by the test.
 
+**`tests/frontend/strip_image_metadata_real_fixture.test.mjs` needs a
+real Chrome/Chromium** — the one place the suite checks, in a real
+browser, that photo location data is actually removed. It drives the
+browser through `playwright-core` (which downloads nothing) and looks
+for it in `CHROME_PATH` / `PLAYWRIGHT_CHROMIUM_EXECUTABLE_PATH`,
+Playwright's own default install, then the usual system paths
+(`/usr/bin/google-chrome`, `/usr/bin/chromium`, …). Locally it skips
+with a reason if none is found; when `CI` is set it **fails** instead,
+so the check can never silently stop running.
+
 ## CI
 
 `.github/workflows/test.yml` runs `npm test` against a `postgres:16`
