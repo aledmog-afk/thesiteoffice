@@ -1,4 +1,4 @@
-import { supabase } from "./supabase-client.js?v=b4a13228d5";
+import { supabase } from "./supabase-client.js?v=51812a77aa";
 
 // ─── Pagination ─────────────────────────────────────────────────
 // PostgREST (Supabase's own query layer) caps a single response at
@@ -683,16 +683,89 @@ export function startSitePhotoHydration(doc = typeof document !== "undefined" ? 
   schedule();
 }
 
-// ─── Image compression ──────────────────────────────────────────
-// Shared resize + re-encode step used by compressImage/compressDrawing.
-// Non-image files and SVGs pass through unchanged. Falls back to the
-// original file if decoding/encoding fails for any reason (e.g. a PDF,
-// or a format the browser can't rasterise via Canvas).
-async function resizeAndEncode(file, { maxDimension, quality, mimeType, extension }) {
-  if (!file.type || !file.type.startsWith("image/") || file.type === "image/svg+xml") return file;
+// ─── Image compression and metadata stripping ───────────────────
+// Every image that reaches storage is decoded and redrawn through a
+// <canvas>, which can never carry EXIF/GPS forward (Canvas 2D has no way
+// to write it). That only protects us if the redraw actually happens, so
+// the rule here is fail CLOSED: an image the browser can't decode or
+// re-encode is refused with IMAGE_STRIP_FAILED_MESSAGE, never uploaded
+// as the original. Non-images (PDF, Office, SVG) pass through unchanged.
+export const IMAGE_STRIP_FAILED_MESSAGE = "Couldn't remove location data from this photo — save it as JPEG and try again.";
 
-  const bitmap = await createImageBitmap(file).catch(() => null);
-  if (!bitmap) return file;
+export class ImageStripError extends Error {
+  constructor() {
+    super(IMAGE_STRIP_FAILED_MESSAGE);
+    this.name = "ImageStripError";
+  }
+}
+
+const IMAGE_EXTENSION_MIME = {
+  jpg: "image/jpeg", jpeg: "image/jpeg", png: "image/png", webp: "image/webp", gif: "image/gif",
+  heic: "image/heic", heif: "image/heif", avif: "image/avif", tif: "image/tiff", tiff: "image/tiff",
+};
+// What a canvas can actually write, and the file extension for each.
+const WRITABLE_IMAGE_EXTENSION = { "image/jpeg": "jpg", "image/png": "png", "image/webp": "webp" };
+// Output format for stripImageMetadata(): keep JPEG/PNG/WebP as they are,
+// PNG for formats with transparency or animation (GIF, AVIF), JPEG for
+// camera formats (HEIC/HEIF/TIFF). Anything else falls back to JPEG.
+const STRIP_OUTPUT_MIME = {
+  "image/jpeg": "image/jpeg", "image/png": "image/png", "image/webp": "image/webp",
+  "image/gif": "image/png", "image/avif": "image/png",
+};
+// Files stripImageMetadata() has already produced, so a second call on the
+// same File (e.g. createDocument() strips up front, then uploadControlledDocument()
+// strips again) doesn't re-encode the image a second time.
+const ALREADY_STRIPPED_FILES = new WeakSet();
+
+// Names the image format from a file's first bytes, or null. Used when the
+// browser gives a file no type (some do for .heic, e.g. Windows without
+// the HEIF extension).
+async function sniffImageMime(file) {
+  let b;
+  try { b = new Uint8Array(await file.slice(0, 32).arrayBuffer()); } catch { return null; }
+  const ascii = (from, to) => String.fromCharCode(...b.slice(from, to));
+  if (b[0] === 0xFF && b[1] === 0xD8 && b[2] === 0xFF) return "image/jpeg";
+  if (b[0] === 0x89 && ascii(1, 4) === "PNG") return "image/png";
+  if (ascii(0, 3) === "GIF") return "image/gif";
+  if (ascii(0, 4) === "RIFF" && ascii(8, 12) === "WEBP") return "image/webp";
+  if (ascii(0, 4) === "II*\0" || ascii(0, 4) === "MM\0*") return "image/tiff";
+  if (ascii(4, 8) === "ftyp") {
+    const brand = ascii(8, 12);
+    if (brand === "avif" || brand === "avis") return "image/avif";
+    if (/^(heic|heix|hevc|hevx|heim|heis|hevm|hevs|mif1|msf1)$/.test(brand)) return "image/heic";
+  }
+  return null;
+}
+
+// { isImage, mime } — an image is anything typed image/* (except SVG), or
+// a file with no usable type whose bytes or extension say it is one.
+async function classifyImageFile(file) {
+  const type = (file.type || "").toLowerCase();
+  const name = file.name || "";
+  if (type === "image/svg+xml") return { isImage: false };
+  if (type.startsWith("image/")) return { isImage: true, mime: type };
+  if (type === "" || type === "application/octet-stream") {
+    if (!type && /\.svg$/i.test(name)) return { isImage: false };
+    const sniffed = await sniffImageMime(file);
+    if (sniffed) return { isImage: true, mime: sniffed };
+    const ext = /\.([^.]+)$/.exec(name);
+    const byExt = ext && IMAGE_EXTENSION_MIME[ext[1].toLowerCase()];
+    if (byExt) return { isImage: true, mime: byExt };
+  }
+  return { isImage: false };
+}
+
+// Shared resize + re-encode step used by compressImage/compressDrawing/
+// stripImageMetadata. The stored file's type and extension always match
+// the format the canvas actually wrote (a browser that can't encode the
+// requested mimeType silently writes PNG instead).
+async function resizeAndEncode(file, { maxDimension, quality, mimeType }) {
+  const kind = await classifyImageFile(file);
+  if (!kind.isImage) return file;
+
+  let bitmap = null;
+  try { bitmap = await createImageBitmap(file); } catch { bitmap = null; }
+  if (!bitmap) throw new ImageStripError();
 
   let { width, height } = bitmap;
   if (width > maxDimension || height > maxDimension) {
@@ -705,20 +778,22 @@ async function resizeAndEncode(file, { maxDimension, quality, mimeType, extensio
   canvas.width = width;
   canvas.height = height;
   const ctx = canvas.getContext("2d");
+  if (!ctx) { bitmap.close?.(); throw new ImageStripError(); }
   ctx.drawImage(bitmap, 0, 0, width, height);
   bitmap.close?.();
 
-  const blob = await new Promise((resolve) => canvas.toBlob(resolve, mimeType, quality));
-  if (!blob) return file;
+  const blob = await new Promise((resolve) => canvas.toBlob(resolve, mimeType, quality)).catch(() => null);
+  const writtenType = blob && (blob.type || "").toLowerCase();
+  if (!blob || !blob.size || !WRITABLE_IMAGE_EXTENSION[writtenType]) throw new ImageStripError();
 
-  const newName = file.name.replace(/\.[^.]+$/, "") + "." + extension;
-  return new File([blob], newName, { type: mimeType, lastModified: Date.now() });
+  const newName = (file.name || "image").replace(/\.[^.]+$/, "") + "." + WRITABLE_IMAGE_EXTENSION[writtenType];
+  return new File([blob], newName, { type: writtenType, lastModified: Date.now() });
 }
 
 // Resizes an image file to fit within maxDimension (longest side) and
 // re-encodes it as JPEG at the given quality, to keep storage usage down.
 export async function compressImage(file, { maxDimension = 1920, quality = 0.78 } = {}) {
-  return resizeAndEncode(file, { maxDimension, quality, mimeType: "image/jpeg", extension: "jpg" });
+  return resizeAndEncode(file, { maxDimension, quality, mimeType: "image/jpeg" });
 }
 
 // Resizes a drawing/blueprint image to fit within maxDimension and
@@ -726,8 +801,28 @@ export async function compressImage(file, { maxDimension = 1920, quality = 0.78 
 // still sharp enough for line work/text. PDFs can't be rasterised with
 // the Canvas API (no native browser support), so PDF drawings upload
 // unchanged; everything else (PNG, JPEG, WebP, ...) gets converted.
+// (A browser that can't write WebP, e.g. Safari, stores PNG instead and
+// the file is named and typed as PNG.)
 export async function compressDrawing(file, { maxDimension = 2560, quality = 0.75 } = {}) {
-  return resizeAndEncode(file, { maxDimension, quality, mimeType: "image/webp", extension: "webp" });
+  return resizeAndEncode(file, { maxDimension, quality, mimeType: "image/webp" });
+}
+
+// Strips EXIF/GPS metadata from an image file WITHOUT resizing — for
+// paths that deliberately don't want compressImage's downsizing (a logo
+// needing PNG transparency, a controlled document needing to stay
+// visually faithful) but still must never let a phone photo's location
+// data reach storage. Same canvas round-trip as compressImage/
+// compressDrawing, so the same fail-closed rule applies: an image that
+// can't be decoded throws ImageStripError. Non-image files (PDFs,
+// Office documents, SVG) pass through completely unchanged, including
+// files with no type whose bytes/extension don't say "image".
+export async function stripImageMetadata(file) {
+  if (ALREADY_STRIPPED_FILES.has(file)) return file;
+  const kind = await classifyImageFile(file);
+  if (!kind.isImage) return file;
+  const out = await resizeAndEncode(file, { maxDimension: Infinity, quality: 0.95, mimeType: STRIP_OUTPUT_MIME[kind.mime] || "image/jpeg" });
+  ALREADY_STRIPPED_FILES.add(out);
+  return out;
 }
 
 // Compresses (if it's an image) then uploads to the "site-photos" bucket.
@@ -5143,14 +5238,20 @@ const CONTROLLED_DOCUMENT_MIME_TYPES = new Set([
 ]);
 
 // Uploads a controlled document's file to the private
-// "controlled-documents" bucket, unmodified — deliberately NO
-// compression (unlike uploadImage/uploadDrawing), since a controlled
-// document must stay byte-faithful to what was actually issued, the
-// same reasoning the organisation logo upload already established.
-// Returns the raw object PATH, never a public URL — this bucket has no
-// public read policy at all; resolve a path via getDocumentFileUrl()
-// or downloadDocumentFile() below whenever it's actually needed.
+// "controlled-documents" bucket — deliberately NO resize/compression
+// (unlike uploadImage/uploadDrawing), since a controlled document must
+// stay visually byte-faithful to what was actually issued. An IMAGE
+// file (CONTROLLED_DOCUMENT_MIME_TYPES allows photos as evidence, not
+// just PDFs/Office documents) still goes through stripImageMetadata()
+// first — a phone photo's GPS location has no business reaching
+// storage just because it came in as "evidence" rather than a plain
+// site photo — but a non-image (PDF, Word, Excel, ...) is genuinely
+// untouched, exactly as before. Returns the raw object PATH, never a
+// public URL — this bucket has no public read policy at all; resolve
+// a path via getDocumentFileUrl() or downloadDocumentFile() below
+// whenever it's actually needed.
 export async function uploadControlledDocument(file, path) {
+  file = await stripImageMetadata(file);
   if (file.size > MAX_UPLOAD_BYTES) {
     throw new Error(`"${file.name}" is ${(file.size / 1024 / 1024).toFixed(1)} MB — the limit is 50 MB.`);
   }
@@ -5203,6 +5304,10 @@ export async function getDocument(documentId) {
 // flow, matching the brief's own "Create document -> Document +
 // Revision 1 + Current Revision = Revision 1" workflow exactly.
 export async function createDocument(projectId, { documentType, title, docNumber = null }, file) {
+  // Strip first: an image that can't be stripped is refused BEFORE any
+  // documents row exists, and the revision below records the stripped
+  // file's real name, size and type rather than the original's.
+  file = await stripImageMetadata(file);
   const { data: doc, error } = await supabase.from("documents").insert({
     project_id: projectId,
     document_type: documentType,
@@ -5229,6 +5334,7 @@ export async function createDocument(projectId, { documentType, title, docNumber
 // computes the next revision_number, supersedes the previous current
 // revision, and repoints documents.current_revision_id at this one.
 export async function addDocumentRevision(documentId, projectId, file) {
+  file = await stripImageMetadata(file);
   const path = await uploadControlledDocument(file, `${projectId}/${documentId}`);
   const { error } = await supabase.from("document_revisions").insert({
     document_id: documentId,

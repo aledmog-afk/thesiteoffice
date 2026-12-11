@@ -3,10 +3,10 @@
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
-<script src="js/theme-init.js?v=b4a13228d5"></script>
+<script src="js/theme-init.js?v=51812a77aa"></script>
 <link rel="icon" type="image/svg+xml" href="favicon.svg">
 <title>RFI – The Site Office</title>
-<link rel="stylesheet" href="css/app.css?v=b4a13228d5">
+<link rel="stylesheet" href="css/app.css?v=51812a77aa">
 <style>
   .rfi-source-card { display: flex; gap: 0.8rem; align-items: flex-start; flex-wrap: wrap; }
   .rfi-source-card img { width: 96px; height: 96px; object-fit: cover; border-radius: 6px; border: 1px solid var(--rule); flex: 0 0 auto; }
@@ -107,8 +107,8 @@
 </div>
 
 <script type="module">
-  import { supabase } from "./js/supabase-client.js?v=b4a13228d5";
-  import { requireAuth, fillSitePhotoImages, renderHeader, getParam, escapeHtml, formatDate, showError, clearError, comparePlotNumbers, RFI_STATUS_LABEL, RFI_STATUS_BADGE, RFI_PRIORITIES, RFI_PRIORITY_LABEL, RFI_PRIORITY_BADGE, validRfiStatusTransitions, getRfi, createRfi, updateRfi, answerRfi, closeRfi, reopenRfi, createRfiFromWeeklyReportPhoto, getRfiEvidence } from "./js/app.js?v=b4a13228d5";
+  import { supabase } from "./js/supabase-client.js?v=51812a77aa";
+  import { requireAuth, fillSitePhotoImages, renderHeader, getParam, escapeHtml, formatDate, showError, clearError, comparePlotNumbers, RFI_STATUS_LABEL, RFI_STATUS_BADGE, RFI_PRIORITIES, RFI_PRIORITY_LABEL, RFI_PRIORITY_BADGE, validRfiStatusTransitions, getRfi, createRfi, updateRfi, answerRfi, closeRfi, reopenRfi, createRfiFromWeeklyReportPhoto, getRfiEvidence } from "./js/app.js?v=51812a77aa";
 
   await requireAuth();
   const rfiId = getParam("id");

@@ -3,10 +3,10 @@
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
-<script src="js/theme-init.js?v=b4a13228d5"></script>
+<script src="js/theme-init.js?v=51812a77aa"></script>
 <link rel="icon" type="image/svg+xml" href="favicon.svg">
 <title>Drawings & Layouts – The Site Office</title>
-<link rel="stylesheet" href="css/app.css?v=b4a13228d5">
+<link rel="stylesheet" href="css/app.css?v=51812a77aa">
 </head>
 <body>
 <div id="site-header"></div>
@@ -86,11 +86,11 @@
 </div>
 
 <script type="module">
-  import { supabase } from "./js/supabase-client.js?v=b4a13228d5";
+  import { supabase } from "./js/supabase-client.js?v=51812a77aa";
   import {
     requireAuth, fillSitePhotoImages, renderHeader, getParam, escapeHtml, showError, clearError, uploadDrawing, formatDate, todayISO,
     getProjectDrawings, uploadAndRasterizeDrawing, assignDrawingPage, DRAWING_STOREYS, getSitePhotoUrls,
-  } from "./js/app.js?v=b4a13228d5";
+  } from "./js/app.js?v=51812a77aa";
 
   await requireAuth();
   const projectId = getParam("project");
@@ -343,6 +343,7 @@
     } catch (err) {
       status.textContent = "";
       showError(document.getElementById("uploadErrorBox"), err);
+      document.getElementById("uploadFile").value = "";
     }
   });
 
