@@ -3,10 +3,10 @@
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
-<script src="js/theme-init.js?v=431bafe8d4"></script>
+<script src="js/theme-init.js?v=b4a13228d5"></script>
 <link rel="icon" type="image/svg+xml" href="favicon.svg">
 <title>Drawing – The Site Office</title>
-<link rel="stylesheet" href="css/app.css?v=431bafe8d4">
+<link rel="stylesheet" href="css/app.css?v=b4a13228d5">
 </head>
 <body>
 <div id="site-header"></div>
@@ -114,13 +114,13 @@
 </div>
 
 <script type="module">
-  import { supabase } from "./js/supabase-client.js?v=431bafe8d4";
+  import { supabase } from "./js/supabase-client.js?v=b4a13228d5";
   import {
     requireAuth, renderHeader, getParam, escapeHtml, formatDate, formatDateTime, showError, clearError, uploadImage, todayISO,
     SNAG_PRIORITY_LABEL, SNAG_PRIORITY_BADGE, SNAG_STATUS_LABEL, SNAG_STATUS_BADGE,
     getDrawing, getDrawingRevisionHistory, getDrawingPins, createDrawingPin,
     uploadAndRasterizeDrawing, assignDrawingPage, DRAWING_STOREYS, drawingCoversPlot, getSitePhotoUrl, getSitePhotoUrls,
-  } from "./js/app.js?v=431bafe8d4";
+  } from "./js/app.js?v=b4a13228d5";
 
   await requireAuth();
   const drawingId = getParam("id");

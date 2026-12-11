@@ -1,4 +1,4 @@
-import { supabase } from "./supabase-client.js?v=431bafe8d4";
+import { supabase } from "./supabase-client.js?v=b4a13228d5";
 
 // ─── Pagination ─────────────────────────────────────────────────
 // PostgREST (Supabase's own query layer) caps a single response at
@@ -89,6 +89,51 @@ export function safeNextPage(raw, fallback = "dashboard.html") {
     current = decoded;
   }
   return /^[A-Za-z0-9_-]+\.html(?:[?#][^\s]*)?$/.test(raw) ? raw : fallback;
+}
+
+// Checks a password against Have I Been Pwned's "Pwned Passwords" list
+// using its k-anonymity range API: only the first 5 hex characters of the
+// password's SHA-1 are sent; the full hash and the password never leave
+// the browser, and the matching suffix is looked for locally. The
+// `Add-Padding` header makes the API pad each response with fake
+// zero-count rows so the response size doesn't hint at the prefix; those
+// rows are ignored here (count 0 is never a match).
+// Returns { status: "breached", count } | { status: "ok" } |
+// { status: "unchecked" }. "unchecked" (offline, blocked, timeout,
+// non-200, no Web Crypto) is deliberately NOT an error: the caller
+// decides, and the password pages fail open with a warning, because a
+// third-party outage must not lock people out of setting a password.
+// Client-side only: it does not stop someone calling the Auth API directly.
+export async function checkPasswordBreached(password, { fetchImpl = globalThis.fetch, timeoutMs = 5000 } = {}) {
+  try {
+    const digest = await globalThis.crypto.subtle.digest("SHA-1", new TextEncoder().encode(password));
+    const hex = Array.from(new Uint8Array(digest), (b) => b.toString(16).padStart(2, "0")).join("").toUpperCase();
+    const prefix = hex.slice(0, 5);
+    const suffix = hex.slice(5);
+    const controller = typeof AbortController !== "undefined" ? new AbortController() : null;
+    const timer = controller ? setTimeout(() => controller.abort(), timeoutMs) : null;
+    let res;
+    try {
+      res = await fetchImpl(`https://api.pwnedpasswords.com/range/${prefix}`, {
+        headers: { "Add-Padding": "true" },
+        signal: controller ? controller.signal : undefined,
+      });
+    } finally {
+      if (timer) clearTimeout(timer);
+    }
+    if (!res || !res.ok) return { status: "unchecked" };
+    const body = await res.text();
+    for (const line of body.split("\n")) {
+      const [lineSuffix, rawCount] = line.trim().split(":");
+      if (lineSuffix && lineSuffix.toUpperCase() === suffix) {
+        const count = parseInt(rawCount, 10) || 0;
+        if (count > 0) return { status: "breached", count };
+      }
+    }
+    return { status: "ok" };
+  } catch {
+    return { status: "unchecked" };
+  }
 }
 
 export function escapeHtml(str) {
