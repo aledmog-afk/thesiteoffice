@@ -3,12 +3,10 @@
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
-<script src="js/theme-init.js?v=90ae136dfd"></script>
+<script src="js/theme-init.js?v=b4a13228d5"></script>
 <link rel="icon" type="image/svg+xml" href="favicon.svg">
 <title>Toolbox Talk – The Site Office</title>
-<link rel="preconnect" href="https://fonts.googleapis.com">
-<link href="https://fonts.googleapis.com/css2?family=Barlow+Condensed:wght@600;700;800&family=Barlow:wght@400;500;600&display=swap" rel="stylesheet">
-<link rel="stylesheet" href="css/app.css?v=90ae136dfd">
+<link rel="stylesheet" href="css/app.css?v=b4a13228d5">
 <style>
   .tt-section h4 { font-family: var(--font-display); font-size: 0.95rem; margin: 0 0 0.5rem; }
   .tt-section ul { margin: 0; padding-left: 1.2rem; line-height: 1.7; }
@@ -128,8 +126,8 @@
 </div>
 
 <script type="module">
-  import { supabase } from "./js/supabase-client.js?v=90ae136dfd";
-  import { requireAuth, renderHeader, getParam, escapeHtml, formatDate, showError, clearError, getMyToolboxTalkRole, toolboxTalkCapabilities, getToolboxTalk, listToolboxTalkAttendees, addToolboxTalkAttendee, removeToolboxTalkAttendee, signToolboxTalkAttendee, recordToolboxTalkAttendeeException, updateToolboxTalkSiteNotes, completeToolboxTalk, cancelToolboxTalk, toolboxTalkSignatureProgress, getToolboxTalkTemplateVersion, getMemberEmailMap, TOOLBOX_TALK_STATUS_LABEL, TOOLBOX_TALK_STATUS_BADGE, generateToolboxTalkPdfBlob, saveFileToDevice, deviceSaveStatusLabel } from "./js/app.js?v=90ae136dfd";
+  import { supabase } from "./js/supabase-client.js?v=b4a13228d5";
+  import { requireAuth, renderHeader, getParam, escapeHtml, formatDate, showError, clearError, getMyToolboxTalkRole, toolboxTalkCapabilities, getToolboxTalk, listToolboxTalkAttendees, addToolboxTalkAttendee, removeToolboxTalkAttendee, signToolboxTalkAttendee, recordToolboxTalkAttendeeException, updateToolboxTalkSiteNotes, completeToolboxTalk, cancelToolboxTalk, toolboxTalkSignatureProgress, getToolboxTalkTemplateVersion, getMemberEmailMap, TOOLBOX_TALK_STATUS_LABEL, TOOLBOX_TALK_STATUS_BADGE, generateToolboxTalkPdfBlob, saveFileToDevice, deviceSaveStatusLabel } from "./js/app.js?v=b4a13228d5";
 
   const user = await requireAuth();
   const talkId = getParam("id");

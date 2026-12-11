@@ -3,12 +3,10 @@
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
-<script src="js/theme-init.js?v=90ae136dfd"></script>
+<script src="js/theme-init.js?v=b4a13228d5"></script>
 <link rel="icon" type="image/svg+xml" href="favicon.svg">
 <title>Import Programme – The Site Office</title>
-<link rel="preconnect" href="https://fonts.googleapis.com">
-<link href="https://fonts.googleapis.com/css2?family=Barlow+Condensed:wght@600;700;800&family=Barlow:wght@400;500;600&display=swap" rel="stylesheet">
-<link rel="stylesheet" href="css/app.css?v=90ae136dfd">
+<link rel="stylesheet" href="css/app.css?v=b4a13228d5">
 <style>
   .step-track { display: flex; align-items: center; flex-wrap: wrap; gap: 0.4rem; margin-bottom: 1.5rem; }
   .step-node { display: flex; align-items: center; gap: 0.5rem; font-size: 0.82rem; color: var(--ink-soft); }
@@ -174,8 +172,8 @@
 </div>
 
 <script type="module">
-  import { supabase } from "./js/supabase-client.js?v=90ae136dfd";
-  import { requireAuth, renderHeader, getParam, escapeHtml, formatDate, showError, clearError, friendlyDbErrorMessage, PROGRAMME_STATUS_LABEL, listProgrammes, listProgrammeActivities, validateImportFile, readWorkbookFile, splitSheetHeaderAndRows, suggestColumnMapping, mapRowsToImportRows, buildImportReconciliation, importProgrammeActivities, createDocument, generateProgrammeChangesPdfBlob, saveFileToDevice, deviceSaveStatusLabel } from "./js/app.js?v=90ae136dfd";
+  import { supabase } from "./js/supabase-client.js?v=b4a13228d5";
+  import { requireAuth, renderHeader, getParam, escapeHtml, formatDate, showError, clearError, friendlyDbErrorMessage, PROGRAMME_STATUS_LABEL, listProgrammes, listProgrammeActivities, validateImportFile, readWorkbookFile, splitSheetHeaderAndRows, suggestColumnMapping, mapRowsToImportRows, buildImportReconciliation, importProgrammeActivities, createDocument, generateProgrammeChangesPdfBlob, saveFileToDevice, deviceSaveStatusLabel } from "./js/app.js?v=b4a13228d5";
 
   await requireAuth();
   const projectId = getParam("project");
@@ -253,7 +251,7 @@
     const originalText = btn.textContent;
     btn.textContent = "Generating…";
     try {
-      const XLSX = await import("https://esm.sh/xlsx@0.18.5");
+      const XLSX = await import("./js/vendor/xlsx/xlsx.mjs");
       const wb = XLSX.utils.book_new();
       XLSX.utils.book_append_sheet(wb, XLSX.utils.aoa_to_sheet(buildProgrammeImportTemplateRows()), "Programme");
       XLSX.writeFile(wb, "Programme import template.xlsx");

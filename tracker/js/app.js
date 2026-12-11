@@ -1,4 +1,4 @@
-import { supabase } from "./supabase-client.js?v=90ae136dfd";
+import { supabase } from "./supabase-client.js?v=b4a13228d5";
 
 // ─── Pagination ─────────────────────────────────────────────────
 // PostgREST (Supabase's own query layer) caps a single response at
@@ -2706,7 +2706,7 @@ export async function generatePlotHandoverPdfBlob(plotId) {
   // Same CDN-import approach the Commercial/Toolbox Talk PDFs above
   // already use — a pinned exact version, dynamically imported, zero
   // build step.
-  const { jsPDF } = await import("https://esm.sh/jspdf@2.5.2");
+  const { jsPDF } = await import("./vendor/jspdf/jspdf.min.mjs");
   const doc = buildPlotHandoverPdfDocument({
     jsPDFCtor: jsPDF, plot, projectName: plot.projects?.name || null, orgName, confirmation,
   });
@@ -5407,9 +5407,8 @@ export function planDocumentExport(documents, { includeHistory = false } = {}) {
 // Builds and downloads a ZIP for the given documents — current
 // revision only by default, or every revision (Current/ +
 // "Revision History"/ subfolders per document) when includeHistory is
-// true. JSZip is loaded on demand from esm.sh only when this runs,
-// the same CDN-import approach this app already uses for SheetJS
-// (tracker/plot-handovers.html's Export Trackers).
+// true. JSZip is loaded on demand, same-origin, from
+// js/vendor/jszip/ — see js/vendor/README.md.
 export async function exportDocumentsZip(projectName, documents, { includeHistory = false } = {}) {
   const plan = planDocumentExport(documents, { includeHistory });
   const totalBytes = plan.reduce((sum, e) => sum + (e.revision.file_size || 0), 0);
@@ -5420,7 +5419,7 @@ export async function exportDocumentsZip(projectName, documents, { includeHistor
     throw new Error("None of the selected documents have a file to export.");
   }
 
-  const { default: JSZip } = await import("https://esm.sh/jszip@3.10.1");
+  const { default: JSZip } = await import("./vendor/jszip/jszip.min.mjs");
   const zip = new JSZip();
   const projectFolder = zip.folder(sanitizeExportFilename(projectName));
   const exportedDate = todayISO();
@@ -6062,7 +6061,7 @@ export function validateImportFile(file) {
 // specific error for a corrupted/non-workbook file or one with no
 // worksheets at all — never returns a half-broken result.
 export async function readWorkbookFile(file) {
-  const XLSX = await import("https://esm.sh/xlsx@0.18.5");
+  const XLSX = await import("./vendor/xlsx/xlsx.mjs");
   const buffer = await file.arrayBuffer();
   let workbook;
   try {
@@ -6539,7 +6538,7 @@ export async function generateProgrammeChangesPdfBlob(runId) {
   if (progErr) throw progErr;
   const emailMap = run.imported_by ? await getMemberEmailMap([run.project_id]) : {};
 
-  const { jsPDF } = await import("https://esm.sh/jspdf@2.5.2");
+  const { jsPDF } = await import("./vendor/jspdf/jspdf.min.mjs");
   const doc = buildProgrammeChangesPdfDocument({
     jsPDFCtor: jsPDF,
     run,
@@ -7848,7 +7847,7 @@ export async function generateToolboxTalkPdfBlob(talkId) {
 
   // Same CDN-import approach this app already uses for SheetJS/JSZip —
   // a pinned exact version, dynamically imported, zero build step.
-  const { jsPDF } = await import("https://esm.sh/jspdf@2.5.2");
+  const { jsPDF } = await import("./vendor/jspdf/jspdf.min.mjs");
 
   const doc = buildToolboxTalkPdfDocument({
     jsPDFCtor: jsPDF,
@@ -8218,7 +8217,7 @@ export async function generateCommercialEventPdfBlob(eventId, type) {
   // Same CDN-import approach this app already uses for SheetJS/JSZip/
   // the Toolbox Talk PDF above — a pinned exact version, dynamically
   // imported, zero build step.
-  const { jsPDF } = await import("https://esm.sh/jspdf@2.5.2");
+  const { jsPDF } = await import("./vendor/jspdf/jspdf.min.mjs");
 
   const doc = buildCommercialEventPdfDocument({
     jsPDFCtor: jsPDF,
@@ -8571,7 +8570,7 @@ export async function generateInspectionPdfBlob(inspectionId) {
   // Same CDN-import approach this app already uses for the Commercial/
   // Toolbox Talk/Handover PDFs — a pinned exact version, dynamically
   // imported, zero build step.
-  const { jsPDF } = await import("https://esm.sh/jspdf@2.5.2");
+  const { jsPDF } = await import("./vendor/jspdf/jspdf.min.mjs");
 
   const doc = buildInspectionPdfDocument({
     jsPDFCtor: jsPDF,
@@ -8712,11 +8711,14 @@ export function blockSnagLabel(blockName, plotNumbers = []) {
 }
 
 // ─── pdf.js loading (vendored same-origin — see js/vendor/pdfjs/) ───
-// Loaded from a same-origin file, not esm.sh: confirmed this sandbox's
-// own egress and the live environment's cannot reach esm.sh, so an
-// esm.sh-hosted worker can never be verified end-to-end before
-// shipping. Vendoring sidesteps the question entirely — 'self' already
-// covers it in the CSP (_headers), no new external origin needed.
+// Loaded from a same-origin file, never a third-party CDN: confirmed
+// this sandbox's own egress and the live environment's cannot reach
+// the CDN pdfjs-dist would otherwise be loaded from, so a CDN-hosted
+// worker can never be verified end-to-end before shipping. Vendoring
+// sidesteps the question entirely — 'self' already covers it in the
+// CSP (_headers), no new external origin needed. Every other runtime
+// library this app loads is vendored the same way — see
+// js/vendor/README.md.
 // pdfjs-dist is deliberately pinned to 4.10.38, NOT the newest release
 // (6.4.299 at the time this was built) — the latest major version uses
 // a very new JS engine method (Map.prototype.getOrInsertComputed) that
