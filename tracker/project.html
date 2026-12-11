@@ -3,12 +3,10 @@
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
-<script src="js/theme-init.js?v=c7445ed4c9"></script>
+<script src="js/theme-init.js?v=ef958280f8"></script>
 <link rel="icon" type="image/svg+xml" href="favicon.svg">
 <title>Site – The Site Office</title>
-<link rel="preconnect" href="https://fonts.googleapis.com">
-<link href="https://fonts.googleapis.com/css2?family=Barlow+Condensed:wght@600;700;800&family=Barlow:wght@400;500;600&display=swap" rel="stylesheet">
-<link rel="stylesheet" href="css/app.css?v=c7445ed4c9">
+<link rel="stylesheet" href="css/app.css?v=ef958280f8">
 </head>
 <body>
 <div id="site-header"></div>
@@ -113,6 +111,12 @@
       <div class="tile-icon">📅</div>
       <div class="tile-name">Programme</div>
       <div class="tile-stats"><div><strong id="programmeActivitiesCount">–</strong>activities</div></div>
+    </a>
+    <a class="tile" href="#externalWorksCard" id="externalWorksTile">
+      <div class="tile-icon">🚧</div>
+      <div class="tile-name">External / Engineering Works</div>
+      <div class="tile-stats"><div><strong id="externalWorksTilePct">–</strong>complete</div></div>
+      <div id="externalWorksTileStale" class="badge badge-amber" style="display:none; margin-top:0.5rem;">Needs update</div>
     </a>
   </div>
   </div>
@@ -368,8 +372,8 @@
 </div>
 
 <script type="module">
-  import { supabase } from "./js/supabase-client.js?v=c7445ed4c9";
-  import { requireAuth, renderHeader, getParam, escapeHtml, formatDate, formatDateTime, showError, clearError, showSavedToast, RAG_LABEL, renderProgressBlock, geocodePostcode, generateMissingPlots, EXTERNAL_WORKS_TAG, BUILD_MILESTONES, externalWorksStale, externalWorksShareSet, externalWorksSuggestions, EXTERNAL_WORKS_STALE_DAYS, historyActorName, normalisedPackageShare, monthStartISO, getProjectControlSummary, getAttentionActions, getMemberEmailMap, CONTROL_LEVEL_BADGE, ACTION_PRIORITY_LABEL, ACTION_PRIORITY_BADGE, ACTION_STATUS_LABEL, ACTION_STATUS_BADGE, ACTION_DUE_LABEL, ACTION_DUE_BADGE, isFindingOutstanding, categoriseSnag, isSnagOutstanding, getProjectPlotReadiness, getMyCommercialRole, commercialCapabilities, getMyToolboxTalkRole, toolboxTalkCapabilities, getModuleRolesCatalog, getProjectModuleRoles, setProjectModuleRole, getCommercialOwnerAccessUserIds, getActiveProgramme, listProgrammeActivities, computeProgrammeComplete, countableProgrammeActivities, describeProgrammeActivityCounting, programmeCountingNote, siteUnitsSummaryFromCounts } from "./js/app.js?v=c7445ed4c9";
+  import { supabase } from "./js/supabase-client.js?v=ef958280f8";
+  import { requireAuth, renderHeader, getParam, escapeHtml, formatDate, formatDateTime, showError, clearError, showSavedToast, RAG_LABEL, renderProgressBlock, geocodePostcode, generateMissingPlots, EXTERNAL_WORKS_TAG, BUILD_MILESTONES, externalWorksStale, externalWorksShareSet, externalWorksSuggestions, EXTERNAL_WORKS_STALE_DAYS, historyActorName, normalisedPackageShare, monthStartISO, getProjectControlSummary, getAttentionActions, getMemberEmailMap, CONTROL_LEVEL_BADGE, ACTION_PRIORITY_LABEL, ACTION_PRIORITY_BADGE, ACTION_STATUS_LABEL, ACTION_STATUS_BADGE, ACTION_DUE_LABEL, ACTION_DUE_BADGE, isFindingOutstanding, categoriseSnag, isSnagOutstanding, getProjectPlotReadiness, getMyCommercialRole, commercialCapabilities, getMyToolboxTalkRole, toolboxTalkCapabilities, getModuleRolesCatalog, getProjectModuleRoles, setProjectModuleRole, getCommercialOwnerAccessUserIds, getActiveProgramme, listProgrammeActivities, computeProgrammeComplete, countableProgrammeActivities, describeProgrammeActivityCounting, programmeCountingNote, siteUnitsSummaryFromCounts } from "./js/app.js?v=ef958280f8";
 
   await requireAuth();
   const projectId = getParam("id");
@@ -774,8 +778,15 @@
       ${Math.abs(totalShare - 100) > 0.01 ? `<p class="hint">Package shares add up to ${escapeHtml(fmt(totalShare))}. They're relative weights, so each package's share of the external works is shown in brackets.</p>` : ""}`
       : `<p class="hint">No packages. The external works figure is set directly.</p>`;
     document.getElementById("externalWorksUnassigned").innerHTML = suggestionListHtml(unassigned);
+    renderExternalWorksTile();
     document.querySelectorAll(".pkg-edit").forEach((b) => b.addEventListener("click", () => openPackageForm(ewPackages.find((p) => p.id === b.dataset.packageId))));
     document.querySelectorAll(".pkg-retire").forEach((b) => b.addEventListener("click", () => retirePackage(ewPackages.find((p) => p.id === b.dataset.packageId))));
+  }
+
+  function renderExternalWorksTile() {
+    const raw = project.external_works_pct;
+    document.getElementById("externalWorksTilePct").textContent = raw === null || raw === undefined || raw === "" ? "–" : fmt(raw);
+    document.getElementById("externalWorksTileStale").style.display = externalWorksStale(project) ? "inline-flex" : "none";
   }
 
   const EW_KIND_LABEL = { site: "Figure / share", package_added: "Package added", package_updated: "Package updated", package_retired: "Package removed" };
@@ -1121,7 +1132,7 @@
     // nothing. The other three sections each keep at least one tile
     // for a snagging-only member, so they stay visible.
     document.getElementById("progressSectionWrap").style.display = "none";
-    ["reportsTile", "monthlyReportsTile", "plotHandoversTile", "siteProgressReportTile", "weatherReportTile", "hsAuditsTile", "commercialsTile", "commercialModuleTile", "toolboxTalksTile", "drawingsTile", "actionsTile", "inspectionsTile", "rfisTile", "queriesTile", "programmeTile", "companiesTile"].forEach((id) => {
+    ["reportsTile", "monthlyReportsTile", "plotHandoversTile", "siteProgressReportTile", "weatherReportTile", "hsAuditsTile", "commercialsTile", "commercialModuleTile", "toolboxTalksTile", "drawingsTile", "actionsTile", "inspectionsTile", "rfisTile", "queriesTile", "programmeTile", "companiesTile", "externalWorksTile"].forEach((id) => {
       document.getElementById(id).style.display = "none";
     });
   }
@@ -1231,6 +1242,7 @@
     showMyCompanyBanner();
     project = data;
     renderHeaderAndFacts();
+    renderExternalWorksTile();
 
     if (myRole === "snagging") {
       document.getElementById("externalWorksCard").style.display = "none";

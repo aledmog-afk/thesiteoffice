@@ -3,12 +3,10 @@
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
-<script src="js/theme-init.js?v=c7445ed4c9"></script>
+<script src="js/theme-init.js?v=ef958280f8"></script>
 <link rel="icon" type="image/svg+xml" href="favicon.svg">
 <title>Inspections – The Site Office</title>
-<link rel="preconnect" href="https://fonts.googleapis.com">
-<link href="https://fonts.googleapis.com/css2?family=Barlow+Condensed:wght@600;700;800&family=Barlow:wght@400;500;600&display=swap" rel="stylesheet">
-<link rel="stylesheet" href="css/app.css?v=c7445ed4c9">
+<link rel="stylesheet" href="css/app.css?v=ef958280f8">
 </head>
 <body>
 <div id="site-header"></div>
@@ -56,8 +54,8 @@
 </div>
 
 <script type="module">
-  import { supabase } from "./js/supabase-client.js?v=c7445ed4c9";
-  import { requireAuth, renderHeader, getParam, escapeHtml, showError, clearError, formatDate, todayISO, getInspections, createInspection, deleteInspection, INSPECTION_TYPES, INSPECTION_TYPE_LABEL, INSPECTION_STATUS_LABEL, INSPECTION_STATUS_BADGE, isFindingOutstanding, FINDING_SEVERITY_BADGE } from "./js/app.js?v=c7445ed4c9";
+  import { supabase } from "./js/supabase-client.js?v=ef958280f8";
+  import { requireAuth, renderHeader, getParam, escapeHtml, showError, clearError, formatDate, todayISO, getInspections, createInspection, deleteInspection, INSPECTION_TYPES, INSPECTION_TYPE_LABEL, INSPECTION_STATUS_LABEL, INSPECTION_STATUS_BADGE, isFindingOutstanding, FINDING_SEVERITY_BADGE } from "./js/app.js?v=ef958280f8";
 
   await requireAuth();
   const projectId = getParam("project");

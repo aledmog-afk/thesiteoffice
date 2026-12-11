@@ -3,12 +3,10 @@
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
-<script src="js/theme-init.js?v=c7445ed4c9"></script>
+<script src="js/theme-init.js?v=ef958280f8"></script>
 <link rel="icon" type="image/svg+xml" href="favicon.svg">
 <title>Programme – The Site Office</title>
-<link rel="preconnect" href="https://fonts.googleapis.com">
-<link href="https://fonts.googleapis.com/css2?family=Barlow+Condensed:wght@600;700;800&family=Barlow:wght@400;500;600&display=swap" rel="stylesheet">
-<link rel="stylesheet" href="css/app.css?v=c7445ed4c9">
+<link rel="stylesheet" href="css/app.css?v=ef958280f8">
 </head>
 <body>
 <div id="site-header"></div>
@@ -158,8 +156,8 @@
 </div>
 
 <script type="module">
-  import { supabase } from "./js/supabase-client.js?v=c7445ed4c9";
-  import { requireAuth, renderHeader, getParam, escapeHtml, formatDate, formatDateTime, todayISO, showError, clearError, wireRowMenus, PROGRAMME_STATUS_LABEL, PROGRAMME_STATUS_BADGE, ACTIVITY_STATUSES, ACTIVITY_STATUS_LABEL, ACTIVITY_STATUS_BADGE, listProgrammes, createProgramme, activateProgramme, archiveProgramme, listProgrammeActivities, createProgrammeActivity, updateProgrammeActivity, deleteProgrammeActivity, validateProgrammeActivityDates, categoriseProgrammeActivity, PROGRAMME_VARIANCE_LABEL, PROGRAMME_VARIANCE_BADGE, createActionFromProgrammeActivity, buildProgrammeActionContext, ACTION_PRIORITIES, ACTION_PRIORITY_LABEL, computeProgrammeComplete, countableProgrammeActivities, describeProgrammeActivityCounting, programmeCountingNote, listProgrammeImportRuns, generateProgrammeChangesPdfBlob, saveFileToDevice, deviceSaveStatusLabel } from "./js/app.js?v=c7445ed4c9";
+  import { supabase } from "./js/supabase-client.js?v=ef958280f8";
+  import { requireAuth, renderHeader, getParam, escapeHtml, formatDate, formatDateTime, todayISO, showError, clearError, wireRowMenus, PROGRAMME_STATUS_LABEL, PROGRAMME_STATUS_BADGE, ACTIVITY_STATUSES, ACTIVITY_STATUS_LABEL, ACTIVITY_STATUS_BADGE, listProgrammes, createProgramme, activateProgramme, archiveProgramme, listProgrammeActivities, createProgrammeActivity, updateProgrammeActivity, deleteProgrammeActivity, validateProgrammeActivityDates, categoriseProgrammeActivity, PROGRAMME_VARIANCE_LABEL, PROGRAMME_VARIANCE_BADGE, createActionFromProgrammeActivity, buildProgrammeActionContext, ACTION_PRIORITIES, ACTION_PRIORITY_LABEL, computeProgrammeComplete, countableProgrammeActivities, describeProgrammeActivityCounting, programmeCountingNote, listProgrammeImportRuns, generateProgrammeChangesPdfBlob, saveFileToDevice, deviceSaveStatusLabel } from "./js/app.js?v=ef958280f8";
 
   await requireAuth();
   const projectId = getParam("project");

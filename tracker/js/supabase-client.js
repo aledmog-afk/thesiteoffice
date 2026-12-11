@@ -1,11 +1,12 @@
-// Pinned to a specific, verified-published version (checked against the
-// real npm registry, not guessed — see tests/README.md's "Dependency
-// reproducibility" note) rather than the floating "@2" tag, so a new
-// supabase-js release can't silently change this app's behaviour on the
-// next page load. Bump deliberately: check `npm view @supabase/supabase-js
-// version`, then update this string and re-run the test suite.
-import { createClient } from "https://esm.sh/@supabase/supabase-js@2.116.0";
-import { SUPABASE_URL, SUPABASE_ANON_KEY } from "./config.js?v=c7445ed4c9";
+// Vendored same-origin — see js/vendor/README.md for how this exact
+// file was built and how to bump it. Pinned to a specific,
+// verified-published version (checked against the real npm registry,
+// not guessed — see tests/README.md's "Dependency reproducibility"
+// note) rather than the floating "@2" tag, so a new supabase-js
+// release can't silently change this app's behaviour on the next page
+// load.
+import { createClient } from "./vendor/supabase-js/supabase-js.min.mjs";
+import { SUPABASE_URL, SUPABASE_ANON_KEY } from "./config.js?v=ef958280f8";
 
 if (SUPABASE_URL.startsWith("YOUR_")) {
   document.addEventListener("DOMContentLoaded", () => {

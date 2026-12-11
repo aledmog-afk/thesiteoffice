@@ -1,4 +1,4 @@
-import { supabase } from "./supabase-client.js?v=c7445ed4c9";
+import { supabase } from "./supabase-client.js?v=ef958280f8";
 
 // ─── Pagination ─────────────────────────────────────────────────
 // PostgREST (Supabase's own query layer) caps a single response at
@@ -89,6 +89,51 @@ export function safeNextPage(raw, fallback = "dashboard.html") {
     current = decoded;
   }
   return /^[A-Za-z0-9_-]+\.html(?:[?#][^\s]*)?$/.test(raw) ? raw : fallback;
+}
+
+// Checks a password against Have I Been Pwned's "Pwned Passwords" list
+// using its k-anonymity range API: only the first 5 hex characters of the
+// password's SHA-1 are sent; the full hash and the password never leave
+// the browser, and the matching suffix is looked for locally. The
+// `Add-Padding` header makes the API pad each response with fake
+// zero-count rows so the response size doesn't hint at the prefix; those
+// rows are ignored here (count 0 is never a match).
+// Returns { status: "breached", count } | { status: "ok" } |
+// { status: "unchecked" }. "unchecked" (offline, blocked, timeout,
+// non-200, no Web Crypto) is deliberately NOT an error: the caller
+// decides, and the password pages fail open with a warning, because a
+// third-party outage must not lock people out of setting a password.
+// Client-side only: it does not stop someone calling the Auth API directly.
+export async function checkPasswordBreached(password, { fetchImpl = globalThis.fetch, timeoutMs = 5000 } = {}) {
+  try {
+    const digest = await globalThis.crypto.subtle.digest("SHA-1", new TextEncoder().encode(password));
+    const hex = Array.from(new Uint8Array(digest), (b) => b.toString(16).padStart(2, "0")).join("").toUpperCase();
+    const prefix = hex.slice(0, 5);
+    const suffix = hex.slice(5);
+    const controller = typeof AbortController !== "undefined" ? new AbortController() : null;
+    const timer = controller ? setTimeout(() => controller.abort(), timeoutMs) : null;
+    let res;
+    try {
+      res = await fetchImpl(`https://api.pwnedpasswords.com/range/${prefix}`, {
+        headers: { "Add-Padding": "true" },
+        signal: controller ? controller.signal : undefined,
+      });
+    } finally {
+      if (timer) clearTimeout(timer);
+    }
+    if (!res || !res.ok) return { status: "unchecked" };
+    const body = await res.text();
+    for (const line of body.split("\n")) {
+      const [lineSuffix, rawCount] = line.trim().split(":");
+      if (lineSuffix && lineSuffix.toUpperCase() === suffix) {
+        const count = parseInt(rawCount, 10) || 0;
+        if (count > 0) return { status: "breached", count };
+      }
+    }
+    return { status: "ok" };
+  } catch {
+    return { status: "unchecked" };
+  }
 }
 
 export function escapeHtml(str) {
@@ -2679,7 +2724,7 @@ export async function generatePlotHandoverPdfBlob(plotId) {
   // Same CDN-import approach the Commercial/Toolbox Talk PDFs above
   // already use — a pinned exact version, dynamically imported, zero
   // build step.
-  const { jsPDF } = await import("https://esm.sh/jspdf@2.5.2");
+  const { jsPDF } = await import("./vendor/jspdf/jspdf.min.mjs");
   const doc = buildPlotHandoverPdfDocument({
     jsPDFCtor: jsPDF, plot, projectName: plot.projects?.name || null, orgName, confirmation,
   });
@@ -5386,9 +5431,8 @@ export function planDocumentExport(documents, { includeHistory = false } = {}) {
 // Builds and downloads a ZIP for the given documents — current
 // revision only by default, or every revision (Current/ +
 // "Revision History"/ subfolders per document) when includeHistory is
-// true. JSZip is loaded on demand from esm.sh only when this runs,
-// the same CDN-import approach this app already uses for SheetJS
-// (tracker/plot-handovers.html's Export Trackers).
+// true. JSZip is loaded on demand, same-origin, from
+// js/vendor/jszip/ — see js/vendor/README.md.
 export async function exportDocumentsZip(projectName, documents, { includeHistory = false } = {}) {
   const plan = planDocumentExport(documents, { includeHistory });
   const totalBytes = plan.reduce((sum, e) => sum + (e.revision.file_size || 0), 0);
@@ -5399,7 +5443,7 @@ export async function exportDocumentsZip(projectName, documents, { includeHistor
     throw new Error("None of the selected documents have a file to export.");
   }
 
-  const { default: JSZip } = await import("https://esm.sh/jszip@3.10.1");
+  const { default: JSZip } = await import("./vendor/jszip/jszip.min.mjs");
   const zip = new JSZip();
   const projectFolder = zip.folder(sanitizeExportFilename(projectName));
   const exportedDate = todayISO();
@@ -6041,7 +6085,7 @@ export function validateImportFile(file) {
 // specific error for a corrupted/non-workbook file or one with no
 // worksheets at all — never returns a half-broken result.
 export async function readWorkbookFile(file) {
-  const XLSX = await import("https://esm.sh/xlsx@0.18.5");
+  const XLSX = await import("./vendor/xlsx/xlsx.mjs");
   const buffer = await file.arrayBuffer();
   let workbook;
   try {
@@ -6518,7 +6562,7 @@ export async function generateProgrammeChangesPdfBlob(runId) {
   if (progErr) throw progErr;
   const emailMap = run.imported_by ? await getMemberEmailMap([run.project_id]) : {};
 
-  const { jsPDF } = await import("https://esm.sh/jspdf@2.5.2");
+  const { jsPDF } = await import("./vendor/jspdf/jspdf.min.mjs");
   const doc = buildProgrammeChangesPdfDocument({
     jsPDFCtor: jsPDF,
     run,
@@ -7827,7 +7871,7 @@ export async function generateToolboxTalkPdfBlob(talkId) {
 
   // Same CDN-import approach this app already uses for SheetJS/JSZip —
   // a pinned exact version, dynamically imported, zero build step.
-  const { jsPDF } = await import("https://esm.sh/jspdf@2.5.2");
+  const { jsPDF } = await import("./vendor/jspdf/jspdf.min.mjs");
 
   const doc = buildToolboxTalkPdfDocument({
     jsPDFCtor: jsPDF,
@@ -8197,7 +8241,7 @@ export async function generateCommercialEventPdfBlob(eventId, type) {
   // Same CDN-import approach this app already uses for SheetJS/JSZip/
   // the Toolbox Talk PDF above — a pinned exact version, dynamically
   // imported, zero build step.
-  const { jsPDF } = await import("https://esm.sh/jspdf@2.5.2");
+  const { jsPDF } = await import("./vendor/jspdf/jspdf.min.mjs");
 
   const doc = buildCommercialEventPdfDocument({
     jsPDFCtor: jsPDF,
@@ -8550,7 +8594,7 @@ export async function generateInspectionPdfBlob(inspectionId) {
   // Same CDN-import approach this app already uses for the Commercial/
   // Toolbox Talk/Handover PDFs — a pinned exact version, dynamically
   // imported, zero build step.
-  const { jsPDF } = await import("https://esm.sh/jspdf@2.5.2");
+  const { jsPDF } = await import("./vendor/jspdf/jspdf.min.mjs");
 
   const doc = buildInspectionPdfDocument({
     jsPDFCtor: jsPDF,
@@ -8691,11 +8735,14 @@ export function blockSnagLabel(blockName, plotNumbers = []) {
 }
 
 // ─── pdf.js loading (vendored same-origin — see js/vendor/pdfjs/) ───
-// Loaded from a same-origin file, not esm.sh: confirmed this sandbox's
-// own egress and the live environment's cannot reach esm.sh, so an
-// esm.sh-hosted worker can never be verified end-to-end before
-// shipping. Vendoring sidesteps the question entirely — 'self' already
-// covers it in the CSP (_headers), no new external origin needed.
+// Loaded from a same-origin file, never a third-party CDN: confirmed
+// this sandbox's own egress and the live environment's cannot reach
+// the CDN pdfjs-dist would otherwise be loaded from, so a CDN-hosted
+// worker can never be verified end-to-end before shipping. Vendoring
+// sidesteps the question entirely — 'self' already covers it in the
+// CSP (_headers), no new external origin needed. Every other runtime
+// library this app loads is vendored the same way — see
+// js/vendor/README.md.
 // pdfjs-dist is deliberately pinned to 4.10.38, NOT the newest release
 // (6.4.299 at the time this was built) — the latest major version uses
 // a very new JS engine method (Map.prototype.getOrInsertComputed) that

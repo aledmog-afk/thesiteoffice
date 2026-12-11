@@ -3,12 +3,10 @@
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
-<script src="js/theme-init.js?v=c7445ed4c9"></script>
+<script src="js/theme-init.js?v=ef958280f8"></script>
 <link rel="icon" type="image/svg+xml" href="favicon.svg">
 <title>Handover Record – The Site Office</title>
-<link rel="preconnect" href="https://fonts.googleapis.com">
-<link href="https://fonts.googleapis.com/css2?family=Barlow+Condensed:wght@600;700;800&family=Barlow:wght@400;500;600&display=swap" rel="stylesheet">
-<link rel="stylesheet" href="css/app.css?v=c7445ed4c9">
+<link rel="stylesheet" href="css/app.css?v=ef958280f8">
 </head>
 <body>
 <!--
@@ -88,8 +86,8 @@
 </div>
 
 <script type="module">
-  import { supabase } from "./js/supabase-client.js?v=c7445ed4c9";
-  import { escapeHtml, formatDateTime, buildPlotHandoverPdfDocument, plotHandoverPdfFilename, saveFileToDevice, deviceSaveStatusLabel, friendlyDbErrorMessage } from "./js/app.js?v=c7445ed4c9";
+  import { supabase } from "./js/supabase-client.js?v=ef958280f8";
+  import { escapeHtml, formatDateTime, buildPlotHandoverPdfDocument, plotHandoverPdfFilename, saveFileToDevice, deviceSaveStatusLabel, friendlyDbErrorMessage } from "./js/app.js?v=ef958280f8";
 
   const STATUS_LABEL = { viewed: "Handover Record", expired: "Link expired", revoked: "Link revoked" };
   const STATUS_BADGE = { viewed: "badge-green", expired: "badge-grey", revoked: "badge-grey" };
@@ -178,7 +176,7 @@
     statusEl.textContent = "Generating PDF…";
     try {
       const plot = { plot_number: lastPack.plot_number };
-      const { jsPDF } = await import("https://esm.sh/jspdf@2.5.2");
+      const { jsPDF } = await import("./js/vendor/jspdf/jspdf.min.mjs");
       const doc = buildPlotHandoverPdfDocument({ jsPDFCtor: jsPDF, plot, projectName: lastPack.project_name, orgName: null, confirmation: lastPack });
       const result = await saveFileToDevice(doc.output("blob"), plotHandoverPdfFilename(plot));
       statusEl.textContent = deviceSaveStatusLabel(result.status);

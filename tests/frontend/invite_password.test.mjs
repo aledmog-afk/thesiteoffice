@@ -13,6 +13,7 @@ const PAGE = new URL("../../tracker/invite-password.html", import.meta.url).path
 function ctx(overrides = {}) {
   return {
     __url: "https://example.com/invite-password.html?t=" + "a".repeat(64),
+    checkPasswordBreached: async () => ({ status: "ok" }),
     showError: (el, err) => { el.textContent = (err && err.message) || String(err); el.style.display = "block"; },
     clearError: (el) => { el.textContent = ""; el.style.display = "none"; },
     getParam: (n) => (n === "t" ? "a".repeat(64) : null),
@@ -143,8 +144,8 @@ test("invite-password.html: mismatched password/confirm is rejected before calli
   const { document } = await runPage(PAGE, extractScript(PAGE), ctx({ supabase }));
   await wait(100);
 
-  document.getElementById("password").value = "passwordOne";
-  document.getElementById("confirmPassword").value = "passwordTwo";
+  document.getElementById("password").value = "passwordNumberOne";
+  document.getElementById("confirmPassword").value = "passwordNumberTwo";
   fireEvent(document.getElementById("setPasswordForm"), "submit");
   await wait(30);
 
