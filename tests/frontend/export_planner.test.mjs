@@ -12,6 +12,7 @@ import {
   buildProjectExportManifestCsv,
   buildExportReadme,
   stripNeverExportColumns,
+  guardFormulaText,
   EXPORT_PART_MAX_BYTES,
 } from "../../tracker/js/export-planner.js";
 
@@ -86,6 +87,11 @@ test("options: itemised scopes select exactly what was ticked", () => {
   const o = normaliseExportOptions({ photos: true });
   assert.equal(o.photos, true);
   for (const k of ["reports", "snags", "documents", "records", "commercial", "include_superseded", "include_own_diary"]) assert.equal(o[k], false, k);
+});
+
+test("options: with everything, an unticked Commercial box (commercial: false) keeps commercial out", () => {
+  assert.equal(normaliseExportOptions({ everything: true, commercial: false }, { canSeeCommercial: true }).commercial, false);
+  assert.equal(normaliseExportOptions({ everything: true, commercial: true }, { canSeeCommercial: true }).commercial, true);
 });
 
 test("options: commercial requested without commercial visibility is refused", () => {
@@ -310,10 +316,36 @@ test("parts: a single file larger than the limit gets its own part, flagged over
   assert.deepEqual(parts.map((p) => p.oversized), [false, true, false]);
 });
 
-test("parts: empty input gives no parts; unknown sizes count as zero", () => {
+test("parts: empty input gives no parts", () => {
   assert.deepEqual(splitIntoParts([]), []);
-  const parts = splitIntoParts([f("a", null), f("b", undefined)], 150 * MB);
-  assert.equal(parts.length, 1);
+});
+
+// Adam's review of #132: an unknown size must never count as 0, or a
+// part could silently go over the limit.
+test("parts: a file with an unknown size gets a part of its own, flagged unknownSize, never counted as 0", () => {
+  const parts = splitIntoParts([f("a", 10 * MB), f("u1", null), f("b", 10 * MB), f("u2", undefined), f("c", 5 * MB)], 150 * MB);
+  assert.deepEqual(parts.map((p) => p.files.map((x) => x.name)), [["a"], ["u1"], ["b"], ["u2"], ["c"]]);
+  assert.deepEqual(parts.map((p) => p.unknownSize), [false, true, false, true, false]);
+  assert.deepEqual(parts.map((p) => p.oversized), [false, false, false, false, false]);
+  assert.equal(parts[1].bytes, null);
+});
+
+test("parts: a stored object with no size reported is planned with bytes null and its own part", () => {
+  const data = { weeklyReports: [{ id: "w1", week_starting: "2026-12-07", photos: [{ url: `${P}/reports/a.jpg` }, { url: `${P}/reports/b.jpg` }] }] };
+  const plan = planProjectExport({
+    options: { photos: true }, data,
+    storedObjects: [{ bucket: "site-photos", name: `${P}/reports/a.jpg`, size: 5 }, { bucket: "site-photos", name: `${P}/reports/b.jpg`, size: null }],
+  });
+  assert.deepEqual(plan.files.map((x) => x.bytes), [5, null]);
+  assert.equal(plan.parts.length, 2);
+  assert.equal(plan.parts[1].unknownSize, true);
+});
+
+test("parts: reserveBytes keeps room in every part for the workbook, manifest and README", () => {
+  const data = { weeklyReports: [{ id: "w1", week_starting: "2026-12-07", photos: [{ url: `${P}/reports/a.jpg` }, { url: `${P}/reports/b.jpg` }] }] };
+  const storedObjects = [{ bucket: "site-photos", name: `${P}/reports/a.jpg`, size: 75 * MB }, { bucket: "site-photos", name: `${P}/reports/b.jpg`, size: 75 * MB }];
+  assert.equal(planProjectExport({ options: { photos: true }, data, storedObjects }).parts.length, 1);
+  assert.equal(planProjectExport({ options: { photos: true }, data, storedObjects, reserveBytes: 1 }).parts.length, 2);
 });
 
 test("parts: planned files carry their part number, and parts list zip paths", () => {
@@ -376,4 +408,10 @@ test("parts: many files are packed greedily without any part exceeding the limit
   const parts = splitIntoParts(files, 150 * MB);
   assert.deepEqual(parts.map((p) => p.files.length), [3, 3, 3, 1]);
   for (const p of parts) assert.ok(p.bytes <= 150 * MB);
+});
+
+test("guardFormulaText: formula-like text gets a leading apostrophe; other values are unchanged text", () => {
+  for (const v of ["=1+1", "+44 1234", "-5", "@SUM(A1)", "\tx", "\rx"]) assert.equal(guardFormulaText(v), `'${v}`);
+  assert.equal(guardFormulaText("Plot 1"), "Plot 1");
+  assert.equal(guardFormulaText(null), "");
 });

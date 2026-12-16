@@ -28,13 +28,13 @@ export const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "
 
 // The versioned files, relative to tracker/. vendor/ is excluded: those
 // files are pinned third-party builds that never change in place.
-export const ASSETS = ["js/app.js", "js/supabase-client.js", "js/config.js", "js/theme-init.js", "js/export-planner.js", "css/app.css"];
+export const ASSETS = ["js/app.js", "js/supabase-client.js", "js/config.js", "js/theme-init.js", "js/export-planner.js", "js/project-export.js", "css/app.css"];
 
 // A quoted reference to one of ASSETS, with or without an existing
 // ?v= stamp: "./js/app.js", "js/theme-init.js", "/tracker/css/app.css",
 // and app.js's own "./supabase-client.js", supabase-client.js's
 // "./config.js".
-const NAMES = "app\\.js|supabase-client\\.js|config\\.js|theme-init\\.js|export-planner\\.js|app\\.css";
+const NAMES = "app\\.js|supabase-client\\.js|config\\.js|theme-init\\.js|export-planner\\.js|project-export\\.js|app\\.css";
 export const REF_RE = new RegExp(`(["'])((?:\\.\\/|\\/tracker\\/)?(?:js\\/|css\\/)?(?:${NAMES}))(?:\\?v=([0-9a-z]*))?\\1`, "g");
 
 const STAMP_RE = /\?v=[0-9a-z]*/g;
