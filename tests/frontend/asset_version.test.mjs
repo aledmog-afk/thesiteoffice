@@ -35,7 +35,7 @@ test("asset version: every reference to the shared JS/CSS carries the current co
 });
 
 test("asset version: every tracker page loads app.css, theme-init.js and its modules through a stamped URL, never a bare one", () => {
-  const bare = /(["'])(?:\.\/js\/|js\/|css\/|\/tracker\/css\/)(?:app|supabase-client|config|theme-init)\.(?:js|css)\1/;
+  const bare = /(["'])(?:\.\/js\/|js\/|css\/|\/tracker\/css\/)(?:app|supabase-client|config|theme-init|export-planner)\.(?:js|css)\1/;
   for (const rel of referencingFiles()) assert.doesNotMatch(read(rel), bare, rel);
 });
 
@@ -86,4 +86,30 @@ test("every tracker page's named imports exist as exports of the module they imp
     }
   }
   assert.deepEqual(missing, []);
+});
+
+// Export PR 2 (#132): export-planner.js imports app.js. If that import
+// is unstamped while every page loads app.js?v=<hash>, the browser
+// treats them as two different modules: a second copy of app.js, which
+// can be served stale for up to 4 hours. Same cause as 1 Dec 2026.
+test("asset version: export-planner.js is a stamped asset, so references to it get ?v=", () => {
+  assert.ok(ASSETS.includes("js/export-planner.js"), "js/export-planner.js is missing from ASSETS in scripts/stamp-asset-version.mjs");
+  assert.ok(referencingFiles().includes("tracker/js/export-planner.js"), "export-planner.js's own imports are not checked by the stamp script");
+  assert.equal(stamp(`import("./js/export-planner.js")`, VERSION), `import("./js/export-planner.js?v=${VERSION}")`, "references to export-planner.js are not stamped");
+});
+
+test("asset version: export-planner.js imports app.js through the same stamped URL the pages load, so there is only ever one app.js", () => {
+  const plannerImports = [...read("tracker/js/export-planner.js").matchAll(/from\s+"([^"]*\/app\.js[^"]*)"/g)].map((m) => m[1]);
+  assert.equal(plannerImports.length, 1, "expected exactly one static import of app.js in export-planner.js");
+  assert.equal(plannerImports[0], `./app.js?v=${VERSION}`, `export-planner.js imports ${plannerImports[0]}, want ./app.js?v=${VERSION}. Run \`npm run stamp\``);
+  const base = "https://thesiteoffice.uk/tracker/";
+  const plannerUrl = new URL(plannerImports[0], base + "js/export-planner.js").href;
+  let pageRefs = 0;
+  for (const f of fs.readdirSync(path.join(ROOT, "tracker")).filter((f) => f.endsWith(".html"))) {
+    for (const m of read(`tracker/${f}`).matchAll(/from\s+"([^"]*\/js\/app\.js[^"]*)"/g)) {
+      pageRefs++;
+      assert.equal(new URL(m[1], base + f).href, plannerUrl, `${f} loads a different app.js URL from export-planner.js's import`);
+    }
+  }
+  assert.ok(pageRefs > 0, "no page imports app.js?");
 });
