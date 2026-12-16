@@ -18,7 +18,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import fs from "node:fs";
-import XLSX from "xlsx";
+import XLSX from "@e965/xlsx";
 
 const APP_JS = fs.readFileSync(new URL("../../tracker/js/app.js", import.meta.url).pathname, "utf8");
 
@@ -46,16 +46,19 @@ function extractPrivateConst(name) {
 const excelEpochMatch = APP_JS.match(/const EXCEL_EPOCH_MS = .*\n/);
 assert.ok(excelEpochMatch, "EXCEL_EPOCH_MS not found in app.js");
 
-// readWorkbookFile's own source hardcodes `import("https://esm.sh/xlsx@0.18.5")`
-// — the exact CDN URL the real browser loads at runtime. Node has no
-// network-backed dynamic import here (nor should a test depend on the
-// network), so this ONE substitution swaps that for the local `xlsx`
-// devDependency (same package/version, installed purely for
-// test-fixture construction — see package.json). Every other line of
-// the real function runs completely unmodified.
+// readWorkbookFile's own source hardcodes a relative same-origin
+// import, `import("./vendor/xlsx/xlsx.mjs")`, resolved relative to
+// app.js's own real location (tracker/js/). Extracted and run from
+// this test file's own location instead, that relative path would
+// resolve to the wrong directory — so this ONE substitution swaps it
+// for the `@e965/xlsx` devDependency (same vendored package/version,
+// installed purely for test-fixture construction — see package.json
+// and tracker/js/vendor/README.md for why it's `@e965/xlsx`, not the
+// unmaintained `xlsx` package). Every other line of the real function
+// runs completely unmodified.
 const readWorkbookFileSrc = extractFn("readWorkbookFile").replace(
-  'await import("https://esm.sh/xlsx@0.18.5")',
-  'await import("xlsx")'
+  'await import("./vendor/xlsx/xlsx.mjs")',
+  'await import("@e965/xlsx")'
 );
 
 const scopeSrc = `

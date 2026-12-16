@@ -1,3 +1,57 @@
+/* Barlow / Barlow Condensed (SIL Open Font License 1.1) — self-hosted
+   same-origin rather than fetched from fonts.googleapis.com/
+   fonts.gstatic.com at runtime (see _headers' CSP comments and
+   tracker/js/vendor/README.md for the parallel runtime-library
+   vendoring this was done alongside). Only the "latin" Unicode-range
+   subset is vendored, since this app's UI is English-only — Google's
+   own CSS serves separate files per subset (latin/latin-ext/
+   vietnamese/...) and a browser only ever downloads the one it needs,
+   so shipping just "latin" matches what every real user's browser
+   would already have picked anyway. font-display: swap matches what
+   the Google Fonts stylesheet itself requested. */
+@font-face {
+  font-family: 'Barlow';
+  font-style: normal;
+  font-weight: 400;
+  font-display: swap;
+  src: url('fonts/barlow-400.woff2') format('woff2');
+}
+@font-face {
+  font-family: 'Barlow';
+  font-style: normal;
+  font-weight: 500;
+  font-display: swap;
+  src: url('fonts/barlow-500.woff2') format('woff2');
+}
+@font-face {
+  font-family: 'Barlow';
+  font-style: normal;
+  font-weight: 600;
+  font-display: swap;
+  src: url('fonts/barlow-600.woff2') format('woff2');
+}
+@font-face {
+  font-family: 'Barlow Condensed';
+  font-style: normal;
+  font-weight: 600;
+  font-display: swap;
+  src: url('fonts/barlow-condensed-600.woff2') format('woff2');
+}
+@font-face {
+  font-family: 'Barlow Condensed';
+  font-style: normal;
+  font-weight: 700;
+  font-display: swap;
+  src: url('fonts/barlow-condensed-700.woff2') format('woff2');
+}
+@font-face {
+  font-family: 'Barlow Condensed';
+  font-style: normal;
+  font-weight: 800;
+  font-display: swap;
+  src: url('fonts/barlow-condensed-800.woff2') format('woff2');
+}
+
 :root {
   --ink: #0f1117;
   --ink-mid: #2a2d35;

@@ -4,8 +4,8 @@
 // plot-handovers.html's exportTrackers() already established:
 // pure array-of-aoa-rows separate from the actual XLSX.writeFile()
 // call). Extracted from the real page source, never reimplemented.
-// The click handler itself (the real dynamic esm.sh XLSX import and
-// file write) is not exercised here — no test in this suite exercises
+// The click handler itself (the real dynamic same-origin XLSX import
+// and file write) is not exercised here — no test in this suite exercises
 // that dynamic-import write path for any of the app's existing
 // Export-style buttons either (plot-handovers.html's own exportTrackers()
 // has none); what's worth proving deterministically, without a real

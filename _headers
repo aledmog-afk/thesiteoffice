@@ -8,13 +8,21 @@
 #
 # The root pages (front page, 404, privacy, terms) carry no script at
 # all, so the default policy allows no script beyond 'self'.
+#
+# style-src/font-src carry no external origin any more: the Barlow /
+# Barlow Condensed fonts (Google Fonts) are now self-hosted
+# (tracker/css/fonts/, loaded via app.css's own @font-face) rather than
+# fetched from fonts.googleapis.com/fonts.gstatic.com at runtime — see
+# tracker/js/vendor/README.md for the parallel runtime-library
+# vendoring this was done alongside. font-src is dropped entirely
+# (falls back to default-src 'self', which is correct now).
 /*
   X-Content-Type-Options: nosniff
   X-Frame-Options: DENY
   Referrer-Policy: strict-origin-when-cross-origin
   Permissions-Policy: geolocation=(), camera=(), microphone=(), payment=()
   Strict-Transport-Security: max-age=31536000
-  Content-Security-Policy: default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; font-src https://fonts.gstatic.com; img-src 'self' data:; connect-src 'self'; object-src 'none'; base-uri 'self'; form-action 'self'; frame-ancestors 'none'
+  Content-Security-Policy: default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; connect-src 'self'; object-src 'none'; base-uri 'self'; form-action 'self'; frame-ancestors 'none'
 
 # v83: the front page's "Register your interest" form posts straight
 # to a Supabase Edge Function (no script on this page at all — see
@@ -27,10 +35,10 @@
 # origin, same as every <a href> on the public pages already could.
 /
   ! Content-Security-Policy
-  Content-Security-Policy: default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; font-src https://fonts.gstatic.com; img-src 'self' data:; connect-src 'self'; object-src 'none'; base-uri 'self'; form-action 'self' https://nkrgzmxwvydoridmiskl.supabase.co; frame-ancestors 'none'
+  Content-Security-Policy: default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; connect-src 'self'; object-src 'none'; base-uri 'self'; form-action 'self' https://nkrgzmxwvydoridmiskl.supabase.co; frame-ancestors 'none'
 /index.html
   ! Content-Security-Policy
-  Content-Security-Policy: default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; font-src https://fonts.gstatic.com; img-src 'self' data:; connect-src 'self'; object-src 'none'; base-uri 'self'; form-action 'self' https://nkrgzmxwvydoridmiskl.supabase.co; frame-ancestors 'none'
+  Content-Security-Policy: default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; connect-src 'self'; object-src 'none'; base-uri 'self'; form-action 'self' https://nkrgzmxwvydoridmiskl.supabase.co; frame-ancestors 'none'
 
 # The Site Office itself (/tracker/*). Unchanged by the domain move.
 #
@@ -56,9 +64,17 @@
 # https://static.cloudflareinsights.com (script-src) that reports to
 # https://cloudflareinsights.com (connect-src). Allowed only here, on
 # /tracker/*, which is where the live CSP violation was reported.
+#
+# esm.sh is gone from script-src/connect-src: every runtime library
+# this app loads (Supabase client, jsPDF, JSZip, the XLSX reader/writer)
+# is now vendored same-origin under tracker/js/vendor/ — see
+# tracker/js/vendor/README.md for exactly what's there, at what pinned
+# version, and how to rebuild each one. style-src/font-src carry no
+# external origin either any more, for the same reason given on the
+# default /* policy above (fonts are self-hosted now too).
 /tracker/*
   ! Content-Security-Policy
-  Content-Security-Policy: default-src 'self'; script-src 'self' 'unsafe-inline' https://esm.sh https://static.cloudflareinsights.com; worker-src 'self'; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; font-src https://fonts.gstatic.com; img-src 'self' data: https://*.supabase.co; connect-src 'self' https://*.supabase.co https://api.postcodes.io https://api.open-meteo.com https://api.pwnedpasswords.com https://esm.sh https://cloudflareinsights.com; object-src 'none'; base-uri 'self'; form-action 'self'; frame-ancestors 'none'
+  Content-Security-Policy: default-src 'self'; script-src 'self' 'unsafe-inline' https://static.cloudflareinsights.com; worker-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: https://*.supabase.co; connect-src 'self' https://*.supabase.co https://api.postcodes.io https://api.open-meteo.com https://api.pwnedpasswords.com https://cloudflareinsights.com; object-src 'none'; base-uri 'self'; form-action 'self'; frame-ancestors 'none'
 
 # This app has no build step, so js/app.js, css/app.css etc. keep the
 # exact same filename across every deploy — nothing tells a browser a

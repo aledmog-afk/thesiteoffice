@@ -2,7 +2,7 @@
 // and the client-side mirror of the server's status-transition table.
 // Extracted via the same regex approach as tests/uploads/client.test.mjs
 // (app.js can't be imported directly outside a browser — it imports the
-// real Supabase client from esm.sh).
+// real Supabase client from a same-origin vendored file).
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import fs from "node:fs";

@@ -47,6 +47,7 @@ function ctx(overrides = {}) {
       getSitePhotoUrls: async () => new Map(),
       getActionsForDiaryEntry: async () => [],
       createAction: async (projectId, fields) => { calls.push(["createAction", projectId, fields]); return { id: "a1" }; },
+      compressImage: async (f) => { calls.push(["compress", f.name]); return { name: `compressed-${f.name}`, type: "image/jpeg" }; },
       ...overrides,
     },
   };
@@ -151,4 +152,87 @@ test("my-diary.html: adding a follow-up calls createAction with the entry's own 
   assert.equal(created[1], "p1");
   assert.equal(created[2].title, "Order more hi-vis", "the title is exactly what the user typed, never the diary note's own body");
   assert.equal(created[2].sourceDiaryEntryId, "d1");
+});
+
+// Compliance fix: every diary photo goes through the same downsize-and-
+// strip step as every other site photo (compressImage — the first half
+// of uploadImage) before it reaches uploadPhoto(). A raw
+// uploadPhoto(f, ...) used to ship a phone photo's location data, at
+// full resolution, straight to storage.
+async function pickSiteAndPhotos(c, window, files) {
+  const { document } = await runPage(PAGE, extractScript(PAGE), c);
+  await wait(30);
+  document.getElementById("entrySite").value = "p1";
+  fireEvent(document.getElementById("entrySite"), "change");
+  await wait(10);
+  document.getElementById("entryDate").value = "2026-11-01";
+  const input = document.getElementById("entryPhotos");
+  Object.defineProperty(input, "files", { value: files(document.defaultView), writable: true, configurable: true });
+  return document;
+}
+
+test("my-diary.html: a selected photo is compressed/stripped BEFORE uploadPhoto() ever sees it, and the stored paths keep their shape", async () => {
+  const { ctx: c, calls } = ctx();
+  const document = await pickSiteAndPhotos(c, null, (w) => [new w.File(["a"], "site-photo.jpg", { type: "image/jpeg" })]);
+  fireEvent(document.getElementById("entryForm"), "submit");
+  await wait(30);
+
+  const compressIdx = calls.findIndex((x) => x[0] === "compress" && x[1] === "site-photo.jpg");
+  const uploadIdx = calls.findIndex((x) => x[0] === "upload");
+  assert.ok(compressIdx !== -1, "compressImage must be called with the selected file");
+  assert.ok(uploadIdx !== -1, "uploadPhoto must be called");
+  assert.ok(compressIdx < uploadIdx, "compressImage must run BEFORE uploadPhoto, not after");
+  assert.equal(calls[uploadIdx][1], "p1/diary", "photos still land under <project>/diary");
+  const created = calls.find((x) => x[0] === "create");
+  assert.deepEqual(JSON.parse(JSON.stringify(created[1].photos)), [{ path: "p1/diary/x.jpg" }], "the entry still stores [{ path }] objects, as before");
+});
+
+test("my-diary.html: several photos are all prepared before ANY is uploaded — a refusal on the second leaves nothing in storage", async () => {
+  const { ctx: c, calls } = ctx({
+    compressImage: async (f) => {
+      if (f.name === "second.heic") throw Object.assign(new Error("Couldn't remove location data from this photo — save it as JPEG and try again."), { name: "ImageStripError" });
+      return f;
+    },
+  });
+  const document = await pickSiteAndPhotos(c, null, (w) => [
+    new w.File(["a"], "first.jpg", { type: "image/jpeg" }),
+    new w.File(["b"], "second.heic", { type: "image/heic" }),
+  ]);
+  fireEvent(document.getElementById("entryForm"), "submit");
+  await wait(30);
+  assert.equal(calls.filter((x) => x[0] === "upload").length, 0, "no photo may be uploaded when one of them can't be stripped");
+  assert.equal(calls.filter((x) => x[0] === "create").length, 0, "no diary entry is saved with a half-uploaded photo set");
+});
+
+test("my-diary.html: a photo that can't be stripped shows the refusal in the page's error box, uploads nothing, clears the selection and the form still works afterwards", async () => {
+  const MESSAGE = "Couldn't remove location data from this photo — save it as JPEG and try again.";
+  let refuse = true;
+  const { ctx: c, calls } = ctx({
+    compressImage: async (f) => {
+      if (refuse) throw Object.assign(new Error(MESSAGE), { name: "ImageStripError" });
+      return f;
+    },
+  });
+  const document = await pickSiteAndPhotos(c, null, (w) => [new w.File(["x"], "IMG_0001.HEIC", { type: "image/heic" })]);
+  const valueWrites = [];
+  Object.defineProperty(document.getElementById("entryPhotos"), "value", { get: () => "", set: (v) => valueWrites.push(v), configurable: true });
+  document.getElementById("entryBody").value = "Pour started 8am";
+  fireEvent(document.getElementById("entryForm"), "submit");
+  await wait(30);
+
+  const errorBox = document.getElementById("errorBox");
+  assert.equal(errorBox.textContent, MESSAGE);
+  assert.equal(errorBox.style.display, "block");
+  assert.equal(calls.filter((x) => x[0] === "upload").length, 0, "nothing is uploaded");
+  assert.equal(calls.filter((x) => x[0] === "create").length, 0, "the entry is not saved with a missing photo");
+  assert.equal(document.getElementById("entryBody").value, "Pour started 8am", "what the user typed is kept");
+  assert.deepEqual(valueWrites, [""], "the refused photo selection is cleared so the same file can't be resubmitted by accident");
+
+  // The form recovers: with the photo removed it saves normally.
+  refuse = false;
+  Object.defineProperty(document.getElementById("entryPhotos"), "files", { value: [], writable: true, configurable: true });
+  fireEvent(document.getElementById("entryForm"), "submit");
+  await wait(30);
+  assert.equal(calls.filter((x) => x[0] === "create").length, 1);
+  assert.equal(errorBox.style.display, "none", "the error clears on the next successful save");
 });

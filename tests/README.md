@@ -3,10 +3,13 @@
 The application itself (`tracker/`) ships with zero build step and zero
 runtime dependencies — that doesn't change. `package.json` at the repo
 root exists only to pin the tools this test suite needs (`jsdom`, `pg`,
-and `xlsx` — the last one purely for building real in-memory workbook
-fixtures in `tests/frontend/programme_import_workflow.test.mjs`; the
-app itself still loads `xlsx` from esm.sh at runtime, never from
-`node_modules`) so they install the same way locally and in CI.
+`jspdf`, and `@e965/xlsx` — the last two purely for building real
+in-memory PDF/workbook fixtures and comparing against them in
+`tests/frontend/programme_import_workflow.test.mjs` and friends; the
+app itself loads its own copy of each runtime library from
+`tracker/js/vendor/`, never from `node_modules` — see
+`tracker/js/vendor/README.md`) so they install the same way locally
+and in CI.
 
 ## Running the tests
 
@@ -696,6 +699,16 @@ and `tests/database/` create and drop their own disposable
 `tests/auth/`, `tests/frontend/`, and `tests/uploads/` never open a
 network connection at all; their "Supabase" is a plain JS object
 provided by the test.
+
+**`tests/frontend/strip_image_metadata_real_fixture.test.mjs` needs a
+real Chrome/Chromium** — the one place the suite checks, in a real
+browser, that photo location data is actually removed. It drives the
+browser through `playwright-core` (which downloads nothing) and looks
+for it in `CHROME_PATH` / `PLAYWRIGHT_CHROMIUM_EXECUTABLE_PATH`,
+Playwright's own default install, then the usual system paths
+(`/usr/bin/google-chrome`, `/usr/bin/chromium`, …). Locally it skips
+with a reason if none is found; when `CI` is set it **fails** instead,
+so the check can never silently stop running.
 
 ## CI
 

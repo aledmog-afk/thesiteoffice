@@ -13,7 +13,7 @@ import { extractScript, runPage, fireEvent, wait } from "../lib/jsdom-harness.mj
 const HTML = new URL("../../tracker/actions.html", import.meta.url).pathname;
 
 // app.js can't be imported directly in plain Node (it imports the real
-// Supabase client from esm.sh) — extract the pure Actions-helper source
+// Supabase client from a same-origin vendored file) — extract the pure Actions-helper source
 // verbatim, the same regex-extraction approach tests/uploads/client.test.mjs
 // already uses for uploadPhoto(), so this runs the app's real code rather
 // than a reimplementation.
