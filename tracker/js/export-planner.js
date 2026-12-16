@@ -14,7 +14,7 @@ import {
   planDocumentExport,
   EXPORT_MAX_TOTAL_BYTES,
   EXPORT_FOLDER_BY_TYPE,
-} from "./app.js?v=35b66b807a";
+} from "./app.js?v=a1f2adaa45";
 
 export const EXPORT_PART_MAX_BYTES = EXPORT_MAX_TOTAL_BYTES; // 150 MB per zip part
 export const SITE_PHOTOS_BUCKET = "site-photos";
@@ -52,7 +52,9 @@ export function normaliseExportOptions(options = {}, { canSeeCommercial = false 
   if (options.commercial === true && !canSeeCommercial) {
     throw new Error("Commercial data can only be exported by someone who can already see it.");
   }
-  out.commercial = canSeeCommercial && (options.commercial === true || everything);
+  // With "everything", an explicit commercial: false (the separate
+  // Commercial tick box left unticked) still keeps commercial out.
+  out.commercial = canSeeCommercial && (options.commercial === true || (everything && options.commercial !== false));
   out.include_superseded = options.include_superseded === true;
   out.include_own_diary = options.include_own_diary === true;
 
@@ -331,16 +333,23 @@ function refLabel(r) {
 // storedObjects: optional array or Map of known storage objects with
 // sizes, as { bucket, name, size } (PR 3 builds it from storage listing
 // or download results). When given, a referenced object not in it is
-// planned as "missing". When omitted, sizes come from
-// document_revisions.file_size where known, else 0, and nothing is
+// planned as "missing". A size that storage didn't report stays null
+// (unknown), never 0. When omitted, sizes come from
+// document_revisions.file_size where known, else null, and nothing is
 // marked missing until download time.
+function knownSize(v) {
+  if (v == null || v === "") return null;
+  const n = Number(v);
+  return Number.isFinite(n) && n >= 0 ? n : null;
+}
+
 function storedIndex(storedObjects) {
   if (!storedObjects) return null;
   const m = new Map();
   const entries = storedObjects instanceof Map ? [...storedObjects].map(([k, v]) => ({ key: k, ...(typeof v === "object" ? v : { size: v }) })) : storedObjects;
   for (const o of entries) {
     const key = o.key || `${o.bucket || SITE_PHOTOS_BUCKET}/${o.name}`;
-    m.set(key, Number(o.size) || 0);
+    m.set(key, knownSize(o.size));
   }
   return m;
 }
@@ -348,7 +357,10 @@ function storedIndex(storedObjects) {
 // exportedOn: the export date as "YYYY-MM-DD" (UK date), used in the root
 // folder name. Passed in rather than read from the clock so the planner
 // stays deterministic.
-export function planProjectExport({ project = {}, exporter = {}, options = {}, canSeeCommercial = false, data = {}, storedObjects = null, exportedOn = null } = {}) {
+// reserveBytes: room kept free in every part for what PR 3 adds beside
+// the files (workbook in part 1, manifest and README in each part), so
+// no finished zip goes over EXPORT_PART_MAX_BYTES.
+export function planProjectExport({ project = {}, exporter = {}, options = {}, canSeeCommercial = false, data = {}, storedObjects = null, exportedOn = null, reserveBytes = 0 } = {}) {
   const opts = normaliseExportOptions(options, { canSeeCommercial });
   const stored = storedIndex(storedObjects);
   const objects = new Map(); // `${bucket}/${name}` -> planned file
@@ -449,7 +461,7 @@ export function planProjectExport({ project = {}, exporter = {}, options = {}, c
       if (stored.has(key)) bytes = stored.get(key);
       else status = "missing";
     }
-    if (bytes == null && doc && doc.size != null) bytes = Number(doc.size) || 0;
+    if (bytes == null && doc) bytes = knownSize(doc.size);
     files.push({
       bucket: obj.bucket,
       name: obj.name,
@@ -481,7 +493,7 @@ export function planProjectExport({ project = {}, exporter = {}, options = {}, c
     });
   }
 
-  const parts = splitIntoParts(files.filter((f) => f.status !== "missing"), EXPORT_PART_MAX_BYTES);
+  const parts = splitIntoParts(files.filter((f) => f.status !== "missing"), EXPORT_PART_MAX_BYTES - Math.max(0, Number(reserveBytes) || 0));
   const partOf = new Map();
   parts.forEach((part) => part.files.forEach((f) => partOf.set(`${f.bucket}/${f.name}`, part.part)));
   files.forEach((f) => { f.part = partOf.get(`${f.bucket}/${f.name}`) || null; });
@@ -490,7 +502,7 @@ export function planProjectExport({ project = {}, exporter = {}, options = {}, c
     options: opts,
     rootFolder: safeSegment(`${project.name || "Project"} - Export`) + (dateOnly(exportedOn) ? ` - ${dateOnly(exportedOn)}` : ""),
     files,
-    parts: parts.map((p) => ({ part: p.part, bytes: p.bytes, oversized: p.oversized, files: p.files.map((f) => f.zip_path) })),
+    parts: parts.map((p) => ({ part: p.part, bytes: p.bytes, oversized: p.oversized, unknownSize: p.unknownSize, files: p.files.map((f) => f.zip_path) })),
     unreadable,
     sheets: planWorkbookSheets(opts),
   };
@@ -522,22 +534,24 @@ export function dedupeNamesCaseInsensitive(filenames) {
 
 // Greedy first-fit in planned order. A part never exceeds maxBytes unless
 // it holds a single file that is itself larger than maxBytes; that file
-// gets a part of its own, flagged oversized. A total exactly equal to
-// maxBytes stays in one part.
+// gets a part of its own, flagged oversized. A file whose size is unknown
+// (null) is treated as a full part: it gets a part of its own, flagged
+// unknownSize, and never counts as 0. A total exactly equal to maxBytes
+// stays in one part.
 export function splitIntoParts(files, maxBytes = EXPORT_PART_MAX_BYTES) {
   const parts = [];
   let current = null;
   for (const f of files) {
-    const size = Number(f.bytes) || 0;
-    if (size > maxBytes) {
+    const size = knownSize(f.bytes);
+    if (size == null || size > maxBytes) {
       if (current && current.files.length) parts.push(current);
-      parts.push({ files: [f], bytes: size, oversized: true });
+      parts.push({ files: [f], bytes: size, oversized: size != null, unknownSize: size == null });
       current = null;
       continue;
     }
     if (!current || current.bytes + size > maxBytes) {
       if (current) parts.push(current);
-      current = { files: [], bytes: 0, oversized: false };
+      current = { files: [], bytes: 0, oversized: false, unknownSize: false };
     }
     current.files.push(f);
     current.bytes += size;
@@ -601,10 +615,16 @@ export function stripNeverExportColumns(table, rows) {
 
 export const MANIFEST_COLUMNS = ["zip_path", "bucket", "object_name", "source_table", "source_id", "source_column", "referenced_by", "record_date", "bytes", "sha256", "status", "part"];
 
+// Stops spreadsheet formula injection: text that a spreadsheet would
+// read as a formula (=, +, -, @, tab, CR) gets a leading apostrophe.
+// Used for every manifest cell and every workbook text cell.
+export function guardFormulaText(v) {
+  const s = v == null ? "" : String(v);
+  return /^[=+\-@\t\r]/.test(s) ? `'${s}` : s;
+}
+
 export function csvCell(v) {
-  let s = v == null ? "" : String(v);
-  // Stop spreadsheet formula injection from user-typed names.
-  if (/^[=+\-@\t\r]/.test(s)) s = `'${s}`;
+  const s = guardFormulaText(v);
   return /[",\n\r]/.test(s) ? `"${s.replace(/"/g, '""')}"` : s;
 }
 

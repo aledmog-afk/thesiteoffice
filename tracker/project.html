@@ -3,10 +3,10 @@
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
-<script src="js/theme-init.js?v=35b66b807a"></script>
+<script src="js/theme-init.js?v=a1f2adaa45"></script>
 <link rel="icon" type="image/svg+xml" href="favicon.svg">
 <title>Site – The Site Office</title>
-<link rel="stylesheet" href="css/app.css?v=35b66b807a">
+<link rel="stylesheet" href="css/app.css?v=a1f2adaa45">
 </head>
 <body>
 <div id="site-header"></div>
@@ -369,11 +369,46 @@
       </table>
     </div>
   </div>
+  <div class="card" id="exportCard" style="margin-top:2rem; display:none;">
+    <h3 class="card-heading" style="margin-bottom:0.4rem;">Export this site</h3>
+    <p class="hint" style="margin-bottom:0.8rem;">Download a copy of this site's records and files: a spreadsheet of the records, the original photos and documents, a manifest listing every file, and a README. Big sites come in parts of up to 150 MB, downloaded one after another. Every export is recorded in the audit log.</p>
+    <div id="exportErrorBox" class="error-box"></div>
+    <div id="exportForm">
+      <div class="field">
+        <label class="flex-row" style="gap:0.4rem;"><input type="radio" name="exportMode" value="everything" id="exportModeEverything" checked> Everything</label>
+        <label class="flex-row" style="gap:0.4rem;"><input type="radio" name="exportMode" value="choose" id="exportModeChoose"> Choose what to export</label>
+      </div>
+      <fieldset id="exportScopes" disabled style="border:0; padding:0 0 0 1.4rem; margin:0 0 0.6rem;">
+        <label class="flex-row" style="gap:0.4rem;"><input type="checkbox" data-export-scope="photos"> Photos</label>
+        <label class="flex-row" style="gap:0.4rem;"><input type="checkbox" data-export-scope="reports"> Reports (weekly, monthly, H&amp;S audits)</label>
+        <label class="flex-row" style="gap:0.4rem;"><input type="checkbox" data-export-scope="snags"> Snags</label>
+        <label class="flex-row" style="gap:0.4rem;"><input type="checkbox" data-export-scope="documents"> Documents &amp; drawings</label>
+        <label class="flex-row" style="gap:0.4rem;"><input type="checkbox" data-export-scope="records"> Site records (plots, quality gates, handovers, RFIs, inspections, actions and more)</label>
+      </fieldset>
+      <div class="field">
+        <label class="flex-row" style="gap:0.4rem; display:none;" id="exportCommercialWrap"><input type="checkbox" id="exportCommercial"> Include Dayworks &amp; Variations (commercial)</label>
+        <label class="flex-row" style="gap:0.4rem;"><input type="checkbox" id="exportSuperseded"> Include superseded document revisions and drawings</label>
+        <label class="flex-row" style="gap:0.4rem;"><input type="checkbox" id="exportOwnDiary"> Include my own site diary (only my entries)</label>
+      </div>
+      <div class="btn-row"><button type="button" class="btn btn-amber" id="exportStartBtn">Start export</button></div>
+    </div>
+    <div id="exportRun" style="display:none;">
+      <progress id="exportProgressBar" max="100" value="0" style="width:100%;"></progress>
+      <p class="hint" id="exportProgressText" aria-live="polite"></p>
+      <p class="hint" id="exportSummary"></p>
+      <div class="btn-row">
+        <button type="button" class="btn btn-amber" id="exportNextPartBtn" style="display:none;"></button>
+        <button type="button" class="btn btn-outline" id="exportCancelBtn">Cancel</button>
+        <button type="button" class="btn btn-outline" id="exportDoneBtn" style="display:none;">Done</button>
+      </div>
+    </div>
+  </div>
 </div>
 
 <script type="module">
-  import { supabase } from "./js/supabase-client.js?v=35b66b807a";
-  import { requireAuth, renderHeader, getParam, escapeHtml, formatDate, formatDateTime, showError, clearError, showSavedToast, RAG_LABEL, renderProgressBlock, geocodePostcode, generateMissingPlots, EXTERNAL_WORKS_TAG, BUILD_MILESTONES, externalWorksStale, externalWorksShareSet, externalWorksSuggestions, EXTERNAL_WORKS_STALE_DAYS, historyActorName, normalisedPackageShare, monthStartISO, getProjectControlSummary, getAttentionActions, getMemberEmailMap, CONTROL_LEVEL_BADGE, ACTION_PRIORITY_LABEL, ACTION_PRIORITY_BADGE, ACTION_STATUS_LABEL, ACTION_STATUS_BADGE, ACTION_DUE_LABEL, ACTION_DUE_BADGE, isFindingOutstanding, categoriseSnag, isSnagOutstanding, getProjectPlotReadiness, getMyCommercialRole, commercialCapabilities, getMyToolboxTalkRole, toolboxTalkCapabilities, getModuleRolesCatalog, getProjectModuleRoles, setProjectModuleRole, getCommercialOwnerAccessUserIds, getActiveProgramme, listProgrammeActivities, computeProgrammeComplete, countableProgrammeActivities, describeProgrammeActivityCounting, programmeCountingNote, siteUnitsSummaryFromCounts } from "./js/app.js?v=35b66b807a";
+  import { supabase } from "./js/supabase-client.js?v=a1f2adaa45";
+  import { prepareProjectExport, buildProjectExportPart, downloadExportBlob, describeExportProgress, exportProgressPercent, describeExportPlan, exportPartCount, isExportAbort } from "./js/project-export.js?v=a1f2adaa45";
+  import { requireAuth, renderHeader, getParam, escapeHtml, formatDate, formatDateTime, showError, clearError, showSavedToast, RAG_LABEL, renderProgressBlock, geocodePostcode, generateMissingPlots, EXTERNAL_WORKS_TAG, BUILD_MILESTONES, externalWorksStale, externalWorksShareSet, externalWorksSuggestions, EXTERNAL_WORKS_STALE_DAYS, historyActorName, normalisedPackageShare, monthStartISO, getProjectControlSummary, getAttentionActions, getMemberEmailMap, CONTROL_LEVEL_BADGE, ACTION_PRIORITY_LABEL, ACTION_PRIORITY_BADGE, ACTION_STATUS_LABEL, ACTION_STATUS_BADGE, ACTION_DUE_LABEL, ACTION_DUE_BADGE, isFindingOutstanding, categoriseSnag, isSnagOutstanding, getProjectPlotReadiness, getMyCommercialRole, commercialCapabilities, getMyToolboxTalkRole, toolboxTalkCapabilities, getModuleRolesCatalog, getProjectModuleRoles, setProjectModuleRole, getCommercialOwnerAccessUserIds, getActiveProgramme, listProgrammeActivities, computeProgrammeComplete, countableProgrammeActivities, describeProgrammeActivityCounting, programmeCountingNote, siteUnitsSummaryFromCounts } from "./js/app.js?v=a1f2adaa45";
 
   await requireAuth();
   const projectId = getParam("id");
@@ -1243,6 +1278,7 @@
     project = data;
     renderHeaderAndFacts();
     renderExternalWorksTile();
+    loadExportCard();
 
     if (myRole === "snagging") {
       document.getElementById("externalWorksCard").style.display = "none";
@@ -1333,6 +1369,178 @@
     muteTileIfEmpty("queriesTile", !(queries || []).length);
     muteTileIfEmpty("documentsTile", (documentsCount ?? 0) === 0);
   }
+
+  // ─── Export this site (PR 3 of 4) ───────────────────────────────
+  // Shown to the project owner and organisation admins only. That's a
+  // convenience: log_project_export() (v116) refuses anyone else before
+  // anything is fetched, and every read runs under the user's own RLS
+  // and storage policies. The Commercial box follows the same
+  // getMyCommercialRole()/can_view_commercial check as the Dayworks &
+  // Variations tile.
+  const exportCard = document.getElementById("exportCard");
+  const exportErrorBox = document.getElementById("exportErrorBox");
+  const exportForm = document.getElementById("exportForm");
+  const exportRun = document.getElementById("exportRun");
+  const exportProgressBar = document.getElementById("exportProgressBar");
+  const exportProgressText = document.getElementById("exportProgressText");
+  const exportSummary = document.getElementById("exportSummary");
+  const exportNextPartBtn = document.getElementById("exportNextPartBtn");
+  const exportCancelBtn = document.getElementById("exportCancelBtn");
+  const exportDoneBtn = document.getElementById("exportDoneBtn");
+  let exportCanSeeCommercial = false;
+  let exportController = null;
+  let exportPrepared = null;
+  let exportFailedCount = 0;
+
+  async function loadExportCard() {
+    try {
+      let allowed = myRole === "owner";
+      if (!allowed && project?.org_id) {
+        const { data } = await supabase.rpc("is_org_admin", { p_org_id: project.org_id });
+        allowed = data === true;
+      }
+      if (!allowed) return;
+      try {
+        exportCanSeeCommercial = commercialCapabilities(await getMyCommercialRole(projectId)).canView === true;
+      } catch {
+        exportCanSeeCommercial = false;
+      }
+      document.getElementById("exportCommercialWrap").style.display = exportCanSeeCommercial ? "" : "none";
+      exportCard.style.display = "block";
+    } catch {
+      // A failed check just leaves the card hidden.
+    }
+  }
+
+  document.querySelectorAll('input[name="exportMode"]').forEach((radio) => {
+    radio.addEventListener("change", () => {
+      document.getElementById("exportScopes").disabled = document.getElementById("exportModeEverything").checked;
+    });
+  });
+
+  // The raw choices on screen. prepareProjectExport() converts them with
+  // the planner, and only the converted options are sent to the database.
+  function exportChoices() {
+    const everything = document.getElementById("exportModeEverything").checked;
+    const choices = { everything };
+    if (!everything) {
+      document.querySelectorAll("[data-export-scope]").forEach((cb) => { choices[cb.dataset.exportScope] = cb.checked; });
+    }
+    choices.commercial = exportCanSeeCommercial && document.getElementById("exportCommercial").checked;
+    choices.include_superseded = document.getElementById("exportSuperseded").checked;
+    choices.include_own_diary = document.getElementById("exportOwnDiary").checked;
+    return choices;
+  }
+
+  function renderExportProgress(p) {
+    exportProgressText.textContent = describeExportProgress(p);
+    const pct = exportProgressPercent(p);
+    if (pct === null) exportProgressBar.removeAttribute("value");
+    else exportProgressBar.value = pct;
+  }
+
+  function showExportForm() {
+    exportForm.style.display = "";
+    exportRun.style.display = "none";
+    exportNextPartBtn.style.display = "none";
+    exportDoneBtn.style.display = "none";
+    exportCancelBtn.style.display = "";
+  }
+
+  function endExport() {
+    exportPrepared = null;
+    exportController = null;
+  }
+
+  async function runExportPart(partNumber) {
+    const controller = exportController;
+    exportNextPartBtn.style.display = "none";
+    exportCancelBtn.style.display = "";
+    const result = await buildProjectExportPart(exportPrepared, partNumber, { supabase, signal: controller.signal, onProgress: renderExportProgress });
+    if (controller.signal.aborted || controller !== exportController) return;
+    downloadExportBlob(document, result.blob, result.filename);
+    exportFailedCount += result.failed.length;
+    const parts = exportPartCount(exportPrepared.plan);
+    const failedNote = exportFailedCount ? ` ${exportFailedCount} file${exportFailedCount === 1 ? "" : "s"} couldn't be downloaded and ${exportFailedCount === 1 ? "is" : "are"} listed as missing in manifest.csv.` : "";
+    if (partNumber < parts) {
+      exportProgressText.textContent = `Part ${partNumber} of ${parts} downloaded.${failedNote}`;
+      exportNextPartBtn.textContent = `Download part ${partNumber + 1} of ${parts}`;
+      exportNextPartBtn.dataset.part = String(partNumber + 1);
+      exportNextPartBtn.style.display = "";
+    } else {
+      exportProgressText.textContent = `Export complete: ${parts} part${parts === 1 ? "" : "s"} downloaded.${failedNote}`;
+      exportProgressBar.value = 100;
+      exportCancelBtn.style.display = "none";
+      exportDoneBtn.style.display = "";
+      endExport();
+    }
+  }
+
+  function handleExportError(err, controller) {
+    if (isExportAbort(err, controller?.signal)) return; // Cancel already reset the screen
+    if (controller !== exportController) return;
+    endExport();
+    showExportForm();
+    showError(exportErrorBox, err);
+  }
+
+  document.getElementById("exportStartBtn").addEventListener("click", async () => {
+    clearError(exportErrorBox);
+    const controller = new AbortController();
+    exportController = controller;
+    exportFailedCount = 0;
+    exportForm.style.display = "none";
+    exportRun.style.display = "";
+    exportSummary.textContent = "";
+    exportProgressText.textContent = "Starting…";
+    exportProgressBar.removeAttribute("value");
+    try {
+      const { data: { user } } = await supabase.auth.getUser();
+      exportPrepared = await prepareProjectExport({
+        supabase,
+        projectId,
+        project,
+        exporter: { id: user.id, email: user.email },
+        options: exportChoices(),
+        canSeeCommercial: exportCanSeeCommercial,
+        signal: controller.signal,
+        onProgress: renderExportProgress,
+      });
+      if (controller.signal.aborted) return;
+      exportSummary.textContent = describeExportPlan(exportPrepared.plan);
+      await runExportPart(1);
+    } catch (err) {
+      handleExportError(err, controller);
+    }
+  });
+
+  exportNextPartBtn.addEventListener("click", async () => {
+    const controller = exportController;
+    if (!controller || !exportPrepared) return;
+    try {
+      await runExportPart(Number(exportNextPartBtn.dataset.part));
+    } catch (err) {
+      handleExportError(err, controller);
+    }
+  });
+
+  // Cancel stops further downloads and zip building at once and drops
+  // everything gathered so far so the browser can free the memory.
+  exportCancelBtn.addEventListener("click", () => {
+    if (exportController) exportController.abort();
+    endExport();
+    showExportForm();
+    exportErrorBox.textContent = "";
+    exportSummary.textContent = "";
+    exportProgressText.textContent = "";
+    showSavedToast("Export cancelled. Nothing more will be downloaded.");
+  });
+
+  exportDoneBtn.addEventListener("click", () => {
+    showExportForm();
+    exportSummary.textContent = "";
+    exportProgressText.textContent = "";
+  });
 
   function muteTileIfEmpty(tileId, isEmpty) {
     document.getElementById(tileId)?.classList.toggle("tile-empty", Boolean(isEmpty));
