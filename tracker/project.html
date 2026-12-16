@@ -1395,7 +1395,10 @@
   async function loadExportCard() {
     try {
       let allowed = myRole === "owner";
-      if (!allowed && project?.org_id) {
+      // An org admin sees it only if they're also a member of this project:
+      // without membership, RLS and storage give them an almost empty export.
+      const isProjectMember = myRole === "owner" || myRole === "collaborator" || myRole === "snagging";
+      if (!allowed && isProjectMember && project?.org_id) {
         const { data } = await supabase.rpc("is_org_admin", { p_org_id: project.org_id });
         allowed = data === true;
       }

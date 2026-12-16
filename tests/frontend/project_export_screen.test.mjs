@@ -188,10 +188,26 @@ test("export card: shown to the project owner", async () => {
   assert.equal($(document, "exportCard").style.display, "block");
 });
 
-test("export card: shown to an organisation admin who isn't the owner", async () => {
+test("export card: shown to an organisation admin who is a project member (collaborator)", async () => {
   const { document, calls } = await runProjectPage({ role: "collaborator", isAdmin: true });
   assert.equal($(document, "exportCard").style.display, "block");
   assert.equal(JSON.stringify(calls.rpc.find((c) => c.name === "is_org_admin").args), JSON.stringify({ p_org_id: "o1" }));
+});
+
+test("export card: shown to an organisation admin who is a snagging-only member", async () => {
+  const { document } = await runProjectPage({ role: "snagging", isAdmin: true });
+  assert.equal($(document, "exportCard").style.display, "block");
+});
+
+test("export card: hidden from an organisation admin who isn't a member of the project", async () => {
+  // get_my_role() returns null when the user has no project_members row.
+  const { document } = await runProjectPage({ role: null, isAdmin: true });
+  assert.equal($(document, "exportCard").style.display, "none");
+});
+
+test("export card: hidden for a non-member with an unexpected role value", async () => {
+  const { document } = await runProjectPage({ role: "viewer", isAdmin: true });
+  assert.equal($(document, "exportCard").style.display, "none");
 });
 
 test("export card: hidden from a collaborator who isn't an org admin", async () => {
