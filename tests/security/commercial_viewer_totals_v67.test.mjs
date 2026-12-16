@@ -191,6 +191,10 @@ const REVIEWED_FUNCTIONS = [
   "get_commercial_approval_request(text)",
   "get_commercial_event_view(uuid)",
   "list_commercial_variation_facts(uuid)",
+  // v116: writes one EXPORT row to audit_log for a project owner or org
+  // admin; reads no price data. Behaviour tested in
+  // tests/security/v116_project_export_audit.test.mjs.
+  "log_project_export(uuid,jsonb)",
   "reject_commercial_approval_request(text,text,text)",
   "request_commercial_approval(uuid,text,text,text,integer)",
   "resolve_commercial_approval_evidence(text,uuid)",
