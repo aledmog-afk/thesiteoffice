@@ -3,10 +3,10 @@
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
-<script src="js/theme-init.js?v=a1f2adaa45"></script>
+<script src="js/theme-init.js?v=742802f6ca"></script>
 <link rel="icon" type="image/svg+xml" href="favicon.svg">
 <title>My Diary – The Site Office</title>
-<link rel="stylesheet" href="css/app.css?v=a1f2adaa45">
+<link rel="stylesheet" href="css/app.css?v=742802f6ca">
 </head>
 <body>
 <div id="site-header"></div>
@@ -59,8 +59,8 @@
 </div>
 
 <script type="module">
-  import { supabase } from "./js/supabase-client.js?v=a1f2adaa45";
-  import { requireAuth, renderHeader, escapeHtml, formatDate, showError, clearError, wireRowMenus, getMyDiaryEntries, createDiaryEntry, updateDiaryEntry, deleteDiaryEntry, uploadPhoto, compressImage, getSitePhotoUrls, getActionsForDiaryEntry, createAction } from "./js/app.js?v=a1f2adaa45";
+  import { supabase } from "./js/supabase-client.js?v=742802f6ca";
+  import { requireAuth, renderHeader, escapeHtml, formatDate, showError, clearError, wireRowMenus, getMyDiaryEntries, createDiaryEntry, updateDiaryEntry, deleteDiaryEntry, uploadPhoto, compressImage, getSitePhotoUrls, getActionsForDiaryEntry, createAction } from "./js/app.js?v=742802f6ca";
 
   const me = await requireAuth();
   renderHeader([{ label: "Dashboard", href: "dashboard.html" }, { label: "My Diary" }]);
