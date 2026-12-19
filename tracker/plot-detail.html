@@ -107,6 +107,38 @@
     </div>
   </div>
 
+  <h3 class="display-font" style="font-size:1.1rem; margin-bottom:1rem;">Plot Photos</h3>
+  <div class="card" id="plotPhotosCard" style="margin-bottom:2.5rem;">
+    <p class="hint" style="margin-bottom:0.6rem;">Photos uploaded directly here, plus weekly report, snag and inspection photos already tagged to this plot — newest first.</p>
+    <div id="plotPhotosUploadWrap" style="display:none; margin-bottom:1rem; padding-bottom:1rem; border-bottom:1px solid var(--rule);">
+      <div id="plotPhotosHandoverWarning" class="hint" style="display:none; color:var(--red); font-weight:600; margin-bottom:0.6rem;"></div>
+      <div class="form-grid" style="align-items:end;">
+        <div class="field">
+          <label for="plotPhotoStage">Stage</label>
+          <select id="plotPhotoStage">
+            <option value="build">During build</option>
+            <option value="handover">Handover (before occupation)</option>
+          </select>
+        </div>
+        <div class="field">
+          <label for="plotPhotoTakenOn">Taken on</label>
+          <input type="date" id="plotPhotoTakenOn">
+        </div>
+        <div class="field" style="grid-column:1 / -1;">
+          <label for="plotPhotoCaption">Caption (optional)</label>
+          <input type="text" id="plotPhotoCaption" maxlength="300">
+        </div>
+        <div class="field" style="grid-column:1 / -1;">
+          <label for="plotPhotoFileInput">Add photo(s)</label>
+          <input type="file" id="plotPhotoFileInput" accept="image/*" multiple>
+        </div>
+      </div>
+      <div id="plotPhotoUploadStatus" style="margin-top:0.5rem;"></div>
+    </div>
+    <div id="plotPhotosFilterWrap" class="btn-row" style="display:none; margin-bottom:0.8rem;"></div>
+    <div id="plotPhotosTimeline">Loading…</div>
+  </div>
+
   <h3 class="display-font" style="font-size:1.1rem; margin-bottom:1rem;">Linked Items</h3>
   <div class="card" style="margin-bottom:2.5rem;">
     <div class="hint" style="margin-bottom:0.6rem;">Actions, Inspection Findings and Snags already tied to this plot — nothing to search for separately.</div>
@@ -352,6 +384,255 @@
       wrap.innerHTML = `<div class="error-box" style="display:block;">Couldn't load linked items: ${escapeHtml(err.message || String(err))}</div>`;
     }
   }
+
+  // ─── Plot Photos (Plot Photos PR 3 of 5) ─────────────────────────
+  // Direct uploads (editors only — RLS on plot_photos enforces this
+  // too, this UI just hides the controls) merged with three read-only
+  // sources, each still filtered by its own RLS: weekly report photos
+  // whose own plot_id matches (never matched by plot_area text — see
+  // the plot picker from Plot Photos PR 2, which this depends on),
+  // snag photos reached via EITHER snag_items.plot_id OR snag_lists.
+  // plot_id (deduped — on live, most snag photos inherit their plot
+  // from the LIST, not the item, exactly like loadLinkedItems() above
+  // already has to handle), and inspection finding photos reached via
+  // EITHER the photo's own plot_id OR its finding's plot_id (deduped).
+  // Monthly report photos are deliberately never shown a second time
+  // here — they're a verbatim copy of the weekly report photo already
+  // listed, not a distinct source.
+  let plotPhotoEntries = [];
+  let plotPhotoFilter = "all";
+  let isPlotPhotosEditor = false;
+  const PLOT_PHOTO_STAGE_LABEL = { build: "During build", handover: "Handover" };
+  const PLOT_PHOTO_FILTERS = [["all", "All"], ["direct", "Direct"], ["weekly", "Weekly Report"], ["snag", "Snags"], ["inspection", "Inspections"]];
+
+  function todayISO() { return new Date().toISOString().slice(0, 10); }
+
+  function plotPhotoCardHtml(entry) {
+    const deleteBtn = entry.source === "direct" && isPlotPhotosEditor
+      ? `<button type="button" class="remove" data-delete-plot-photo="${entry.photoId}" title="Delete photo" aria-label="Delete photo">&times;</button>`
+      : "";
+    return `
+      <div class="photo-card" data-plot-photo-entry="${entry.id}">
+        <a data-site-photo-href="${escapeHtml(entry.path || "")}" target="_blank" rel="noopener">
+          <img data-site-photo-src="${escapeHtml(entry.path || "")}" alt="">
+        </a>
+        ${deleteBtn}
+        <div class="photo-card-body">
+          <div class="photo-card-tag">${escapeHtml(entry.badge)}</div>
+          ${entry.link ? `<a href="${entry.link}" class="hint">${escapeHtml(entry.linkLabel || "")}</a>` : ""}
+          ${entry.dateLabel ? `<div class="photo-card-category">${escapeHtml(entry.dateLabel)}</div>` : ""}
+          ${entry.caption ? `<p class="photo-card-caption">${escapeHtml(entry.caption)}</p>` : ""}
+        </div>
+      </div>
+    `;
+  }
+
+  function renderPlotPhotosTimeline() {
+    const wrap = document.getElementById("plotPhotosTimeline");
+    const filtered = plotPhotoFilter === "all" ? plotPhotoEntries : plotPhotoEntries.filter((e) => e.source === plotPhotoFilter);
+    if (!filtered.length) {
+      wrap.innerHTML = `<div class="hint">No photos ${plotPhotoFilter === "all" ? "yet for this plot." : "in this filter."}</div>`;
+      return;
+    }
+    wrap.innerHTML = `<div class="photo-gallery">${filtered.map(plotPhotoCardHtml).join("")}</div>`;
+    fillSitePhotoImages(wrap);
+    wrap.querySelectorAll("[data-delete-plot-photo]").forEach((btn) => {
+      btn.addEventListener("click", async () => {
+        if (!confirm("Delete this photo? This cannot be undone.")) return;
+        const { error } = await supabase.from("plot_photos").delete().eq("id", btn.dataset.deletePlotPhoto);
+        if (error) { alert("Couldn't delete that photo: " + error.message); return; }
+        await loadPlotPhotosTimeline();
+      });
+    });
+  }
+
+  function renderPlotPhotosFilter() {
+    const wrap = document.getElementById("plotPhotosFilterWrap");
+    if (!plotPhotoEntries.length) { wrap.style.display = "none"; wrap.innerHTML = ""; return; }
+    const counts = { all: plotPhotoEntries.length };
+    for (const e of plotPhotoEntries) counts[e.source] = (counts[e.source] || 0) + 1;
+    wrap.style.display = "flex";
+    wrap.innerHTML = PLOT_PHOTO_FILTERS.map(([key, label]) => `<button type="button" class="btn btn-outline btn-sm" data-photo-filter="${key}">${label} (${counts[key] || 0})</button>`).join("");
+    wrap.querySelectorAll("[data-photo-filter]").forEach((btn) => {
+      btn.classList.toggle("btn-amber", btn.dataset.photoFilter === plotPhotoFilter);
+      btn.addEventListener("click", () => {
+        plotPhotoFilter = btn.dataset.photoFilter;
+        renderPlotPhotosFilter();
+        renderPlotPhotosTimeline();
+      });
+    });
+  }
+
+  async function loadPlotPhotosTimeline() {
+    const wrap = document.getElementById("plotPhotosTimeline");
+    try {
+      const [
+        { data: directPhotos },
+        { data: weeklyReports },
+        { data: snagItemsDirect },
+        { data: snagList },
+        { data: findingPhotosDirect },
+        { data: findingsForPlot },
+      ] = await Promise.all([
+        supabase.from("plot_photos").select("*").eq("plot_id", plotId),
+        supabase.from("weekly_reports").select("id, week_starting, week_ending, photos").eq("project_id", plot.project_id),
+        supabase.from("snag_items").select("id, description, snag_list_id, photo_url, created_at").eq("plot_id", plotId),
+        supabase.from("snag_lists").select("id").eq("plot_id", plotId).maybeSingle(),
+        supabase.from("inspection_finding_photos").select("*").eq("plot_id", plotId),
+        supabase.from("inspection_findings").select("id, title, inspection_id").eq("plot_id", plotId),
+      ]);
+
+      const { data: snagItemsByList } = snagList?.id
+        ? await supabase.from("snag_items").select("id, description, snag_list_id, photo_url, created_at").eq("snag_list_id", snagList.id)
+        : { data: [] };
+      const snagsById = new Map();
+      for (const s of [...(snagItemsByList || []), ...(snagItemsDirect || [])]) snagsById.set(s.id, s);
+      const snagIds = [...snagsById.keys()];
+      const { data: snagPhotos } = snagIds.length
+        ? await supabase.from("snag_photos").select("id, snag_id, kind, photo_url, created_at").in("snag_id", snagIds)
+        : { data: [] };
+
+      const findingsById = new Map((findingsForPlot || []).map((f) => [f.id, f]));
+      const { data: findingPhotosViaFinding } = findingsById.size
+        ? await supabase.from("inspection_finding_photos").select("*").in("finding_id", [...findingsById.keys()])
+        : { data: [] };
+      const findingPhotosById = new Map();
+      for (const p of [...(findingPhotosDirect || []), ...(findingPhotosViaFinding || [])]) findingPhotosById.set(p.id, p);
+      const neededFindingIds = [...new Set([...findingPhotosById.values()].map((p) => p.finding_id))].filter((id) => !findingsById.has(id));
+      if (neededFindingIds.length) {
+        const { data: extraFindings } = await supabase.from("inspection_findings").select("id, title, inspection_id").in("id", neededFindingIds);
+        for (const f of extraFindings || []) findingsById.set(f.id, f);
+      }
+
+      const entries = [];
+
+      for (const p of directPhotos || []) {
+        entries.push({
+          id: `direct-${p.id}`, photoId: p.id, source: "direct", path: p.path,
+          badge: `Direct · ${PLOT_PHOTO_STAGE_LABEL[p.stage] || "During build"}`,
+          caption: p.caption || "",
+          dateLabel: p.taken_on ? formatDate(p.taken_on) : "",
+          sortKey: p.created_at || "",
+        });
+      }
+
+      for (const report of weeklyReports || []) {
+        for (const photo of (Array.isArray(report.photos) ? report.photos : [])) {
+          if (!photo || !photo.plot_id || photo.plot_id !== plotId) continue;
+          entries.push({
+            id: `weekly-${report.id}-${photo.id || entries.length}`, source: "weekly", path: photo.url,
+            badge: "Weekly report",
+            caption: photo.caption || "",
+            link: `weekly-report-view.html?id=${report.id}`,
+            linkLabel: `Week ending ${formatDate(report.week_ending)}`,
+            sortKey: `${report.week_ending}T23:59:59Z`,
+          });
+        }
+      }
+
+      for (const sp of snagPhotos || []) {
+        const snag = snagsById.get(sp.snag_id);
+        entries.push({
+          id: `snag-${sp.id}`, source: "snag", path: sp.photo_url,
+          badge: `Snag${sp.kind ? ` · ${sp.kind === "completion" ? "Completion" : "Problem"}` : ""}`,
+          caption: snag?.description || "",
+          link: snag ? `snag-list-edit.html?id=${snag.snag_list_id}` : null,
+          linkLabel: snag ? "View snag" : "",
+          dateLabel: sp.created_at ? formatDateTime(sp.created_at) : "",
+          sortKey: sp.created_at || "",
+        });
+      }
+
+      // Legacy single photo_url column on snag_items itself (pre-v52,
+      // before the dedicated snag_photos table existed) — on live, 126
+      // plot-linked snags have this set and 120 of those have no
+      // snag_photos row at all, so skipping it would silently drop most
+      // of a plot's snag photo history. Deduped against snag_photos by
+      // exact path/URL match, never shown twice for the same photo.
+      const snagPhotoUrls = new Set((snagPhotos || []).map((sp) => sp.photo_url));
+      for (const s of snagsById.values()) {
+        if (!s.photo_url || snagPhotoUrls.has(s.photo_url)) continue;
+        entries.push({
+          id: `snag-legacy-${s.id}`, source: "snag", path: s.photo_url,
+          badge: "Snag",
+          caption: s.description || "",
+          link: `snag-list-edit.html?id=${s.snag_list_id}`,
+          linkLabel: "View snag",
+          dateLabel: s.created_at ? formatDateTime(s.created_at) : "",
+          sortKey: s.created_at || "",
+        });
+      }
+
+      for (const fp of findingPhotosById.values()) {
+        const finding = findingsById.get(fp.finding_id);
+        entries.push({
+          id: `inspection-${fp.id}`, source: "inspection", path: fp.photo_url,
+          badge: "Inspection",
+          caption: fp.description || "",
+          link: finding ? `inspection-detail.html?id=${finding.inspection_id}` : null,
+          linkLabel: finding ? (finding.title || "View finding") : "",
+          dateLabel: fp.created_at ? formatDateTime(fp.created_at) : "",
+          sortKey: fp.created_at || "",
+        });
+      }
+
+      entries.sort((a, b) => (b.sortKey || "").localeCompare(a.sortKey || ""));
+      plotPhotoEntries = entries;
+      renderPlotPhotosFilter();
+      renderPlotPhotosTimeline();
+    } catch (err) {
+      wrap.innerHTML = `<div class="error-box" style="display:block;">Couldn't load plot photos: ${escapeHtml(err.message || String(err))}</div>`;
+    }
+  }
+
+  function renderPlotPhotosUploadUI() {
+    const wrap = document.getElementById("plotPhotosUploadWrap");
+    if (!isPlotPhotosEditor) { wrap.style.display = "none"; return; }
+    wrap.style.display = "block";
+    document.getElementById("plotPhotoTakenOn").value = todayISO();
+    const warn = document.getElementById("plotPhotosHandoverWarning");
+    if (plot.handed_over_at) {
+      warn.style.display = "block";
+      warn.textContent = `This plot was marked as handed over on ${formatDate(plot.handed_over_at.slice(0, 10))} — don't upload photos taken inside the occupied home after practical completion.`;
+    } else {
+      warn.style.display = "none";
+      warn.textContent = "";
+    }
+  }
+
+  document.getElementById("plotPhotoFileInput").addEventListener("change", async () => {
+    const input = document.getElementById("plotPhotoFileInput");
+    const files = Array.from(input.files);
+    if (!files.length) return;
+    const stage = document.getElementById("plotPhotoStage").value === "handover" ? "handover" : "build";
+    const caption = document.getElementById("plotPhotoCaption").value.trim() || null;
+    const takenOn = document.getElementById("plotPhotoTakenOn").value || todayISO();
+    const statusEl = document.getElementById("plotPhotoUploadStatus");
+    input.disabled = true;
+    const results = [];
+    for (const file of files) {
+      statusEl.innerHTML = `<div class="hint">Uploading ${escapeHtml(file.name)}…</div>`;
+      let path = null;
+      try {
+        path = await uploadImage(file, `${plot.project_id}/plot-photos/${plotId}`);
+        const { error } = await supabase.from("plot_photos").insert({
+          project_id: plot.project_id, plot_id: plotId, bucket: "site-photos", path, caption, taken_on: takenOn, stage,
+        });
+        if (error) throw error;
+        results.push({ name: file.name, ok: true });
+      } catch (err) {
+        if (path) {
+          try { await supabase.storage.from("site-photos").remove([path]); } catch {}
+        }
+        results.push({ name: file.name, ok: false, message: err.message || String(err) });
+      }
+    }
+    statusEl.innerHTML = results.map((r) => `<div class="${r.ok ? "hint" : "error-box"}" ${r.ok ? "" : 'style="display:block;"'}>${escapeHtml(r.name)}: ${r.ok ? "Uploaded" : "Failed — " + escapeHtml(r.message)}</div>`).join("");
+    input.disabled = false;
+    input.value = "";
+    document.getElementById("plotPhotoCaption").value = "";
+    await loadPlotPhotosTimeline();
+  });
 
   // ─── Quality Gates ──────────────────────────────────────────────
   const gateStatusBadge = { not_started: "badge-grey", in_progress: "badge-blue", under_review: "badge-amber", approved: "badge-green", not_applicable: "badge-grey" };
@@ -1126,6 +1407,14 @@
     loadPlotControl();
     loadLinkedItems();
     loadHandover();
+
+    let role = null;
+    try {
+      ({ data: role } = await supabase.rpc("get_my_role", { p_project_id: plot.project_id }));
+    } catch {}
+    isPlotPhotosEditor = role === "owner" || role === "collaborator";
+    renderPlotPhotosUploadUI();
+    loadPlotPhotosTimeline();
   }
 
   init();
