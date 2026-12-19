@@ -206,17 +206,25 @@
     return `<a class="btn btn-outline btn-sm" style="align-self:flex-start;" href="rfi-detail.html?${params.toString()}">Raise RFI</a>`;
   }
 
-  function photoGallerySection(photos, projectId, reportId, rfiLinksByPhotoId, plotIdByName) {
+  function photoGallerySection(photos, projectId, reportId, rfiLinksByPhotoId, plotIdByName, plotNumberById) {
     const list = Array.isArray(photos) ? photos : [];
     if (!list.length) return "";
     return `<div class="doc-section">
       <h3>Site Photos</h3>
       <div class="photo-gallery">
-        ${list.map((p) => `
+        ${list.map((p) => {
+          // plot_area (freetext) always wins when present — it's the
+          // one the user actually typed, which can genuinely differ
+          // from the linked plot's own number (e.g. "Crane base" with
+          // no plot_id at all, or a multi-plot tag alongside one). Only
+          // when there's no plot_area at all does the linked plot's own
+          // number stand in as the label, never both at once.
+          const plotLabel = p.plot_area || (p.plot_id ? plotNumberById.get(p.plot_id) : null);
+          return `
           <div class="photo-card">
             <img data-site-photo-src="${escapeHtml(p.url || "")}" alt="">
             <div class="photo-card-body">
-              ${p.plot_area ? `<div class="photo-card-tag">${escapeHtml(p.plot_area)}</div>` : ""}
+              ${plotLabel ? `<div class="photo-card-tag">${escapeHtml(plotLabel)}</div>` : ""}
               ${p.category ? `<div class="photo-card-category">${escapeHtml(p.category)}</div>` : ""}
               ${p.compliance_status ? `<span class="badge ${PHOTO_COMPLIANCE_BADGE[p.compliance_status] || "badge-grey"}" style="align-self:flex-start;">${escapeHtml(p.compliance_status)}</span>` : ""}
               ${p.caption ? `<p class="photo-card-caption">${escapeHtml(p.caption)}</p>` : ""}
@@ -224,7 +232,8 @@
               ${rfiActionHtml(p, projectId, reportId, rfiLinksByPhotoId, plotIdByName)}
             </div>
           </div>
-        `).join("")}
+        `;
+        }).join("")}
       </div>
     </div>`;
   }
@@ -484,6 +493,7 @@
     // rendering the rest of the report.
     let rfiLinksByPhotoId = {};
     let plotIdByName = new Map();
+    let plotNumberById = new Map();
     try {
       const [links, { data: plots }] = await Promise.all([
         getRfiLinksForWeeklyReport(r.id),
@@ -491,6 +501,7 @@
       ]);
       rfiLinksByPhotoId = links;
       plotIdByName = new Map((plots || []).map((p) => [normalisePlotToken(p.plot_number), p.id]));
+      plotNumberById = new Map((plots || []).map((p) => [p.id, p.plot_number]));
     } catch { /* best-effort, see above */ }
 
     document.getElementById("doc").innerHTML = `
@@ -539,7 +550,7 @@
       ${itemSection("Plan for Next Week", r.next_week_items, r.next_week_plan)}
       ${section("Other Comments", r.other_comments || r.deliveries_materials)}
 
-      ${photoGallerySection(photos, r.project_id, r.id, rfiLinksByPhotoId, plotIdByName)}
+      ${photoGallerySection(photos, r.project_id, r.id, rfiLinksByPhotoId, plotIdByName, plotNumberById)}
     `;
     // Photos are stored as raw site-photos keys: sign them before they
     // get a src at all (never a raw key, "Image unavailable" on failure).

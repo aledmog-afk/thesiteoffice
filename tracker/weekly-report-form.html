@@ -523,6 +523,13 @@
   // match, so "Plot 1" and "1" resolve to the same plot regardless of
   // exactly how it was typed.
   const plotIdByName = new Map((plotsForTagging || []).map((p) => [normalisePlotToken(p.plot_number), p.id]));
+  // Plot Photos PR 2: the plot picker on each photo card — a real
+  // plot_id a photo can be linked to, entirely separate from the
+  // freetext Plot/Area tag above (never auto-derived from it: Phase
+  // 1/2/3 must never be matched to plots 1-3). Same ordering as
+  // plotOptions above, blocks/External Works excluded since
+  // plot_photos.plot_id only ever references a real plot.
+  const plotsForPhotoPicker = [...(plotsForTagging || [])].sort((a, b) => comparePlotNumbers(a.plot_number, b.plot_number));
   document.getElementById("plotAreaSuggestions").innerHTML = plotOptions.map((p) => `<option value="${escapeHtml(p)}">`).join("");
   document.getElementById("tradeSuggestions").innerHTML = ["Bricklayers", "Carpenters", "Plumbers", "Electricians", "Groundworkers", "Roofers", "Scaffolders", "Painters & Decorators", "Plasterers"].map((t) => `<option value="${escapeHtml(t)}">`).join("");
   document.getElementById("riskOwnerSuggestions").innerHTML = RISK_OWNER_SUGGESTIONS.map((o) => `<option value="${escapeHtml(o)}">`).join("");
@@ -1091,7 +1098,13 @@
         <img data-site-photo-src="${escapeHtml(p.url || "")}" alt="${escapeHtml(p.caption) || ""}">
         <button type="button" class="remove" data-i="${i}">✕</button>
         <div class="photo-card-fields">
-          <input type="text" class="pc-plot" data-i="${i}" list="plotAreaSuggestions" placeholder="Plot / Area (e.g. Plots 20–22)" value="${escapeHtml(p.plot_area)}">
+          <div style="display:flex; gap:0.4rem;">
+            <input type="text" class="pc-plot" data-i="${i}" list="plotAreaSuggestions" placeholder="Plot / Area (e.g. Plots 20–22)" value="${escapeHtml(p.plot_area)}" style="flex:1;">
+            <select class="pc-plot-id" data-i="${i}" style="flex:1;">
+              <option value="">General / not plot-specific</option>
+              ${plotsForPhotoPicker.map((pl) => `<option value="${pl.id}" ${p.plot_id === pl.id ? "selected" : ""}>${escapeHtml(pl.plot_number)}</option>`).join("")}
+            </select>
+          </div>
           <input type="text" class="pc-category" data-i="${i}" placeholder="Inspection Category / Element" value="${escapeHtml(p.category)}">
           <select class="pc-status" data-i="${i}">
             <option value="">Compliance status…</option>
@@ -1115,6 +1128,7 @@
       });
     });
     photoGallery.querySelectorAll(".pc-plot").forEach((el) => el.addEventListener("change", () => { photos[Number(el.dataset.i)].plot_area = el.value.trim(); }));
+    photoGallery.querySelectorAll(".pc-plot-id").forEach((el) => el.addEventListener("change", () => { photos[Number(el.dataset.i)].plot_id = el.value || null; }));
     photoGallery.querySelectorAll(".pc-category").forEach((el) => el.addEventListener("change", () => { photos[Number(el.dataset.i)].category = el.value.trim(); }));
     photoGallery.querySelectorAll(".pc-status").forEach((el) => el.addEventListener("change", () => { photos[Number(el.dataset.i)].compliance_status = el.value; }));
     photoGallery.querySelectorAll(".pc-caption").forEach((el) => el.addEventListener("change", () => { photos[Number(el.dataset.i)].caption = el.value.trim(); }));
@@ -1143,7 +1157,7 @@
         // Save to Device can later offer that exact original, never a
         // second upload and never the compressed copy.
         const url = await uploadImage(file, `${projectId}/reports`);
-        const photo = { url, plot_area: "", category: "", compliance_status: "", caption: "", snag_item_id: null, snag_list_id: null };
+        const photo = { url, plot_area: "", plot_id: null, category: "", compliance_status: "", caption: "", snag_item_id: null, snag_list_id: null };
         photoDeviceState.set(photo, { file, status: null });
         photos.push(photo);
       }
@@ -1234,6 +1248,7 @@
       id: p.id || null, // stable photo id (RFI-1) — undefined/absent for a photo saved before that migration, until this report's next editable save re-normalises it
       url: p.url,
       plot_area: p.plot_area || "",
+      plot_id: p.plot_id || null,
       category: p.category || "",
       compliance_status: p.compliance_status || "",
       caption: p.caption || "",
