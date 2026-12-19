@@ -476,14 +476,14 @@
       ] = await Promise.all([
         supabase.from("plot_photos").select("*").eq("plot_id", plotId),
         supabase.from("weekly_reports").select("id, week_starting, week_ending, photos").eq("project_id", plot.project_id),
-        supabase.from("snag_items").select("id, description, snag_list_id").eq("plot_id", plotId),
+        supabase.from("snag_items").select("id, description, snag_list_id, photo_url, created_at").eq("plot_id", plotId),
         supabase.from("snag_lists").select("id").eq("plot_id", plotId).maybeSingle(),
         supabase.from("inspection_finding_photos").select("*").eq("plot_id", plotId),
         supabase.from("inspection_findings").select("id, title, inspection_id").eq("plot_id", plotId),
       ]);
 
       const { data: snagItemsByList } = snagList?.id
-        ? await supabase.from("snag_items").select("id, description, snag_list_id").eq("snag_list_id", snagList.id)
+        ? await supabase.from("snag_items").select("id, description, snag_list_id, photo_url, created_at").eq("snag_list_id", snagList.id)
         : { data: [] };
       const snagsById = new Map();
       for (const s of [...(snagItemsByList || []), ...(snagItemsDirect || [])]) snagsById.set(s.id, s);
@@ -509,7 +509,7 @@
       for (const p of directPhotos || []) {
         entries.push({
           id: `direct-${p.id}`, photoId: p.id, source: "direct", path: p.path,
-          badge: `Direct · ${PLOT_PHOTO_STAGE_LABEL[p.stage] || p.stage}`,
+          badge: `Direct · ${PLOT_PHOTO_STAGE_LABEL[p.stage] || "During build"}`,
           caption: p.caption || "",
           dateLabel: p.taken_on ? formatDate(p.taken_on) : "",
           sortKey: p.created_at || "",
@@ -540,6 +540,26 @@
           linkLabel: snag ? "View snag" : "",
           dateLabel: sp.created_at ? formatDateTime(sp.created_at) : "",
           sortKey: sp.created_at || "",
+        });
+      }
+
+      // Legacy single photo_url column on snag_items itself (pre-v52,
+      // before the dedicated snag_photos table existed) — on live, 126
+      // plot-linked snags have this set and 120 of those have no
+      // snag_photos row at all, so skipping it would silently drop most
+      // of a plot's snag photo history. Deduped against snag_photos by
+      // exact path/URL match, never shown twice for the same photo.
+      const snagPhotoUrls = new Set((snagPhotos || []).map((sp) => sp.photo_url));
+      for (const s of snagsById.values()) {
+        if (!s.photo_url || snagPhotoUrls.has(s.photo_url)) continue;
+        entries.push({
+          id: `snag-legacy-${s.id}`, source: "snag", path: s.photo_url,
+          badge: "Snag",
+          caption: s.description || "",
+          link: `snag-list-edit.html?id=${s.snag_list_id}`,
+          linkLabel: "View snag",
+          dateLabel: s.created_at ? formatDateTime(s.created_at) : "",
+          sortKey: s.created_at || "",
         });
       }
 

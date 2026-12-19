@@ -441,6 +441,55 @@ test("plot-detail.html: a snag reachable via BOTH its own plot_id and its list's
   assert.equal(document.querySelectorAll(".photo-card").length, 1);
 });
 
+test("plot-detail.html: a legacy snag_items.photo_url (no snag_photos row at all) still appears in the timeline, reached via both snag_items.plot_id and snag_lists.plot_id", async () => {
+  const { document } = await runPlotDetail({
+    role: "owner",
+    snagItemsDirect: [{ id: "s1", description: "Direct-tagged legacy snag", snag_list_id: "listX", photo_url: "p/legacy1.jpg", created_at: "2026-06-01T09:00:00Z" }],
+    snagList: { id: "list1" },
+    snagItemsByList: [{ id: "s2", description: "List-tagged legacy snag", snag_list_id: "list1", photo_url: "p/legacy2.jpg", created_at: "2026-06-02T09:00:00Z" }],
+  });
+  await wait(40);
+  const html = document.getElementById("plotPhotosTimeline").innerHTML;
+  assert.match(html, /Direct-tagged legacy snag/);
+  assert.match(html, /List-tagged legacy snag/);
+  assert.equal(document.querySelectorAll(".photo-card").length, 2);
+  const cards = [...document.querySelectorAll(".photo-card")];
+  for (const card of cards) assert.match(card.innerHTML, /Snag/);
+});
+
+test("plot-detail.html: a legacy snag_items.photo_url is deduped against snag_photos when the same path already appears there", async () => {
+  const { document } = await runPlotDetail({
+    role: "owner",
+    snagItemsDirect: [{ id: "s1", description: "Snag with both", snag_list_id: "list1", photo_url: "p/same-path.jpg", created_at: "2026-06-01T09:00:00Z" }],
+    snagPhotos: [{ id: "sp1", snag_id: "s1", kind: "problem", photo_url: "p/same-path.jpg", created_at: "2026-06-01T09:05:00Z" }],
+  });
+  await wait(40);
+  // Only the snag_photos row should render — not a second card for the
+  // same path via the legacy snag_items.photo_url column.
+  assert.equal(document.querySelectorAll(".photo-card").length, 1);
+});
+
+test("plot-detail.html: a legacy snag_items.photo_url for a DIFFERENT snag/path than snag_photos is NOT deduped away", async () => {
+  const { document } = await runPlotDetail({
+    role: "owner",
+    snagItemsDirect: [{ id: "s1", description: "Snag with two distinct photos", snag_list_id: "list1", photo_url: "p/legacy-distinct.jpg", created_at: "2026-06-01T09:00:00Z" }],
+    snagPhotos: [{ id: "sp1", snag_id: "s1", kind: "problem", photo_url: "p/new-upload.jpg", created_at: "2026-06-01T09:05:00Z" }],
+  });
+  await wait(40);
+  assert.equal(document.querySelectorAll(".photo-card").length, 2);
+});
+
+test("plot-detail.html: a direct plot_photos row with stage: null renders 'Direct · During build', never 'Direct · null'", async () => {
+  const { document } = await runPlotDetail({
+    role: "owner",
+    plotPhotos: [{ id: "pp1", path: "p/a.jpg", caption: "", taken_on: "2026-06-01", stage: null, created_at: "2026-06-01T10:00:00Z" }],
+  });
+  await wait(40);
+  const html = document.getElementById("plotPhotosTimeline").innerHTML;
+  assert.match(html, /Direct · During build/);
+  assert.doesNotMatch(html, /Direct · null/);
+});
+
 test("plot-detail.html: inspection finding photos reached via the photo's OWN plot_id AND via the finding's plot_id are both included, deduped when both apply to the same photo", async () => {
   const { document } = await runPlotDetail({
     role: "owner",
