@@ -50,11 +50,13 @@ function plotDetailSupabaseMock(opts = {}) {
     role = "owner",
     uploadImpl = async (file, path) => `${path}/new-${file.name}`,
     failInsert = false,
+    failDelete = false,
   } = opts;
 
   const inserted = [];
   const deleted = [];
   const removedStoragePaths = [];
+  const counts = { plotPhotosSelect: 0 };
 
   function makeApi(resolver) {
     const api = {
@@ -99,8 +101,10 @@ function plotDetailSupabaseMock(opts = {}) {
           }
           if (api._op === "delete") {
             deleted.push(api._eqVal);
+            if (failDelete) return { data: null, error: { message: "delete failed" } };
             return { data: null, error: null };
           }
+          counts.plotPhotosSelect += 1;
           return { data: plotPhotos, error: null };
         }
 
@@ -126,11 +130,11 @@ function plotDetailSupabaseMock(opts = {}) {
     },
   };
 
-  return { supabase, inserted, deleted, removedStoragePaths, uploadImpl };
+  return { supabase, inserted, deleted, removedStoragePaths, uploadImpl, counts };
 }
 
 async function runPlotDetail({ confirmImpl = () => true, alertImpl = () => {}, getSitePhotoUrlImpl, openPhotoAnnotatorImpl, ...opts } = {}) {
-  const { supabase, inserted, deleted, removedStoragePaths, uploadImpl } = plotDetailSupabaseMock(opts);
+  const { supabase, inserted, deleted, removedStoragePaths, uploadImpl, counts } = plotDetailSupabaseMock(opts);
   const result = await runPage(PLOT_DETAIL_HTML, extractScript(PLOT_DETAIL_HTML), {
     __url: `https://example.com/plot-detail.html?id=${PLOT_ID}`,
     supabase,
@@ -162,7 +166,7 @@ async function runPlotDetail({ confirmImpl = () => true, alertImpl = () => {}, g
     saveFileToDevice: async () => ({ status: "downloaded" }),
     deviceSaveStatusLabel: () => "",
   });
-  return { ...result, inserted, deleted, removedStoragePaths };
+  return { ...result, inserted, deleted, removedStoragePaths, counts };
 }
 
 function directPhoto(overrides = {}) {
@@ -254,4 +258,22 @@ test("plot-detail.html: if the upload itself fails, neither an insert nor a dele
   await wait(40);
   assert.equal(inserted.length, 0);
   assert.equal(deleted.length, 0);
+});
+
+test("plot-detail.html: if the insert SUCCEEDS but the old row's delete FAILS, the new storage object is kept (never removed) and the timeline still reloads", async () => {
+  const { document, inserted, deleted, removedStoragePaths, counts } = await runPlotDetail({
+    role: "owner",
+    plotPhotos: [directPhoto()],
+    failDelete: true,
+    uploadImpl: async (file, path) => `${path}/kept.jpg`,
+  });
+  await wait(40);
+  const selectsBeforeAnnotate = counts.plotPhotosSelect;
+  fireEvent(document.querySelector('[data-annotate-plot-photo="pp1"]'), "click");
+  await wait(40);
+
+  assert.equal(inserted.length, 1, "the new row must have been inserted");
+  assert.equal(deleted.length, 1, "the delete must still have been attempted");
+  assert.deepEqual(removedStoragePaths, [], "the newly-committed row's storage object must never be removed once the insert succeeded");
+  assert.ok(counts.plotPhotosSelect > selectsBeforeAnnotate, "the timeline must still reload even though the old row's delete failed");
 });

@@ -337,7 +337,7 @@ test("openPhotoAnnotator: a signed URL string source is fetched then decoded, ne
   const fetchedUrls = [];
   global.fetch = async (url) => {
     fetchedUrls.push(url);
-    return { blob: async () => new global.Blob([new Uint8Array([1])], { type: "image/jpeg" }) };
+    return { ok: true, blob: async () => new global.Blob([new Uint8Array([1])], { type: "image/jpeg" }) };
   };
   try {
     const { openPhotoAnnotator } = await import("../../tracker/js/photo-annotator.js?test=signedurl");
@@ -457,6 +457,97 @@ test("openPhotoAnnotator: the text tool opens an in-modal <input>, not window.pr
     assert.ok(result instanceof global.File);
   } finally {
     if (originalPrompt) window.prompt = originalPrompt;
+    teardownAnnotatorDom();
+  }
+});
+
+test("openPhotoAnnotator: Save is disabled while the image is still loading, and clicking it is a no-op (never exports a blank canvas) — then works normally once loaded", async () => {
+  let resolveBitmap;
+  const pending = new Promise((resolve) => { resolveBitmap = resolve; });
+  setupAnnotatorDom({ createImageBitmapImpl: () => pending });
+  const toBlobCalls = [];
+  window.HTMLCanvasElement.prototype.toBlob = function toBlob(cb, mimeType) {
+    toBlobCalls.push(mimeType);
+    cb(new window.Blob([new Uint8Array([1, 2, 3])], { type: mimeType || "image/jpeg" }));
+  };
+  try {
+    const { openPhotoAnnotator } = await import("../../tracker/js/photo-annotator.js?test=saveguard");
+    const file = new global.File([new Uint8Array([9])], "site.jpg", { type: "image/jpeg" });
+    const promise = openPhotoAnnotator(file);
+    await flushMicrotasks();
+
+    const saveBtn = document.querySelector('[data-annotator-action="save"]');
+    assert.equal(saveBtn.disabled, true, "Save must be disabled before the bitmap has decoded");
+    saveBtn.dispatchEvent(new window.Event("click", { bubbles: true }));
+    await flushMicrotasks();
+    assert.equal(toBlobCalls.length, 0, "clicking Save before the image has loaded must never export the canvas");
+
+    resolveBitmap({ width: 50, height: 40, close() {} });
+    await flushMicrotasks();
+    assert.equal(saveBtn.disabled, false, "Save must become enabled once the bitmap has decoded");
+
+    saveBtn.dispatchEvent(new window.Event("click", { bubbles: true }));
+    const result = await promise;
+    assert.ok(result instanceof global.File);
+    assert.equal(toBlobCalls.length, 1);
+  } finally {
+    teardownAnnotatorDom();
+  }
+});
+
+test("openPhotoAnnotator: a non-OK fetch response for a signed URL source is rejected cleanly (resolves null), never decoding a broken/empty body", async () => {
+  setupAnnotatorDom();
+  global.fetch = async () => ({
+    ok: false,
+    status: 403,
+    blob: async () => { throw new Error("blob() must never be called on a non-OK response"); },
+  });
+  try {
+    const { openPhotoAnnotator } = await import("../../tracker/js/photo-annotator.js?test=fetchnotok");
+    const result = await openPhotoAnnotator("https://x.supabase.co/storage/v1/object/sign/site-photos/abc?token=1");
+    assert.equal(result, null);
+    assert.equal(document.querySelectorAll(".photo-annotator-overlay").length, 0, "the modal must be cleaned up, not left stuck open");
+  } finally {
+    teardownAnnotatorDom();
+  }
+});
+
+test("openPhotoAnnotator: pressing Escape while typing a text label cancels it without committing the typed text", async () => {
+  setupAnnotatorDom();
+  try {
+    const { openPhotoAnnotator } = await import("../../tracker/js/photo-annotator.js?test=textescape");
+    const file = new global.File([new Uint8Array([9])], "site.jpg", { type: "image/jpeg" });
+    const promise = openPhotoAnnotator(file);
+    await flushMicrotasks();
+
+    document.querySelector('[data-annotator-tool="text"]').dispatchEvent(new window.Event("click", { bubbles: true }));
+    const canvas = document.querySelector(".photo-annotator-canvas");
+    const ctx = canvas.getContext("2d");
+    const fillTextCalls = [];
+    const originalFillText = ctx.fillText.bind(ctx);
+    ctx.fillText = (...args) => { fillTextCalls.push(args); return originalFillText(...args); };
+
+    const rect = canvas.getBoundingClientRect();
+    canvas.dispatchEvent(new window.PointerEvent("pointerdown", { clientX: rect.left + 20, clientY: rect.top + 20, pointerId: 1, bubbles: true }));
+
+    const input = document.querySelector(".photo-annotator-text-input");
+    assert.ok(input, "the inline text input must appear");
+    input.value = "Should not be saved";
+    input.dispatchEvent(new window.KeyboardEvent("keydown", { key: "Escape", bubbles: true }));
+
+    assert.equal(document.querySelector(".photo-annotator-text-input"), null, "the pending input must be removed on Escape");
+
+    // jsdom (unlike a real browser) does not auto-fire blur when a focused
+    // element is removed from the DOM, so this fires it manually to prove
+    // the fix actually detaches the blur listener before removing the
+    // input — not merely that jsdom happens not to re-trigger it here.
+    input.dispatchEvent(new window.Event("blur"));
+    assert.equal(fillTextCalls.length, 0, "the typed text must never be committed as a stroke, even via a blur fired after Escape removed the input");
+
+    document.querySelector('[data-annotator-action="save"]').dispatchEvent(new window.Event("click", { bubbles: true }));
+    const result = await promise;
+    assert.ok(result instanceof global.File);
+  } finally {
     teardownAnnotatorDom();
   }
 });

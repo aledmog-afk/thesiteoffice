@@ -263,6 +263,7 @@ async function loadBitmapFromSource(source) {
   let blob = source;
   if (typeof source === "string") {
     const res = await fetch(source);
+    if (!res.ok) throw new Error(`Couldn't load photo (HTTP ${res.status})`);
     blob = await res.blob();
   }
   return createImageBitmap(blob);
@@ -341,8 +342,13 @@ export function openPhotoAnnotator(source, opts = {}) {
     const overlay = buildModalDom(doc, title);
     const canvas = overlay.querySelector(".photo-annotator-canvas");
     const canvasWrap = overlay.querySelector(".photo-annotator-canvas-wrap");
+    const saveBtn = overlay.querySelector('[data-annotator-action="save"]');
     canvas.style.touchAction = "none";
     const ctx = canvas.getContext("2d");
+    // Disabled until the image has actually decoded — on a slow connection,
+    // saving before loadBitmapFromSource() resolves would export the blank
+    // default canvas and silently overwrite the photo with nothing.
+    saveBtn.disabled = true;
 
     function finish(result) {
       if (settled) return;
@@ -443,6 +449,9 @@ export function openPhotoAnnotator(source, opts = {}) {
           input.blur();
         } else if (e.key === "Escape") {
           e.stopPropagation();
+          // Removing a focused input fires a synchronous blur, which would
+          // otherwise commit whatever was typed — Escape must cancel, not save.
+          input.removeEventListener("blur", commit);
           removePendingTextInput();
         }
       });
@@ -550,6 +559,7 @@ export function openPhotoAnnotator(source, opts = {}) {
     }
 
     function save() {
+      if (!bitmap) return;
       canvas.toBlob(
         (blob) => {
           if (!blob) {
@@ -586,6 +596,7 @@ export function openPhotoAnnotator(source, opts = {}) {
         bitmap = bmp;
         canvas.width = bitmap.width;
         canvas.height = bitmap.height;
+        saveBtn.disabled = false;
         render();
       })
       .catch(() => {

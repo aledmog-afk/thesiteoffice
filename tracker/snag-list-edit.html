@@ -3,10 +3,10 @@
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
-<script src="js/theme-init.js?v=3be2d528b8"></script>
+<script src="js/theme-init.js?v=ecccba817c"></script>
 <link rel="icon" type="image/svg+xml" href="favicon.svg">
 <title>Snag List – The Site Office</title>
-<link rel="stylesheet" href="css/app.css?v=3be2d528b8">
+<link rel="stylesheet" href="css/app.css?v=ecccba817c">
 </head>
 <body>
 <div id="site-header"></div>
@@ -187,11 +187,11 @@
 <input type="file" id="completionPhotoInput" accept="image/*" style="display:none;">
 
 <script type="module">
-  import { supabase } from "./js/supabase-client.js?v=3be2d528b8";
-  import { requireAuth, fillSitePhotoImages, renderHeader, getParam, escapeHtml, formatDate, showError, clearError, wireRowMenus, showSavedToast, uploadImage, todayISO, comparePlotNumbers, SNAG_PRIORITIES, SNAG_PRIORITY_LABEL, SNAG_PRIORITY_BADGE, SNAG_STATUS_LABEL, SNAG_STATUS_BADGE, SNAG_ROOMS, SNAG_TRADES, getOrgCustomTrades, addOrgCustomTrade, getOrgCustomSnagDescriptions, addOrgCustomSnagDescription, categoriseSnag, assignSnag, verifySnag, unverifySnag, completeSnagWithPhoto, closeSnagWithEvidence, submitSnagForReview, approveSnagReview, rejectSnagReview, getSnagPhotos, addSnagPhoto, deleteSnagPhoto, getSnagCompletionPhotoCounts, createActionFromSnag, ACTION_STATUS_LABEL, ACTION_STATUS_BADGE, saveFileToDevice, deviceSavePhotoFilename, deviceSaveStatusLabel, moveSnagItemsToPlot, getProjectDrawings, getSnagDrawingPin, getDrawing, createDrawingPin, DRAWING_STOREYS, getSitePhotoUrl } from "./js/app.js?v=3be2d528b8";
-  import { openPhotoAnnotator } from "./js/photo-annotator.js?v=3be2d528b8";
+  import { supabase } from "./js/supabase-client.js?v=ecccba817c";
+  import { requireAuth, fillSitePhotoImages, renderHeader, getParam, escapeHtml, formatDate, showError, clearError, wireRowMenus, showSavedToast, uploadImage, todayISO, comparePlotNumbers, SNAG_PRIORITIES, SNAG_PRIORITY_LABEL, SNAG_PRIORITY_BADGE, SNAG_STATUS_LABEL, SNAG_STATUS_BADGE, SNAG_ROOMS, SNAG_TRADES, getOrgCustomTrades, addOrgCustomTrade, getOrgCustomSnagDescriptions, addOrgCustomSnagDescription, categoriseSnag, assignSnag, verifySnag, unverifySnag, completeSnagWithPhoto, closeSnagWithEvidence, submitSnagForReview, approveSnagReview, rejectSnagReview, getSnagPhotos, addSnagPhoto, deleteSnagPhoto, getSnagCompletionPhotoCounts, createActionFromSnag, ACTION_STATUS_LABEL, ACTION_STATUS_BADGE, saveFileToDevice, deviceSavePhotoFilename, deviceSaveStatusLabel, moveSnagItemsToPlot, getProjectDrawings, getSnagDrawingPin, getDrawing, createDrawingPin, DRAWING_STOREYS, getSitePhotoUrl } from "./js/app.js?v=ecccba817c";
+  import { openPhotoAnnotator } from "./js/photo-annotator.js?v=ecccba817c";
 
-  import { drawingCoversPlot, blockSnagLabel } from "./js/app.js?v=3be2d528b8";
+  import { drawingCoversPlot, blockSnagLabel } from "./js/app.js?v=ecccba817c";
   await requireAuth();
   const listId = getParam("id");
   if (!listId) window.location.href = "dashboard.html";
@@ -461,7 +461,17 @@
       newPhoto = await addSnagPhoto(editingId, newUrl, kind);
       await deleteSnagPhoto(photoId);
     } catch (err) {
+      // Once the new row is in, the storage object it points at must
+      // never be removed — only a failed addSnagPhoto leaves newUrl orphaned.
+      if (newUrl && !newPhoto) {
+        try { await supabase.storage.from("site-photos").remove([newUrl]); } catch {}
+      }
       alert("Couldn't save the annotated photo: " + (err.message || String(err)));
+      if (newPhoto) {
+        extraPhotos[kind] = [...extraPhotos[kind].filter((p) => p.id !== photoId), newPhoto];
+        renderExtraPhotoGrid(kind);
+        if (kind === "completion") loadSnags();
+      }
       return;
     }
     extraPhotos[kind] = [...extraPhotos[kind].filter((p) => p.id !== photoId), newPhoto];

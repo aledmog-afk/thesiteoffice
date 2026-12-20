@@ -42,6 +42,7 @@ function makeStore() {
     snags: [],
     deletedPhotoIds: [],
     addedPhotos: [],
+    removedStoragePaths: [],
   };
 }
 
@@ -52,6 +53,14 @@ function makeSupabase(store) {
       if (name === "get_project_members") return { data: [], error: null };
       if (name === "get_my_role") return { data: "owner", error: null };
       return { data: null, error: null };
+    },
+    storage: {
+      from() {
+        return {
+          upload: async () => ({ error: null }),
+          remove: async (paths) => { store.removedStoragePaths.push(...paths); return { error: null }; },
+        };
+      },
     },
     from(table) {
       const api = {
@@ -256,4 +265,43 @@ test("snag-list-edit.html: if the upload itself fails, neither addSnagPhoto nor 
 
   assert.equal(addCalls.length, 0);
   assert.deepEqual(store.deletedPhotoIds, []);
+});
+
+test("snag-list-edit.html: if the upload succeeds but addSnagPhoto fails, the newly-uploaded storage object is removed", async () => {
+  const store = makeStore();
+  store.snags.push({ id: "s1", item_no: 1, location: "Bathroom", description: "Leak", priority: "high", photo_url: null, plot_id: null });
+  const { window } = await run(store, {
+    getSnagPhotos: async () => [{ id: "p1", snag_id: "s1", kind: "problem", photo_url: EXTRA_PATH, created_at: "2026-01-01T00:00:00Z" }],
+    uploadImage: async (file, path) => ANNOTATED_PATH,
+    addSnagPhoto: async () => { throw new Error("insert failed"); },
+  });
+  await wait(30);
+  window.editSnag("s1");
+  await wait(20);
+
+  window.annotateExtraPhoto("p1", "problem");
+  await wait(30);
+
+  assert.deepEqual(store.removedStoragePaths, [ANNOTATED_PATH], "the orphaned upload must be cleaned up when addSnagPhoto fails");
+  assert.deepEqual(store.deletedPhotoIds, [], "the old row must never be deleted when the new insert failed");
+});
+
+test("snag-list-edit.html: if addSnagPhoto SUCCEEDS but deleteSnagPhoto FAILS, the new upload is kept (never removed) and the new photo still renders", async () => {
+  const store = makeStore();
+  store.snags.push({ id: "s1", item_no: 1, location: "Bathroom", description: "Leak", priority: "high", photo_url: null, plot_id: null });
+  const { document, window } = await run(store, {
+    getSnagPhotos: async () => [{ id: "p1", snag_id: "s1", kind: "completion", photo_url: EXTRA_PATH, created_at: "2026-01-01T00:00:00Z" }],
+    addSnagPhoto: async (snagId, url, kind) => { const photo = { id: "new1", snag_id: snagId, kind, photo_url: url }; store.addedPhotos.push(photo); return photo; },
+    deleteSnagPhoto: async (photoId) => { throw new Error("delete failed"); },
+  });
+  await wait(30);
+  window.editSnag("s1");
+  await wait(20);
+
+  window.annotateExtraPhoto("p1", "completion");
+  await wait(30);
+
+  assert.deepEqual(store.removedStoragePaths, [], "the new upload must never be removed once addSnagPhoto succeeded");
+  const grid = document.getElementById("completionEvidenceGrid").innerHTML;
+  assert.match(grid, new RegExp(ANNOTATED_PATH.replace(/[/.]/g, "\\$&")), "the new photo must still be shown even though the old row's delete failed");
 });
