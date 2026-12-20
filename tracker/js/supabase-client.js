@@ -6,7 +6,7 @@
 // release can't silently change this app's behaviour on the next page
 // load.
 import { createClient } from "./vendor/supabase-js/supabase-js.min.mjs";
-import { SUPABASE_URL, SUPABASE_ANON_KEY } from "./config.js?v=742802f6ca";
+import { SUPABASE_URL, SUPABASE_ANON_KEY } from "./config.js?v=a2bff9be60";
 
 if (SUPABASE_URL.startsWith("YOUR_")) {
   document.addEventListener("DOMContentLoaded", () => {

@@ -20381,9 +20381,11 @@ create trigger trg_guard_audit_log_no_truncate
 -- per-project export, and let only a project owner or an organisation
 -- admin record one. Adds EXPORT to audit_log.action and the
 -- log_project_export() RPC.
--- See sql/migrations/v116_project_export_audit.sql for the rationale
--- and the same block as a standalone, reviewable file —
--- byte-identical here from the first statement on.
+-- See sql/migrations/v116_project_export_audit.sql for the original
+-- version's rationale, and sql/migrations/v118_project_export_plots.sql
+-- for the "plots" option added on top of it — the function below is
+-- byte-identical to v118's own CREATE OR REPLACE from the first
+-- statement on.
 -- ============================================================
 
 alter table public.audit_log drop constraint if exists audit_log_action_check;
@@ -20404,6 +20406,9 @@ declare
   v_part integer;
   v_parts integer;
   v_id uuid;
+  v_plots_is_array boolean;
+  v_plot_count integer;
+  v_bad_count integer;
 begin
   if v_uid is null then
     raise exception 'Not signed in' using errcode = '42501';
@@ -20423,7 +20428,9 @@ begin
   if p_options is null or jsonb_typeof(p_options) <> 'object' then
     raise exception 'Export options must be a JSON object' using errcode = '22023';
   end if;
-  if octet_length(p_options::text) > 1000 then
+
+  v_plots_is_array := jsonb_typeof(p_options->'plots') = 'array';
+  if octet_length(p_options::text) > (case when v_plots_is_array then 25000 else 1000 end) then
     raise exception 'Export options are too large' using errcode = '22023';
   end if;
 
@@ -20437,6 +20444,38 @@ begin
       if jsonb_typeof(v_val) <> 'number' or (v_val::text) !~ '^[0-9]+$'
          or (v_val::text)::numeric < 1 or (v_val::text)::numeric > 10000 then
         raise exception 'Export option % must be a whole number from 1 to 10000', v_key using errcode = '22023';
+      end if;
+    elsif v_key = 'plots' then
+      if jsonb_typeof(v_val) = 'string' then
+        if v_val <> '"all"' then
+          raise exception 'Export option plots must be "all" or an array of plot ids' using errcode = '22023';
+        end if;
+      elsif jsonb_typeof(v_val) = 'array' then
+        v_plot_count := jsonb_array_length(v_val);
+        if v_plot_count = 0 then
+          raise exception 'Export option plots cannot be an empty array' using errcode = '22023';
+        end if;
+        if v_plot_count > 500 then
+          raise exception 'Export option plots cannot list more than 500 plots' using errcode = '22023';
+        end if;
+        -- Every element must be a uuid-shaped string...
+        select count(*) into v_bad_count
+        from jsonb_array_elements(v_val) elem
+        where jsonb_typeof(elem) <> 'string' or not (elem #>> '{}') ~* '^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$';
+        if v_bad_count > 0 then
+          raise exception 'Export option plots must contain only plot id strings' using errcode = '22023';
+        end if;
+        -- ...and belong to a real plot of THIS project.
+        select count(*) into v_bad_count
+        from jsonb_array_elements_text(v_val) elem_text
+        where not exists (
+          select 1 from public.plots pl where pl.id = elem_text::uuid and pl.project_id = p_project_id
+        );
+        if v_bad_count > 0 then
+          raise exception 'Export option plots must only reference plots of this project' using errcode = '22023';
+        end if;
+      else
+        raise exception 'Export option plots must be "all" or an array of plot ids' using errcode = '22023';
       end if;
     else
       raise exception 'Unknown export option %', v_key using errcode = '22023';
@@ -20472,7 +20511,7 @@ revoke all on function public.log_project_export(uuid, jsonb) from public, anon;
 grant execute on function public.log_project_export(uuid, jsonb) to authenticated;
 
 comment on function public.log_project_export(uuid, jsonb) is
-  'v116: records one project export in audit_log (action EXPORT). Only a project owner or an admin of the project''s organisation may call it; commercial=true also needs can_view_commercial().';
+  'v118: records one project export in audit_log (action EXPORT). Only a project owner or an admin of the project''s organisation may call it; commercial=true also needs can_view_commercial(); plots (optional) is "all" or up to 500 plot ids of this same project.';
 
 -- ============================================================
 -- v117 ADDITIONS — Plot Photos (PR 1 of 5, database only): a new
