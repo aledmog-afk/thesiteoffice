@@ -251,7 +251,7 @@ test("defaults: Everything, nothing extra ticked; log_project_export gets the co
   await waitFor(() => downloads.length === 1);
   assert.deepEqual(logCalls(calls).map((c) => c.args), [{
     p_project_id: "p1",
-    p_options: { photos: true, reports: true, snags: true, documents: true, records: true, commercial: false, include_superseded: false, include_own_diary: false },
+    p_options: { photos: true, reports: true, snags: true, documents: true, records: true, commercial: false, include_superseded: false, include_own_diary: false, plots: "all" },
   }]);
   assert.ok(!calls.from.includes("personal_diary_entries"), "no diary rows are even fetched without the opt-in");
   const { names } = await unzip(downloads[0]);
@@ -273,7 +273,7 @@ test('"everything" never reaches log_project_export, in either mode, and it is c
     assert.equal(logs.length, 1);
     assert.ok(!("everything" in logs[0].args.p_options), JSON.stringify(logs[0].args.p_options));
     assert.equal(logs[0].args.p_options.commercial, true);
-    assert.deepEqual(Object.keys(logs[0].args.p_options).sort(), ["commercial", "documents", "include_own_diary", "include_superseded", "photos", "records", "reports", "snags"]);
+    assert.deepEqual(Object.keys(logs[0].args.p_options).sort(), ["commercial", "documents", "include_own_diary", "include_superseded", "photos", "plots", "records", "reports", "snags"]);
     if (choose) assert.equal(logs[0].args.p_options.documents, false);
     const logAt = calls.order.indexOf("rpc:log_project_export");
     const firstDownloadAt = calls.order.indexOf("download");

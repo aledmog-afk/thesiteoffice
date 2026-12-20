@@ -78,9 +78,14 @@ test("normaliseStorageRef: non-references return null", () => {
 test("options: everything turns on every scope, but not commercial unless the user can see it", () => {
   assert.deepEqual(normaliseExportOptions({ everything: true }), {
     photos: true, reports: true, snags: true, documents: true, records: true,
-    commercial: false, include_superseded: false, include_own_diary: false,
+    commercial: false, include_superseded: false, include_own_diary: false, plots: "all",
   });
   assert.equal(normaliseExportOptions({ everything: true }, { canSeeCommercial: true }).commercial, true);
+});
+
+test("options: plots defaults to \"all\" when omitted, and is carried through verbatim otherwise", () => {
+  assert.equal(normaliseExportOptions({ photos: true }).plots, "all");
+  assert.deepEqual(normaliseExportOptions({ photos: true, plots: [P] }).plots, [P]);
 });
 
 test("options: itemised scopes select exactly what was ticked", () => {
@@ -173,7 +178,7 @@ test("scopes: photos only does not pull in documents; documents only does not pu
 
 // ─── dedupe ───────────────────────────────────────────────────────
 
-test("dedupe: a snag photo that is a weekly report photo is stored once, under Weekly Reports, listing both references", () => {
+test("dedupe: a snag photo that is a weekly report photo is stored once, under the weekly report's (plot-aware) folder, listing both references", () => {
   const data = {
     weeklyReports: [{ id: "w1", week_starting: "2026-12-07", photos: [{ url: `https://abc.supabase.co/storage/v1/object/public/site-photos/${P}/reports/a.jpg` }] }],
     monthlyReports: [{ id: "m1", month: "2026-12-01", photos: [{ url: `${P}/reports/a.jpg` }] }],
@@ -181,7 +186,9 @@ test("dedupe: a snag photo that is a weekly report photo is stored once, under W
   };
   const plan = planProjectExport({ options: { everything: true }, data });
   assert.equal(plan.files.length, 1);
-  assert.match(plan.files[0].zip_path, /^Photos\/Weekly Reports\/2026-12\//);
+  // None of the three sources here carries a plot_id, so the winning
+  // (lowest-priority) weekly-report entry lands it in the unlinked bucket.
+  assert.match(plan.files[0].zip_path, /^Photos by plot\/Not linked to a plot\//);
   assert.deepEqual(plan.files[0].referenced_by, ["monthly_reports:m1:photos", "snag_items:s1:photo_url", "weekly_reports:w1:photos"]);
 });
 
@@ -197,10 +204,10 @@ test("dedupe: the same object in two buckets is two files", () => {
 
 // ─── naming ───────────────────────────────────────────────────────
 
-test("naming: unsafe characters in list titles and names are replaced, and names are deterministic", () => {
+test("naming: unsafe characters in a plot number (used as its export folder name) are replaced, and names are deterministic", () => {
   const data = {
-    snagLists: [{ id: "l1", title: 'Plot 1: "Kitchen"/Bath?*' }],
-    snagItems: [{ id: "s1", item_no: 1, snag_list_id: "l1", raised_date: "2026-12-08", photo_url: `${P}/snags/a.jpg` }],
+    plots: [{ id: "pl1", plot_number: 'Plot 1: "Kitchen"/Bath?*' }],
+    snagItems: [{ id: "s1", item_no: 1, plot_id: "pl1", raised_date: "2026-12-08", photo_url: `${P}/snags/a.jpg` }],
   };
   const a = planProjectExport({ options: { snags: true }, data });
   const b = planProjectExport({ options: { snags: true }, data });
@@ -209,6 +216,15 @@ test("naming: unsafe characters in list titles and names are replaced, and names
   for (const ch of '<>:"|?*') assert.ok(!path.split("/").slice(2).join("/").includes(ch) || ch === "/", `unsafe ${ch}`);
   assert.ok(!/[:*?"<>|]/.test(path), path);
   assert.equal(path.split("/").length, 4, path);
+});
+
+test("naming: unsafe characters in a snag list title no longer feature in the export path, since snag photos file under their plot instead", () => {
+  const data = {
+    snagLists: [{ id: "l1", title: 'Plot 1: "Kitchen"/Bath?*' }],
+    snagItems: [{ id: "s1", item_no: 1, snag_list_id: "l1", raised_date: "2026-12-08", photo_url: `${P}/snags/a.jpg` }],
+  };
+  const plan = planProjectExport({ options: { snags: true }, data });
+  assert.equal(plan.files[0].zip_path, "Photos by plot/Not linked to a plot/2026-12-08 - Snag 1 - 01.jpg");
 });
 
 test("naming: two different objects that would get the same name in one folder get ' (2)'", () => {

@@ -14,7 +14,7 @@ import {
   planDocumentExport,
   EXPORT_MAX_TOTAL_BYTES,
   EXPORT_FOLDER_BY_TYPE,
-} from "./app.js?v=742802f6ca";
+} from "./app.js?v=a2bff9be60";
 
 export const EXPORT_PART_MAX_BYTES = EXPORT_MAX_TOTAL_BYTES; // 150 MB per zip part
 export const SITE_PHOTOS_BUCKET = "site-photos";
@@ -37,11 +37,37 @@ export const EXPORT_BOOLEAN_OPTIONS = [...EXPORT_SCOPES, "everything", "commerci
 //   superseded        -> excluded unless include_superseded.
 //   commercial        -> refused (throws) if asked for by a user who
 //                        can't see commercial data.
+// A UUID string, case-insensitive (matches whatever case Postgres
+// happens to hand back from a uuid column, never assumes lowercase).
+const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+export const EXPORT_PLOTS_MAX = 500;
+
+// Format-only validation here — "every uuid belongs to a plot in this
+// project" is the database's own job (log_project_export, v118), the
+// one place that can actually check that server-side. A plot id this
+// never matches any photo just yields an empty "Photos by plot"
+// sub-folder for it, never an error.
+function validatePlotsOption(value) {
+  if (value === "all") return;
+  if (!Array.isArray(value) || value.length === 0) {
+    throw new Error('Export option "plots" must be "all" or a non-empty array of plot ids.');
+  }
+  if (value.length > EXPORT_PLOTS_MAX) {
+    throw new Error(`Export option "plots" cannot list more than ${EXPORT_PLOTS_MAX} plots.`);
+  }
+  for (const v of value) {
+    if (typeof v !== "string" || !UUID_RE.test(v)) {
+      throw new Error('Export option "plots" must contain only plot id strings.');
+    }
+  }
+}
+
 export function normaliseExportOptions(options = {}, { canSeeCommercial = false } = {}) {
   if (!options || typeof options !== "object" || Array.isArray(options)) {
     throw new Error("Export options must be an object.");
   }
   for (const [key, value] of Object.entries(options)) {
+    if (key === "plots") { validatePlotsOption(value); continue; }
     if (!EXPORT_BOOLEAN_OPTIONS.includes(key)) throw new Error(`Unknown export option "${key}".`);
     if (typeof value !== "boolean") throw new Error(`Export option "${key}" must be true or false.`);
   }
@@ -57,6 +83,7 @@ export function normaliseExportOptions(options = {}, { canSeeCommercial = false 
   out.commercial = canSeeCommercial && (options.commercial === true || (everything && options.commercial !== false));
   out.include_superseded = options.include_superseded === true;
   out.include_own_diary = options.include_own_diary === true;
+  out.plots = options.plots === undefined ? "all" : options.plots;
 
   if (!EXPORT_SCOPES.some((s) => out[s]) && !out.commercial) {
     throw new Error("Choose at least one thing to export.");
@@ -138,20 +165,65 @@ function safeFileName(value) {
 // lowest number wins, so a snag photo that is really a weekly report
 // photo is stored once, under Weekly Reports.
 const SOURCE_PRIORITY = {
-  weekly_report: 1,
-  monthly_report: 2,
-  snag: 3,
-  diary: 4,
-  hs_audit: 5,
-  inspection: 6,
-  handover: 7,
-  document: 8,
-  drawing: 9,
-  specification: 10,
+  plot_photo: 1,
+  weekly_report: 2,
+  monthly_report: 3,
+  snag: 4,
+  diary: 5,
+  hs_audit: 6,
+  inspection: 7,
+  handover: 8,
+  document: 9,
+  drawing: 10,
+  specification: 11,
 };
 
 const arr = (v) => (Array.isArray(v) ? v : []);
 const byId = (rows) => new Map(arr(rows).map((r) => [r.id, r]));
+
+// ─── Photos by plot (Plot Photos PR 4 of 5) ───────────────────────
+// Every plot-linkable photo source — direct plot_photos uploads,
+// weekly report photos (plot_id only, never plot_area text), snag
+// photos (coalesce(snag_items.plot_id, snag_lists.plot_id), same as
+// plot-detail.html's own merged timeline), and inspection finding
+// photos (coalesce(photo's own plot_id, finding's plot_id)) — files
+// under "Photos by plot/<plot>/During build|Handover/", or
+// "Photos by plot/Not linked to a plot/" when there's no valid
+// plot_id at all. Monthly report photos are never re-added here: they
+// are a verbatim copy of a weekly report photo (same stored object),
+// so the existing object-key dedup below already collapses them onto
+// the weekly report's own (plot-aware) entry — nothing to do.
+
+// One folder name per plot, sanitized and deduped case-insensitively
+// (Windows/macOS treat "Plot 5" and "PLOT 5" as the same folder) —
+// same dedupe rule as file names within a folder, just applied to the
+// plot folder names themselves, in a stable (plot_number) order.
+function buildPlotFolderNames(plots) {
+  const sorted = [...arr(plots)].sort((a, b) =>
+    String(a.plot_number ?? "").localeCompare(String(b.plot_number ?? ""), undefined, { numeric: true }));
+  const names = dedupeNamesCaseInsensitive(sorted.map((p) => safeSegment(p.plot_number, "Plot")));
+  const map = new Map();
+  sorted.forEach((p, i) => map.set(p.id, names[i]));
+  return map;
+}
+
+// null/undefined/"" all mean "no plot" — never matched against a real
+// plot id, same "blank means unlinked" rule as everywhere else in this
+// feature.
+function plotPhotoFolder(plotId, stageFolder, plotFolderNames) {
+  if (!plotId) return ["Photos by plot", "Not linked to a plot"];
+  return ["Photos by plot", plotFolderNames.get(plotId) || "Unknown plot", stageFolder];
+}
+
+// opts.plots is "all" (no filter) or an array of selected plot ids. An
+// unlinked photo always passes — the filter only ever excludes photos
+// linked to a plot the user didn't pick, never touches the "Not linked
+// to a plot" bucket.
+function plotIncluded(plotId, plotFilterSet) {
+  if (!plotFilterSet) return true;
+  if (!plotId) return true;
+  return plotFilterSet.has(plotId);
+}
 
 function diaryPhotoRef(p) {
   if (typeof p === "string") return p;
@@ -165,43 +237,85 @@ function collectReferences(data, opts, exporterId) {
   const refs = [];
   const add = (r) => { if (r.ref) refs.push(r); };
 
+  const plotFolderNames = buildPlotFolderNames(data.plots);
+  const plotFilterSet = Array.isArray(opts.plots) ? new Set(opts.plots) : null; // null = "all"
+
+  if (opts.photos) {
+    for (const pp of arr(data.plotPhotos)) {
+      const plotId = pp.plot_id || null;
+      if (!plotIncluded(plotId, plotFilterSet)) continue;
+      add({
+        ref: pp.path, source: "plot_photo", table: "plot_photos", id: pp.id, column: "path",
+        date: pp.taken_on || pp.created_at, label: pp.caption || "Plot photo", index: 1,
+        folder: plotPhotoFolder(plotId, pp.stage === "handover" ? "Handover" : "During build", plotFolderNames),
+      });
+    }
+  }
+
   if (opts.photos || opts.reports) {
     for (const wr of arr(data.weeklyReports)) {
-      arr(wr.photos).forEach((p, i) => add({
-        ref: p && typeof p === "object" ? p.url : p,
-        source: "weekly_report", table: "weekly_reports", id: wr.id, column: "photos",
-        date: wr.week_starting, label: `Week ${dateOnly(wr.week_starting)}`, index: i + 1,
-        folder: ["Photos", "Weekly Reports", monthOf(wr.week_starting)],
-      }));
+      arr(wr.photos).forEach((p, i) => {
+        const plotId = p && typeof p === "object" ? (p.plot_id || null) : null;
+        if (!plotIncluded(plotId, plotFilterSet)) return;
+        add({
+          ref: p && typeof p === "object" ? p.url : p,
+          source: "weekly_report", table: "weekly_reports", id: wr.id, column: "photos",
+          date: wr.week_starting, label: `Week ${dateOnly(wr.week_starting)}`, index: i + 1,
+          folder: plotPhotoFolder(plotId, "During build", plotFolderNames),
+        });
+      });
     }
+    // Monthly report photos are a verbatim copy of a weekly report
+    // photo (same stored object) — the plot filter is applied here too
+    // so an excluded plot's photo can never slip back in through this
+    // second reference to the very same file, but the folder itself
+    // stays the old generic "Monthly Reports" one: it only matters if
+    // this object is somehow NOT already deduped onto its weekly
+    // report entry above (the normal case always dedupes, since
+    // monthly report generation copies the photo object, url included,
+    // verbatim — see Plot Photos PR 2).
     for (const mr of arr(data.monthlyReports)) {
-      arr(mr.photos).forEach((p, i) => add({
-        ref: p && typeof p === "object" ? p.url : p,
-        source: "monthly_report", table: "monthly_reports", id: mr.id, column: "photos",
-        date: mr.month, label: `Month ${monthOf(mr.month)}`, index: i + 1,
-        folder: ["Photos", "Monthly Reports", monthOf(mr.month)],
-      }));
+      arr(mr.photos).forEach((p, i) => {
+        const plotId = p && typeof p === "object" ? (p.plot_id || null) : null;
+        if (!plotIncluded(plotId, plotFilterSet)) return;
+        add({
+          ref: p && typeof p === "object" ? p.url : p,
+          source: "monthly_report", table: "monthly_reports", id: mr.id, column: "photos",
+          date: mr.month, label: `Month ${monthOf(mr.month)}`, index: i + 1,
+          folder: ["Photos", "Monthly Reports", monthOf(mr.month)],
+        });
+      });
     }
   }
 
   if (opts.photos || opts.snags) {
     const lists = byId(data.snagLists);
     const snags = byId(data.snagItems);
-    for (const s of arr(data.snagItems)) {
+    // coalesce(snag_items.plot_id, snag_lists.plot_id) — same fallback
+    // as plot-detail.html's own merged timeline (Plot Photos PR 3).
+    const snagPlotId = (s) => {
+      if (!s) return null;
+      if (s.plot_id) return s.plot_id;
       const list = lists.get(s.snag_list_id);
+      return list ? (list.plot_id || null) : null;
+    };
+    for (const s of arr(data.snagItems)) {
+      const plotId = snagPlotId(s);
+      if (!plotIncluded(plotId, plotFilterSet)) continue;
       add({
         ref: s.photo_url, source: "snag", table: "snag_items", id: s.id, column: "photo_url",
         date: s.raised_date, label: s.item_no != null ? `Snag ${s.item_no}` : "Snag", index: 1,
-        folder: ["Photos", "Snags", safeSegment(list ? list.title : "Snags")],
+        folder: plotPhotoFolder(plotId, "During build", plotFolderNames),
       });
     }
     for (const sp of arr(data.snagPhotos)) {
       const s = snags.get(sp.snag_id);
-      const list = s ? lists.get(s.snag_list_id) : null;
+      const plotId = snagPlotId(s);
+      if (!plotIncluded(plotId, plotFilterSet)) continue;
       add({
         ref: sp.photo_url, source: "snag", table: "snag_photos", id: sp.id, column: "photo_url",
         date: sp.created_at, label: `${s && s.item_no != null ? `Snag ${s.item_no}` : "Snag"} ${sp.kind || ""}`.trim(), index: 1,
-        folder: ["Photos", "Snags", safeSegment(list ? list.title : "Snags")],
+        folder: plotPhotoFolder(plotId, "During build", plotFolderNames),
       });
     }
   }
@@ -243,10 +357,14 @@ function collectReferences(data, opts, exporterId) {
     for (const fp of arr(data.inspectionFindingPhotos)) {
       const f = findings.get(fp.finding_id);
       const insp = f ? inspections.get(f.inspection_id) : null;
+      // coalesce(the photo's own plot_id, its finding's plot_id) — same
+      // fallback as plot-detail.html's own merged timeline.
+      const plotId = fp.plot_id || (f ? f.plot_id : null) || null;
+      if (!plotIncluded(plotId, plotFilterSet)) continue;
       add({
         ref: fp.photo_url, source: "inspection", table: "inspection_finding_photos", id: fp.id, column: "photo_url",
         date: insp ? insp.inspection_date : fp.created_at, label: `Inspection ${insp ? dateOnly(insp.inspection_date) : ""}`.trim(), index: 1,
-        folder: ["Photos", "Inspections", monthOf(insp ? insp.inspection_date : fp.created_at)],
+        folder: plotPhotoFolder(plotId, "During build", plotFolderNames),
       });
     }
   }

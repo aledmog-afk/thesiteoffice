@@ -3,10 +3,10 @@
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
-<script src="js/theme-init.js?v=742802f6ca"></script>
+<script src="js/theme-init.js?v=a2bff9be60"></script>
 <link rel="icon" type="image/svg+xml" href="favicon.svg">
 <title>Site – The Site Office</title>
-<link rel="stylesheet" href="css/app.css?v=742802f6ca">
+<link rel="stylesheet" href="css/app.css?v=a2bff9be60">
 </head>
 <body>
 <div id="site-header"></div>
@@ -390,6 +390,12 @@
         <label class="flex-row" style="gap:0.4rem;"><input type="checkbox" id="exportSuperseded"> Include superseded document revisions and drawings</label>
         <label class="flex-row" style="gap:0.4rem;"><input type="checkbox" id="exportOwnDiary"> Include my own site diary (only my entries)</label>
       </div>
+      <div class="field" id="exportPlotsWrap">
+        <label style="font-weight:600; font-size:0.9rem;">Plots (affects the "Photos by plot" folders when Photos is included)</label>
+        <label class="flex-row" style="gap:0.4rem;"><input type="radio" name="exportPlotsMode" value="all" id="exportPlotsAll" checked> All plots</label>
+        <label class="flex-row" style="gap:0.4rem;"><input type="radio" name="exportPlotsMode" value="choose" id="exportPlotsChoose"> Choose specific plots</label>
+        <select id="exportPlotsSelect" multiple size="6" disabled style="margin-top:0.4rem; width:100%; max-width:320px;"></select>
+      </div>
       <div class="btn-row"><button type="button" class="btn btn-amber" id="exportStartBtn">Start export</button></div>
     </div>
     <div id="exportRun" style="display:none;">
@@ -406,9 +412,9 @@
 </div>
 
 <script type="module">
-  import { supabase } from "./js/supabase-client.js?v=742802f6ca";
-  import { prepareProjectExport, buildProjectExportPart, downloadExportBlob, describeExportProgress, exportProgressPercent, describeExportPlan, exportPartCount, isExportAbort } from "./js/project-export.js?v=742802f6ca";
-  import { requireAuth, renderHeader, getParam, escapeHtml, formatDate, formatDateTime, showError, clearError, showSavedToast, RAG_LABEL, renderProgressBlock, geocodePostcode, generateMissingPlots, EXTERNAL_WORKS_TAG, BUILD_MILESTONES, externalWorksStale, externalWorksShareSet, externalWorksSuggestions, EXTERNAL_WORKS_STALE_DAYS, historyActorName, normalisedPackageShare, monthStartISO, getProjectControlSummary, getAttentionActions, getMemberEmailMap, CONTROL_LEVEL_BADGE, ACTION_PRIORITY_LABEL, ACTION_PRIORITY_BADGE, ACTION_STATUS_LABEL, ACTION_STATUS_BADGE, ACTION_DUE_LABEL, ACTION_DUE_BADGE, isFindingOutstanding, categoriseSnag, isSnagOutstanding, getProjectPlotReadiness, getMyCommercialRole, commercialCapabilities, getMyToolboxTalkRole, toolboxTalkCapabilities, getModuleRolesCatalog, getProjectModuleRoles, setProjectModuleRole, getCommercialOwnerAccessUserIds, getActiveProgramme, listProgrammeActivities, computeProgrammeComplete, countableProgrammeActivities, describeProgrammeActivityCounting, programmeCountingNote, siteUnitsSummaryFromCounts } from "./js/app.js?v=742802f6ca";
+  import { supabase } from "./js/supabase-client.js?v=a2bff9be60";
+  import { prepareProjectExport, buildProjectExportPart, downloadExportBlob, describeExportProgress, exportProgressPercent, describeExportPlan, exportPartCount, isExportAbort } from "./js/project-export.js?v=a2bff9be60";
+  import { requireAuth, renderHeader, getParam, escapeHtml, formatDate, formatDateTime, showError, clearError, showSavedToast, RAG_LABEL, renderProgressBlock, geocodePostcode, generateMissingPlots, EXTERNAL_WORKS_TAG, BUILD_MILESTONES, externalWorksStale, externalWorksShareSet, externalWorksSuggestions, EXTERNAL_WORKS_STALE_DAYS, historyActorName, normalisedPackageShare, monthStartISO, getProjectControlSummary, getAttentionActions, getMemberEmailMap, CONTROL_LEVEL_BADGE, ACTION_PRIORITY_LABEL, ACTION_PRIORITY_BADGE, ACTION_STATUS_LABEL, ACTION_STATUS_BADGE, ACTION_DUE_LABEL, ACTION_DUE_BADGE, isFindingOutstanding, categoriseSnag, isSnagOutstanding, getProjectPlotReadiness, getMyCommercialRole, commercialCapabilities, getMyToolboxTalkRole, toolboxTalkCapabilities, getModuleRolesCatalog, getProjectModuleRoles, setProjectModuleRole, getCommercialOwnerAccessUserIds, getActiveProgramme, listProgrammeActivities, computeProgrammeComplete, countableProgrammeActivities, describeProgrammeActivityCounting, programmeCountingNote, siteUnitsSummaryFromCounts, comparePlotNumbers } from "./js/app.js?v=a2bff9be60";
 
   await requireAuth();
   const projectId = getParam("id");
@@ -1410,14 +1416,31 @@
       }
       document.getElementById("exportCommercialWrap").style.display = exportCanSeeCommercial ? "" : "none";
       exportCard.style.display = "block";
+      loadExportPlots();
     } catch {
       // A failed check just leaves the card hidden.
     }
   }
 
+  // Plot picker for the "Photos by plot" folders — "All plots" by
+  // default; the select itself only matters once "Choose specific
+  // plots" is picked. Same natural digit ordering (Plot 2 before
+  // Plot 10) as every other plot picker/list in this app.
+  async function loadExportPlots() {
+    const { data } = await supabase.from("plots").select("id, plot_number").eq("project_id", projectId);
+    const sorted = (data || []).slice().sort((a, b) => comparePlotNumbers(a.plot_number, b.plot_number));
+    document.getElementById("exportPlotsSelect").innerHTML = sorted.map((p) => `<option value="${p.id}">${escapeHtml(p.plot_number)}</option>`).join("");
+  }
+
   document.querySelectorAll('input[name="exportMode"]').forEach((radio) => {
     radio.addEventListener("change", () => {
       document.getElementById("exportScopes").disabled = document.getElementById("exportModeEverything").checked;
+    });
+  });
+
+  document.querySelectorAll('input[name="exportPlotsMode"]').forEach((radio) => {
+    radio.addEventListener("change", () => {
+      document.getElementById("exportPlotsSelect").disabled = document.getElementById("exportPlotsAll").checked;
     });
   });
 
@@ -1432,6 +1455,9 @@
     choices.commercial = exportCanSeeCommercial && document.getElementById("exportCommercial").checked;
     choices.include_superseded = document.getElementById("exportSuperseded").checked;
     choices.include_own_diary = document.getElementById("exportOwnDiary").checked;
+    choices.plots = document.getElementById("exportPlotsAll").checked
+      ? "all"
+      : [...document.getElementById("exportPlotsSelect").selectedOptions].map((o) => o.value);
     return choices;
   }
 
