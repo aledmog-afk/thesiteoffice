@@ -3,10 +3,10 @@
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
-<script src="js/theme-init.js?v=a2bff9be60"></script>
+<script src="js/theme-init.js?v=ecccba817c"></script>
 <link rel="icon" type="image/svg+xml" href="favicon.svg">
 <title>Plot – The Site Office</title>
-<link rel="stylesheet" href="css/app.css?v=a2bff9be60">
+<link rel="stylesheet" href="css/app.css?v=ecccba817c">
 <style>
   /* Same P18c mobile-stability fix as commercial-approval.html's own
      #sigCanvas — see the comment above sigStartDraw() below for why
@@ -219,8 +219,9 @@
 </div>
 
 <script type="module">
-  import { supabase } from "./js/supabase-client.js?v=a2bff9be60";
-  import { requireAuth, fillSitePhotoImages, renderHeader, getParam, escapeHtml, showError, clearError, showSavedToast, uploadImage, plotProgressMode, PLOT_STAGE_SOURCE_LABEL, formatDate, formatDateTime, historyActorName, getPlotHandoverReadiness, PLOT_READINESS_LABEL, PLOT_READINESS_BADGE, RFI_STATUS_BADGE, SNAG_STATUS_LABEL, SNAG_STATUS_BADGE, confirmPlotHandover, getPlotHandoverConfirmation, requestPlotHandoverShare, revokePlotHandoverShare, getPlotHandoverShares, buildPlotHandoverShareUrl, PLOT_HANDOVER_SHARE_STATUS_LABEL, PLOT_HANDOVER_SHARE_STATUS_BADGE, generatePlotHandoverPdfBlob, saveFileToDevice, deviceSaveStatusLabel } from "./js/app.js?v=a2bff9be60";
+  import { supabase } from "./js/supabase-client.js?v=ecccba817c";
+  import { requireAuth, fillSitePhotoImages, renderHeader, getParam, escapeHtml, showError, clearError, showSavedToast, uploadImage, getSitePhotoUrl, plotProgressMode, PLOT_STAGE_SOURCE_LABEL, formatDate, formatDateTime, historyActorName, getPlotHandoverReadiness, PLOT_READINESS_LABEL, PLOT_READINESS_BADGE, RFI_STATUS_BADGE, SNAG_STATUS_LABEL, SNAG_STATUS_BADGE, confirmPlotHandover, getPlotHandoverConfirmation, requestPlotHandoverShare, revokePlotHandoverShare, getPlotHandoverShares, buildPlotHandoverShareUrl, PLOT_HANDOVER_SHARE_STATUS_LABEL, PLOT_HANDOVER_SHARE_STATUS_BADGE, generatePlotHandoverPdfBlob, saveFileToDevice, deviceSaveStatusLabel } from "./js/app.js?v=ecccba817c";
+  import { openPhotoAnnotator } from "./js/photo-annotator.js?v=ecccba817c";
 
   await requireAuth();
   const plotId = getParam("id");
@@ -408,8 +409,12 @@
   function todayISO() { return new Date().toISOString().slice(0, 10); }
 
   function plotPhotoCardHtml(entry) {
-    const deleteBtn = entry.source === "direct" && isPlotPhotosEditor
+    const isDirectEditable = entry.source === "direct" && isPlotPhotosEditor;
+    const deleteBtn = isDirectEditable
       ? `<button type="button" class="remove" data-delete-plot-photo="${entry.photoId}" title="Delete photo" aria-label="Delete photo">&times;</button>`
+      : "";
+    const annotateBtn = isDirectEditable
+      ? `<button type="button" class="btn btn-outline btn-sm annotate-photo" data-annotate-plot-photo="${entry.photoId}">Annotate</button>`
       : "";
     return `
       <div class="photo-card" data-plot-photo-entry="${entry.id}">
@@ -422,9 +427,47 @@
           ${entry.link ? `<a href="${entry.link}" class="hint">${escapeHtml(entry.linkLabel || "")}</a>` : ""}
           ${entry.dateLabel ? `<div class="photo-card-category">${escapeHtml(entry.dateLabel)}</div>` : ""}
           ${entry.caption ? `<p class="photo-card-caption">${escapeHtml(entry.caption)}</p>` : ""}
+          ${annotateBtn}
         </div>
       </div>
     `;
+  }
+
+  async function annotatePlotPhoto(entry) {
+    let signedUrl;
+    try {
+      signedUrl = await getSitePhotoUrl(entry.path);
+    } catch (err) {
+      alert("Couldn't open that photo: " + (err.message || String(err)));
+      return;
+    }
+    if (!signedUrl) { alert("Couldn't open that photo."); return; }
+    const annotated = await openPhotoAnnotator(signedUrl, { title: "Annotate photo" });
+    if (!annotated) return;
+
+    let newPath = null;
+    let inserted = false;
+    try {
+      newPath = await uploadImage(annotated, `${entry.projectId}/plot-photos/${entry.plotId}`);
+      const { error: insertError } = await supabase.from("plot_photos").insert({
+        project_id: entry.projectId, plot_id: entry.plotId, bucket: "site-photos", path: newPath,
+        caption: entry.caption || null, taken_on: entry.takenOn, stage: entry.stage,
+      });
+      if (insertError) throw insertError;
+      inserted = true;
+      const { error: deleteError } = await supabase.from("plot_photos").delete().eq("id", entry.photoId);
+      if (deleteError) throw deleteError;
+    } catch (err) {
+      // Once the new row is in, the storage object it points at must
+      // never be removed — only a failed insert leaves newPath orphaned.
+      if (newPath && !inserted) {
+        try { await supabase.storage.from("site-photos").remove([newPath]); } catch {}
+      }
+      alert("Couldn't save the annotated photo: " + (err.message || String(err)));
+      if (inserted) await loadPlotPhotosTimeline();
+      return;
+    }
+    await loadPlotPhotosTimeline();
   }
 
   function renderPlotPhotosTimeline() {
@@ -442,6 +485,12 @@
         const { error } = await supabase.from("plot_photos").delete().eq("id", btn.dataset.deletePlotPhoto);
         if (error) { alert("Couldn't delete that photo: " + error.message); return; }
         await loadPlotPhotosTimeline();
+      });
+    });
+    wrap.querySelectorAll("[data-annotate-plot-photo]").forEach((btn) => {
+      btn.addEventListener("click", () => {
+        const entry = plotPhotoEntries.find((e) => String(e.photoId) === btn.dataset.annotatePlotPhoto);
+        if (entry) annotatePlotPhoto(entry);
       });
     });
   }
@@ -513,6 +562,7 @@
           caption: p.caption || "",
           dateLabel: p.taken_on ? formatDate(p.taken_on) : "",
           sortKey: p.created_at || "",
+          plotId: p.plot_id, projectId: p.project_id, stage: p.stage, takenOn: p.taken_on,
         });
       }
 

@@ -3,10 +3,10 @@
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
-<script src="js/theme-init.js?v=a2bff9be60"></script>
+<script src="js/theme-init.js?v=ecccba817c"></script>
 <link rel="icon" type="image/svg+xml" href="favicon.svg">
 <title>Snag List – The Site Office</title>
-<link rel="stylesheet" href="css/app.css?v=a2bff9be60">
+<link rel="stylesheet" href="css/app.css?v=ecccba817c">
 </head>
 <body>
 <div id="site-header"></div>
@@ -187,10 +187,11 @@
 <input type="file" id="completionPhotoInput" accept="image/*" style="display:none;">
 
 <script type="module">
-  import { supabase } from "./js/supabase-client.js?v=a2bff9be60";
-  import { requireAuth, fillSitePhotoImages, renderHeader, getParam, escapeHtml, formatDate, showError, clearError, wireRowMenus, showSavedToast, uploadImage, todayISO, comparePlotNumbers, SNAG_PRIORITIES, SNAG_PRIORITY_LABEL, SNAG_PRIORITY_BADGE, SNAG_STATUS_LABEL, SNAG_STATUS_BADGE, SNAG_ROOMS, SNAG_TRADES, getOrgCustomTrades, addOrgCustomTrade, getOrgCustomSnagDescriptions, addOrgCustomSnagDescription, categoriseSnag, assignSnag, verifySnag, unverifySnag, completeSnagWithPhoto, closeSnagWithEvidence, submitSnagForReview, approveSnagReview, rejectSnagReview, getSnagPhotos, addSnagPhoto, deleteSnagPhoto, getSnagCompletionPhotoCounts, createActionFromSnag, ACTION_STATUS_LABEL, ACTION_STATUS_BADGE, saveFileToDevice, deviceSavePhotoFilename, deviceSaveStatusLabel, moveSnagItemsToPlot, getProjectDrawings, getSnagDrawingPin, getDrawing, createDrawingPin, DRAWING_STOREYS, getSitePhotoUrl } from "./js/app.js?v=a2bff9be60";
+  import { supabase } from "./js/supabase-client.js?v=ecccba817c";
+  import { requireAuth, fillSitePhotoImages, renderHeader, getParam, escapeHtml, formatDate, showError, clearError, wireRowMenus, showSavedToast, uploadImage, todayISO, comparePlotNumbers, SNAG_PRIORITIES, SNAG_PRIORITY_LABEL, SNAG_PRIORITY_BADGE, SNAG_STATUS_LABEL, SNAG_STATUS_BADGE, SNAG_ROOMS, SNAG_TRADES, getOrgCustomTrades, addOrgCustomTrade, getOrgCustomSnagDescriptions, addOrgCustomSnagDescription, categoriseSnag, assignSnag, verifySnag, unverifySnag, completeSnagWithPhoto, closeSnagWithEvidence, submitSnagForReview, approveSnagReview, rejectSnagReview, getSnagPhotos, addSnagPhoto, deleteSnagPhoto, getSnagCompletionPhotoCounts, createActionFromSnag, ACTION_STATUS_LABEL, ACTION_STATUS_BADGE, saveFileToDevice, deviceSavePhotoFilename, deviceSaveStatusLabel, moveSnagItemsToPlot, getProjectDrawings, getSnagDrawingPin, getDrawing, createDrawingPin, DRAWING_STOREYS, getSitePhotoUrl } from "./js/app.js?v=ecccba817c";
+  import { openPhotoAnnotator } from "./js/photo-annotator.js?v=ecccba817c";
 
-  import { drawingCoversPlot, blockSnagLabel } from "./js/app.js?v=a2bff9be60";
+  import { drawingCoversPlot, blockSnagLabel } from "./js/app.js?v=ecccba817c";
   await requireAuth();
   const listId = getParam("id");
   if (!listId) window.location.href = "dashboard.html";
@@ -364,8 +365,11 @@
         <button type="button" class="btn btn-outline btn-sm" id="savePhotoDeviceBtn" ${deviceSaveStatus === "saving" ? "disabled" : ""}>Save to Device</button>
         <span class="hint" id="savePhotoDeviceStatus">${escapeHtml(deviceSaveStatusLabel(deviceSaveStatus))}</span>
       </div>` : "";
-    photoGrid.innerHTML = `<div class="photo-thumb"><img data-site-photo-src="${escapeHtml(photoUrl)}" alt=""></div>${saveHtml}`;
+    photoGrid.innerHTML = `<div class="photo-thumb"><img data-site-photo-src="${escapeHtml(photoUrl)}" alt=""></div>
+      <div style="margin-top:0.4rem;"><button type="button" class="btn btn-outline btn-sm" id="annotatePrimaryPhotoBtn">Annotate</button></div>
+      ${saveHtml}`;
     fillSitePhotoImages(photoGrid);
+    document.getElementById("annotatePrimaryPhotoBtn").addEventListener("click", annotatePrimaryPhoto);
     if (originalPhotoFile) {
       document.getElementById("savePhotoDeviceBtn").addEventListener("click", async () => {
         deviceSaveStatus = "saving";
@@ -375,6 +379,29 @@
         renderPhotoGrid();
       });
     }
+  }
+
+  async function annotatePrimaryPhoto() {
+    if (!photoUrl) return;
+    let signedUrl;
+    try {
+      signedUrl = await getSitePhotoUrl(photoUrl);
+    } catch (err) {
+      alert("Couldn't open that photo: " + (err.message || String(err)));
+      return;
+    }
+    if (!signedUrl) return;
+    const annotated = await openPhotoAnnotator(signedUrl, { title: "Annotate photo" });
+    if (!annotated) return;
+    try {
+      photoUrl = await uploadImage(annotated, `${snagList.project_id}/snags`);
+      originalPhotoFile = annotated;
+      deviceSaveStatus = null;
+    } catch (err) {
+      alert("Couldn't save the annotated photo: " + (err.message || String(err)));
+      return;
+    }
+    renderPhotoGrid();
   }
 
   // v52: renders the "Additional Photos" or "Completion Evidence"
@@ -388,6 +415,7 @@
       <div class="photo-thumb" style="position:relative;">
         <img data-site-photo-src="${escapeHtml(p.photo_url)}" alt="">
         <button type="button" class="btn btn-danger btn-sm" style="position:absolute; top:2px; right:2px;" onclick="removeExtraPhoto('${p.id}', '${kind}')">×</button>
+        <button type="button" class="btn btn-outline btn-sm" style="position:absolute; bottom:2px; left:2px;" onclick="annotateExtraPhoto('${p.id}', '${kind}')">Annotate</button>
       </div>
     `).join("");
     fillSitePhotoImages(grid);
@@ -405,6 +433,52 @@
     }
   }
   window.removeExtraPhoto = removeExtraPhoto;
+
+  // Annotating a saved snag_photos row always uploads a new object and
+  // inserts a new row (snag_photos has no UPDATE RLS policy) — the old
+  // row is only deleted once the new one is safely in, so a failed
+  // insert leaves the original photo intact.
+  async function annotateExtraPhoto(photoId, kind) {
+    const existing = extraPhotos[kind].find((p) => p.id === photoId);
+    if (!existing) return;
+    const editingId = document.getElementById("editingId").value;
+    if (!editingId) return;
+    let signedUrl;
+    try {
+      signedUrl = await getSitePhotoUrl(existing.photo_url);
+    } catch (err) {
+      alert("Couldn't open that photo: " + (err.message || String(err)));
+      return;
+    }
+    if (!signedUrl) return;
+    const annotated = await openPhotoAnnotator(signedUrl, { title: "Annotate photo" });
+    if (!annotated) return;
+
+    let newUrl = null;
+    let newPhoto = null;
+    try {
+      newUrl = await uploadImage(annotated, `${snagList.project_id}/snags`);
+      newPhoto = await addSnagPhoto(editingId, newUrl, kind);
+      await deleteSnagPhoto(photoId);
+    } catch (err) {
+      // Once the new row is in, the storage object it points at must
+      // never be removed — only a failed addSnagPhoto leaves newUrl orphaned.
+      if (newUrl && !newPhoto) {
+        try { await supabase.storage.from("site-photos").remove([newUrl]); } catch {}
+      }
+      alert("Couldn't save the annotated photo: " + (err.message || String(err)));
+      if (newPhoto) {
+        extraPhotos[kind] = [...extraPhotos[kind].filter((p) => p.id !== photoId), newPhoto];
+        renderExtraPhotoGrid(kind);
+        if (kind === "completion") loadSnags();
+      }
+      return;
+    }
+    extraPhotos[kind] = [...extraPhotos[kind].filter((p) => p.id !== photoId), newPhoto];
+    renderExtraPhotoGrid(kind);
+    if (kind === "completion") loadSnags();
+  }
+  window.annotateExtraPhoto = annotateExtraPhoto;
 
   // ─── v87/v89: drawing pin ────────────────────────────────────────
   // "This plot's own storey drawing(s)" for a plot-specific list, or
