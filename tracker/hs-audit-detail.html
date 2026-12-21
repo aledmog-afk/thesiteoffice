@@ -3,10 +3,10 @@
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
-<script src="js/theme-init.js?v=ecccba817c"></script>
+<script src="js/theme-init.js?v=d04c344035"></script>
 <link rel="icon" type="image/svg+xml" href="favicon.svg">
 <title>H&amp;S Audit – The Site Office</title>
-<link rel="stylesheet" href="css/app.css?v=ecccba817c">
+<link rel="stylesheet" href="css/app.css?v=d04c344035">
 </head>
 <body>
 <div id="site-header"></div>
@@ -62,8 +62,9 @@
 </div>
 
 <script type="module">
-  import { supabase } from "./js/supabase-client.js?v=ecccba817c";
-  import { requireAuth, fillSitePhotoImages, renderHeader, getParam, escapeHtml, showError, clearError, showSavedToast, uploadImage, HS_STATUS_LABEL, HS_STATUS_BADGE, HS_SEVERITY_LABEL, HS_SEVERITY_BADGE, hsAuditScore } from "./js/app.js?v=ecccba817c";
+  import { supabase } from "./js/supabase-client.js?v=d04c344035";
+  import { requireAuth, fillSitePhotoImages, renderHeader, getParam, escapeHtml, showError, clearError, showSavedToast, uploadImage, getSitePhotoUrl, removeSitePhoto, HS_STATUS_LABEL, HS_STATUS_BADGE, HS_SEVERITY_LABEL, HS_SEVERITY_BADGE, hsAuditScore } from "./js/app.js?v=d04c344035";
+  import { openPhotoAnnotator } from "./js/photo-annotator.js?v=d04c344035";
 
   await requireAuth();
   const auditId = getParam("id");
@@ -108,6 +109,7 @@
         <td><input type="text" class="item-notes-input" data-item-id="${item.id}" placeholder="Notes" value="${escapeHtml(item.notes) || ""}" style="min-width:140px;"></td>
         <td>
           ${item.photo_url ? `<a data-site-photo-href="${escapeHtml(item.photo_url)}" target="_blank" rel="noopener">📷</a> ` : ""}
+          ${item.photo_url ? `<button type="button" class="btn btn-outline btn-sm annotate-item-photo" data-item-id="${item.id}" style="font-size:0.65rem; padding:2px 6px;">Annotate</button> ` : ""}
           <input type="file" accept="image/*" data-item-id="${item.id}" class="item-photo-input" style="max-width:110px; font-size:0.7rem;">
         </td>
       </tr>
@@ -128,6 +130,53 @@
     fillSitePhotoImages(document.getElementById("itemRows"));
     wireItemRows();
     scoreBadgeHtml();
+  }
+
+  // Uploads first and only swaps hs_audit_items.photo_url once the DB
+  // update has actually committed — a failed update cleans up the new
+  // (now-orphaned) upload and leaves the old photo untouched; a
+  // successful update best-effort removes the now-unreferenced old one.
+  async function annotateItemPhoto(itemId) {
+    const item = items.find((i) => i.id === itemId);
+    if (!item || !item.photo_url) return;
+    clearError(errorBox);
+    let signedUrl;
+    try {
+      signedUrl = await getSitePhotoUrl(item.photo_url);
+    } catch (err) {
+      showError(errorBox, err);
+      return;
+    }
+    if (!signedUrl) return;
+    const annotated = await openPhotoAnnotator(signedUrl, { title: "Annotate photo" });
+    if (!annotated) return;
+
+    const oldUrl = item.photo_url;
+    let newUrl;
+    try {
+      newUrl = await uploadImage(annotated, `${audit.project_id}/hs-audits`);
+    } catch (err) {
+      showError(errorBox, err);
+      return;
+    }
+    try {
+      // .select("id") + a row-count check — a 0-row UPDATE (RLS denial,
+      // or the item deleted by someone else in the meantime) otherwise
+      // returns { error: null } and falls straight through, cleaning up
+      // oldUrl and toasting success for a write that never happened.
+      // Same guard the status/severity handlers below already use.
+      const { data, error } = await supabase.from("hs_audit_items").update({ photo_url: newUrl }).eq("id", itemId).select("id");
+      if (error) throw error;
+      if (!data || !data.length) throw new Error("Couldn't save the annotated photo — the update didn't take effect.");
+    } catch (err) {
+      await removeSitePhoto(newUrl);
+      showError(errorBox, err);
+      return;
+    }
+    if (oldUrl && oldUrl !== newUrl) await removeSitePhoto(oldUrl);
+    item.photo_url = newUrl;
+    renderChecklist();
+    showSavedToast("Photo updated.");
   }
 
   function wireItemRows() {
@@ -221,6 +270,9 @@
           input.value = "";
         }
       });
+    });
+    document.querySelectorAll(".annotate-item-photo").forEach((btn) => {
+      btn.addEventListener("click", () => annotateItemPhoto(btn.dataset.itemId));
     });
   }
 

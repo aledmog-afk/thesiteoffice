@@ -467,6 +467,28 @@ export function loadAssignSnag(supabase) {
   `)(supabase);
 }
 
+// Review fix on In-app Photo Annotation PR 2: removeSitePhoto() now
+// normalises through sitePhotoPath() first, so a legacy pre-v58 public
+// URL is cleaned up by its real storage key, not left behind because
+// the whole URL was passed to storage.remove() as if it were one. The
+// real sitePhotoPath() and its two private consts are extracted
+// alongside it, the same way every other real app.js helper here is.
+export function loadRemoveSitePhoto(supabase) {
+  const src = fs.readFileSync(new URL("../../tracker/js/app.js", import.meta.url), "utf8");
+  const marker = src.match(/const SITE_PHOTO_PUBLIC_MARKER = [\s\S]*?;\n/);
+  const bareRe = src.match(/const SITE_PHOTO_BARE_PATH_RE =\n[\s\S]*?;\n/);
+  const pathFn = src.match(/export function sitePhotoPath\([\s\S]*?\n\}\n/);
+  const removeFn = src.match(/export async function removeSitePhoto\([\s\S]*?\n\}\n/);
+  if (!marker || !bareRe || !pathFn || !removeFn) return async () => { throw new Error("removeSitePhoto not found"); };
+  return new Function("supabase", `
+    ${marker[0]}
+    ${bareRe[0]}
+    ${pathFn[0].replace(/^export /, "")}
+    ${removeFn[0].replace(/^export /, "")}
+    return removeSitePhoto;
+  `)(supabase);
+}
+
 export function loadShowSavedToast(doc, timeoutFn = setTimeout, clearFn = clearTimeout) {
   const src = fs.readFileSync(new URL("../../tracker/js/app.js", import.meta.url), "utf8");
   const el = src.match(/let activeSavedToastEl = null;\n/);

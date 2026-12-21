@@ -3,10 +3,10 @@
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
-<script src="js/theme-init.js?v=ecccba817c"></script>
+<script src="js/theme-init.js?v=d04c344035"></script>
 <link rel="icon" type="image/svg+xml" href="favicon.svg">
 <title>My Diary – The Site Office</title>
-<link rel="stylesheet" href="css/app.css?v=ecccba817c">
+<link rel="stylesheet" href="css/app.css?v=d04c344035">
 </head>
 <body>
 <div id="site-header"></div>
@@ -59,8 +59,9 @@
 </div>
 
 <script type="module">
-  import { supabase } from "./js/supabase-client.js?v=ecccba817c";
-  import { requireAuth, renderHeader, escapeHtml, formatDate, showError, clearError, wireRowMenus, getMyDiaryEntries, createDiaryEntry, updateDiaryEntry, deleteDiaryEntry, uploadPhoto, compressImage, getSitePhotoUrls, getActionsForDiaryEntry, createAction } from "./js/app.js?v=ecccba817c";
+  import { supabase } from "./js/supabase-client.js?v=d04c344035";
+  import { requireAuth, renderHeader, escapeHtml, formatDate, showError, clearError, wireRowMenus, getMyDiaryEntries, createDiaryEntry, updateDiaryEntry, deleteDiaryEntry, uploadPhoto, compressImage, uploadImage, getSitePhotoUrl, getSitePhotoUrls, removeSitePhoto, getActionsForDiaryEntry, createAction } from "./js/app.js?v=d04c344035";
+  import { openPhotoAnnotator } from "./js/photo-annotator.js?v=d04c344035";
 
   const me = await requireAuth();
   renderHeader([{ label: "Dashboard", href: "dashboard.html" }, { label: "My Diary" }]);
@@ -177,9 +178,72 @@
         const refs = e.photos.map((p) => p.path || p);
         const urls = await getSitePhotoUrls(refs).catch(() => new Map());
         const wrap = document.querySelector(`[data-photos="${e.id}"]`);
-        if (wrap) wrap.innerHTML = refs.map((r) => urls.get(r) ? `<a href="${urls.get(r)}" target="_blank" rel="noopener"><img src="${urls.get(r)}" style="max-width:90px; max-height:90px; border-radius:6px;"></a>` : "").join("");
+        if (wrap) wrap.innerHTML = refs.map((r) => {
+          const url = urls.get(r);
+          if (!url) return "";
+          // Annotating a diary photo needs a project to re-upload into
+          // (uploadImage(file, `${project_id}/diary`)), so it's only
+          // offered on site-assigned entries — matches the photos field
+          // itself only being editable once a site is picked.
+          const annotateBtn = e.project_id ? `<button type="button" class="btn btn-outline btn-sm" data-annotate-photo="${e.id}" data-path="${escapeHtml(r)}" style="display:block; margin-top:0.2rem; font-size:0.65rem; padding:2px 6px;">Annotate</button>` : "";
+          return `<div style="display:inline-block; vertical-align:top; text-align:center; margin:0 0.4rem 0.4rem 0;"><a href="${url}" target="_blank" rel="noopener"><img src="${url}" style="max-width:90px; max-height:90px; border-radius:6px; display:block;"></a>${annotateBtn}</div>`;
+        }).join("");
       }
     }
+  }
+
+  // Diary photos have no update-in-place: replacing one means uploading
+  // the annotated copy, persisting the whole `photos` array with just
+  // that one path swapped, and only then best-effort removing the old
+  // object — a failed save leaves the original untouched, and a failed
+  // cleanup afterwards just leaves a harmless orphan rather than losing
+  // the new photo.
+  async function annotateDiaryPhoto(entryId, oldPath) {
+    clearError(errorBox);
+    let signedUrl;
+    try {
+      signedUrl = await getSitePhotoUrl(oldPath);
+    } catch (err) {
+      showError(errorBox, err);
+      return;
+    }
+    if (!signedUrl) return;
+    const annotated = await openPhotoAnnotator(signedUrl, { title: "Annotate photo" });
+    if (!annotated) return;
+
+    const entries = await getMyDiaryEntries();
+    const entry = entries.find((x) => x.id === entryId);
+    // Re-checked here, not just at button-render time — if the site
+    // assignment was cleared in another tab between render and click,
+    // there's no project to re-upload under (uploadImage() would be
+    // called with "null/diary" as its path).
+    if (!entry || !entry.project_id) return;
+
+    let newPath;
+    try {
+      newPath = await uploadImage(annotated, `${entry.project_id}/diary`);
+    } catch (err) {
+      showError(errorBox, err);
+      return;
+    }
+
+    const photos = entry.photos || [];
+    const nextPhotos = photos.map((p) => {
+      const path = p && typeof p === "object" ? p.path : p;
+      if (path !== oldPath) return p;
+      return p && typeof p === "object" ? { ...p, path: newPath } : { path: newPath };
+    });
+
+    try {
+      await updateDiaryEntry(entryId, { photos: nextPhotos });
+    } catch (err) {
+      await removeSitePhoto(newPath);
+      showError(errorBox, err);
+      return;
+    }
+    if (oldPath && oldPath !== newPath) await removeSitePhoto(oldPath);
+    if (editingId === entryId) editingPhotos = nextPhotos;
+    await loadEntries();
   }
 
   document.getElementById("entryList").addEventListener("click", async (e) => {
@@ -188,6 +252,8 @@
       const entries = await getMyDiaryEntries();
       const entry = entries.find((x) => x.id === t.dataset.edit);
       if (entry) startEdit(entry);
+    } else if (t.dataset.annotatePhoto) {
+      await annotateDiaryPhoto(t.dataset.annotatePhoto, t.dataset.path);
     } else if (t.dataset.delete) {
       if (!window.confirm("Delete this diary entry?")) return;
       try { await deleteDiaryEntry(t.dataset.delete); await loadEntries(); } catch (err) { showError(errorBox, err); }

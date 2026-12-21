@@ -3,10 +3,10 @@
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
-<script src="js/theme-init.js?v=ecccba817c"></script>
+<script src="js/theme-init.js?v=d04c344035"></script>
 <link rel="icon" type="image/svg+xml" href="favicon.svg">
 <title>Inspection – The Site Office</title>
-<link rel="stylesheet" href="css/app.css?v=ecccba817c">
+<link rel="stylesheet" href="css/app.css?v=d04c344035">
 <style>
   .finding-card { border: 1px solid var(--rule); border-radius: 8px; padding: 1rem; margin-bottom: 1rem; }
   .finding-head { display: flex; align-items: flex-start; justify-content: space-between; gap: 0.6rem; flex-wrap: wrap; }
@@ -122,8 +122,9 @@
 </div>
 
 <script type="module">
-  import { supabase } from "./js/supabase-client.js?v=ecccba817c";
-  import { requireAuth, fillSitePhotoImages, renderHeader, getParam, escapeHtml, formatDate, showError, clearError, showSavedToast, getInspection, updateInspection, deleteInspection, getFindings, createFinding, updateFinding, resolveFinding, deleteFinding, createActionFromFinding, createSnagFromFinding, getFindingPhotos, addFindingPhoto, deleteFindingPhoto, comparePlotNumbers, INSPECTION_TYPES, INSPECTION_TYPE_LABEL, INSPECTION_STATUSES, INSPECTION_STATUS_LABEL, INSPECTION_STATUS_BADGE, INSPECTION_OVERALL_RESULTS, INSPECTION_OVERALL_RESULT_LABEL, INSPECTION_OVERALL_RESULT_BADGE, FINDING_SEVERITIES, FINDING_SEVERITY_LABEL, FINDING_SEVERITY_BADGE, FINDING_STATUSES, FINDING_STATUS_LABEL, FINDING_STATUS_BADGE, isFindingOutstanding, ACTION_PRIORITIES, ACTION_PRIORITY_LABEL, ACTION_STATUS_LABEL, ACTION_STATUS_BADGE, SNAG_PRIORITIES, SNAG_PRIORITY_LABEL, SNAG_STATUS_LABEL, SNAG_STATUS_BADGE, saveFileToDevice, deviceSavePhotoFilename, deviceSaveStatusLabel, generateInspectionPdfBlob, WEATHER_CONDITIONS, fetchWeatherConditions, mountTableEditor, RESOURCE_ADEQUACY, RESOURCE_ADEQUACY_BADGE, PLANT_RECORD_COLUMNS } from "./js/app.js?v=ecccba817c";
+  import { supabase } from "./js/supabase-client.js?v=d04c344035";
+  import { requireAuth, fillSitePhotoImages, renderHeader, getParam, escapeHtml, formatDate, showError, clearError, showSavedToast, getInspection, updateInspection, deleteInspection, getFindings, createFinding, updateFinding, resolveFinding, deleteFinding, createActionFromFinding, createSnagFromFinding, getFindingPhotos, addFindingPhoto, deleteFindingPhoto, getSitePhotoUrl, removeSitePhoto, comparePlotNumbers, INSPECTION_TYPES, INSPECTION_TYPE_LABEL, INSPECTION_STATUSES, INSPECTION_STATUS_LABEL, INSPECTION_STATUS_BADGE, INSPECTION_OVERALL_RESULTS, INSPECTION_OVERALL_RESULT_LABEL, INSPECTION_OVERALL_RESULT_BADGE, FINDING_SEVERITIES, FINDING_SEVERITY_LABEL, FINDING_SEVERITY_BADGE, FINDING_STATUSES, FINDING_STATUS_LABEL, FINDING_STATUS_BADGE, isFindingOutstanding, ACTION_PRIORITIES, ACTION_PRIORITY_LABEL, ACTION_STATUS_LABEL, ACTION_STATUS_BADGE, SNAG_PRIORITIES, SNAG_PRIORITY_LABEL, SNAG_STATUS_LABEL, SNAG_STATUS_BADGE, saveFileToDevice, deviceSavePhotoFilename, deviceSaveStatusLabel, generateInspectionPdfBlob, WEATHER_CONDITIONS, fetchWeatherConditions, mountTableEditor, RESOURCE_ADEQUACY, RESOURCE_ADEQUACY_BADGE, PLANT_RECORD_COLUMNS } from "./js/app.js?v=d04c344035";
+  import { openPhotoAnnotator } from "./js/photo-annotator.js?v=d04c344035";
 
   await requireAuth();
   const inspectionId = getParam("id");
@@ -473,6 +474,52 @@
     }
   };
 
+  // Annotating a finding photo always adds a NEW inspection_finding_photos
+  // row (there's no update function — same "delete and re-add" convention
+  // as every other photo attachment here) and only removes the old row
+  // once the new one is safely in, so a failed insert/delete never loses
+  // the original photo. addFindingPhoto() itself cleans up its own
+  // upload if the insert fails, so this only needs to handle the old row.
+  window.annotateFindingPhoto = async (findingId, photoId) => {
+    const photo = (photosByFinding[findingId] || []).find((p) => p.id === photoId);
+    if (!photo) return;
+    clearError(errorBox);
+    let signedUrl;
+    try {
+      signedUrl = await getSitePhotoUrl(photo.photo_url);
+    } catch (err) {
+      showError(errorBox, err);
+      return;
+    }
+    if (!signedUrl) return;
+    const annotated = await openPhotoAnnotator(signedUrl, { title: "Annotate photo" });
+    if (!annotated) return;
+
+    let newPhoto;
+    try {
+      newPhoto = await addFindingPhoto(findingId, inspection.project_id, annotated, { description: photo.description ?? null, plotId: photo.plot_id ?? null });
+    } catch (err) {
+      showError(errorBox, err);
+      return;
+    }
+    photoDeviceState.set(newPhoto, { file: annotated, status: null });
+
+    let oldDeleted = false;
+    try {
+      await deleteFindingPhoto(photoId);
+      oldDeleted = true;
+    } catch (err) {
+      showError(errorBox, err);
+    }
+    if (oldDeleted) {
+      await removeSitePhoto(photo.photo_url);
+      photosByFinding[findingId] = (photosByFinding[findingId] || []).map((p) => (p.id === photoId ? newPhoto : p));
+    } else {
+      photosByFinding[findingId] = [...(photosByFinding[findingId] || []), newPhoto];
+    }
+    renderFindings();
+  };
+
   function severityOptionsHtml(current) {
     return FINDING_SEVERITIES.map((s) => `<option value="${s}" ${s === current ? "selected" : ""}>${FINDING_SEVERITY_LABEL[s]}</option>`).join("");
   }
@@ -570,6 +617,7 @@
             return `<div style="display:inline-block; vertical-align:top; margin:0 0.6rem 0.6rem 0; max-width:100px;">
               <a data-site-photo-href="${escapeHtml(p.photo_url)}" target="_blank" rel="noopener"><img data-site-photo-src="${escapeHtml(p.photo_url)}" alt=""></a>
               ${captionHtml}
+              <div style="margin-top:0.3rem;"><button type="button" class="btn btn-outline btn-sm annotate-photo" onclick="annotateFindingPhoto('${f.id}', '${p.id}')">Annotate</button></div>
               ${saveHtml}
             </div>`;
           }).join("")}
