@@ -206,12 +206,12 @@ const editTables = (extra = {}) => ({
 });
 const pinOptions = (document) => [...document.getElementById("pinDrawingSelect").options].map((o) => o.value).filter(Boolean);
 
-test("snag-list-edit.html: a block list is titled by its block and plots, and lists each item's plot ('Whole block' when untagged)", async () => {
+test("snag-list-edit.html: a block list is titled by its block and plots, lists each item's plot ('Whole block' when untagged), and orders rows by plot number (untagged last)", async () => {
   const { document } = await runEdit(editTables());
   assert.equal(document.getElementById("listTitle").textContent, "Flats 14-19 – Flats 14-19 (Plots 14–19)");
   assert.match(document.getElementById("tableHead").textContent, /Plot/);
   const plotCells = [...document.querySelectorAll("#snagRows tr")].map((r) => r.querySelectorAll("td")[2].textContent.trim());
-  assert.deepEqual(plotCells, ["Whole block", "15"]);
+  assert.deepEqual(plotCells, ["15", "Whole block"], "plot-tagged rows sort by plot number ahead of untagged 'Whole block' rows, not by raised order");
   assert.equal(document.getElementById("deleteListBtn").style.display, "inline-block");
   assert.equal(document.getElementById("moveToPlotBtn").style.display, "none", "Move to Plot is a plot-list action only");
 });
@@ -254,6 +254,34 @@ test("snag-list-edit.html: saving a block list item sends its plot tag (or null 
 test("snag-list-edit.html: a member who can't read blocks gets just the list's own title", async () => {
   const { document } = await runEdit(editTables({ blocks: [], snag_lists: [{ ...blockListRow, title: "Externals" }] }));
   assert.equal(document.getElementById("listTitle").textContent, "Externals");
+});
+
+test("snag-list-edit.html: block-list items sort by plot number regardless of raised order, same-plot items keeping their item-number order", async () => {
+  const { document } = await runEdit(editTables({
+    snag_items: [
+      { id: "s1", item_no: 1, snag_list_id: "LB", plot_id: "p19", location: "First raised, plot 19", description: "x", status: "open", priority: "medium", project_id: PROJECT },
+      { id: "s2", item_no: 2, snag_list_id: "LB", plot_id: "p14", location: "Second raised, plot 14, first", description: "x", status: "open", priority: "medium", project_id: PROJECT },
+      { id: "s3", item_no: 3, snag_list_id: "LB", plot_id: "p14", location: "Third raised, plot 14, second", description: "x", status: "open", priority: "medium", project_id: PROJECT },
+      { id: "s4", item_no: 4, snag_list_id: "LB", plot_id: null, location: "Fourth raised, whole block", description: "x", status: "open", priority: "medium", project_id: PROJECT },
+    ],
+  }));
+  const rows = [...document.querySelectorAll("#snagRows tr")];
+  assert.deepEqual(rows.map((r) => r.querySelectorAll("td")[2].textContent.trim()), ["14", "14", "19", "Whole block"]);
+  assert.deepEqual(rows.map((r) => r.querySelectorAll("td")[3].textContent.trim()), ["Second raised, plot 14, first", "Third raised, plot 14, second", "First raised, plot 19", "Fourth raised, whole block"]);
+});
+
+test("snag-list-edit.html: a general (not block) list's items sort by plot number across the whole project too, not just one block's plots", async () => {
+  const generalListRow = { id: "LB", project_id: PROJECT, plot_id: null, block_id: null, title: "Site walk", projects: { id: PROJECT, name: "Tudor Inn", org_id: "org1" }, plots: null };
+  const { document } = await runEdit({
+    snag_lists: [generalListRow], blocks: [BLOCK, BLOCK2], plots: PLOTS,
+    snag_items: [
+      { id: "g1", item_no: 1, snag_list_id: "LB", plot_id: "p19", location: "a", description: "x", status: "open", priority: "medium", project_id: PROJECT },
+      { id: "g2", item_no: 2, snag_list_id: "LB", plot_id: "p1", location: "b", description: "x", status: "open", priority: "medium", project_id: PROJECT },
+      { id: "g3", item_no: 3, snag_list_id: "LB", plot_id: null, location: "c", description: "x", status: "open", priority: "medium", project_id: PROJECT },
+    ],
+  });
+  const plotCells = [...document.querySelectorAll("#snagRows tr")].map((r) => r.querySelectorAll("td")[2].textContent.trim());
+  assert.deepEqual(plotCells, ["1", "19", "External / Site-wide"], "p1 (block B2) and p19 (block B1) both sort purely by number, spanning blocks");
 });
 
 // ─── drawing-view.html ───────────────────────────────────────────
@@ -323,7 +351,7 @@ test("blockSnagLabel (app.js): consecutive, scattered, long and empty plot sets"
 });
 
 // ─── snag-list-view.html (the PDF) ───────────────────────────────
-test("snag-list-view.html: a block list's sheet is headed by its block and plots, with a Plot column per item", async () => {
+test("snag-list-view.html: a block list's sheet is headed by its block and plots, with a Plot column per item, ordered by plot number (untagged last)", async () => {
   const { document } = await runPage(page("snag-list-view.html"), extractScript(page("snag-list-view.html")), {
     ...common, __url: "https://example.com/tracker/snag-list-view.html?id=LB", getParam: () => "LB",
     getOrgLogoUrl: async () => null, isSnagOutstanding: (s) => s.status === "open",
@@ -336,7 +364,27 @@ test("snag-list-view.html: a block list's sheet is headed by its block and plots
   assert.equal(doc.querySelector("h1").textContent, "Externals – Flats 14-19 (Plots 14–19)");
   assert.equal(document.title, "Tudor Inn - Externals - Flats 14-19 (Plots 14–19)");
   assert.deepEqual([...doc.querySelectorAll("thead th")].map((t) => t.textContent).slice(0, 2), ["#", "Plot"]);
-  assert.deepEqual([...doc.querySelectorAll("tbody tr")].map((r) => r.querySelectorAll("td")[1].textContent.trim()), ["Whole block", "15"]);
+  assert.deepEqual([...doc.querySelectorAll("tbody tr")].map((r) => r.querySelectorAll("td")[1].textContent.trim()), ["15", "Whole block"], "plot-tagged rows sort by plot number ahead of untagged 'Whole block' rows");
+});
+
+test("snag-list-view.html: block-list items sort by plot number regardless of raised order, same-plot items keeping their item-number order", async () => {
+  const { document } = await runPage(page("snag-list-view.html"), extractScript(page("snag-list-view.html")), {
+    ...common, __url: "https://example.com/tracker/snag-list-view.html?id=LB", getParam: () => "LB",
+    getOrgLogoUrl: async () => null, isSnagOutstanding: (s) => s.status === "open",
+    SNAG_STATUS_LABEL: { open: "Open" }, SNAG_STATUS_BADGE: { open: "badge-red" },
+    getDrawingPinsForSnagItems: async () => [], buildPinnedDrawingsHtml: () => "", getSitePhotoUrls: async () => new Map(),
+    supabase: makeSupabase(editTables({
+      snag_items: [
+        { id: "s1", item_no: 1, snag_list_id: "LB", plot_id: "p19", location: "First raised, plot 19", description: "x", status: "open", priority: "medium", project_id: PROJECT },
+        { id: "s2", item_no: 2, snag_list_id: "LB", plot_id: "p14", location: "Second raised, plot 14, first", description: "x", status: "open", priority: "medium", project_id: PROJECT },
+        { id: "s3", item_no: 3, snag_list_id: "LB", plot_id: "p14", location: "Third raised, plot 14, second", description: "x", status: "open", priority: "medium", project_id: PROJECT },
+      ],
+    })),
+  });
+  await wait(30);
+  const rows = [...document.querySelectorAll("#doc tbody tr")];
+  assert.deepEqual(rows.map((r) => r.querySelectorAll("td")[1].textContent.trim()), ["14", "14", "19"]);
+  assert.deepEqual(rows.map((r) => r.querySelectorAll("td")[3].textContent.trim()), ["Second raised, plot 14, first", "Third raised, plot 14, second", "First raised, plot 19"]);
 });
 
 // ─── snagging-report.html ────────────────────────────────────────
