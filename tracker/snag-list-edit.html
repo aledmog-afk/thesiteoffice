@@ -1280,6 +1280,21 @@
       .eq("snag_list_id", listId)
       .order("item_no", { ascending: true });
     if (!error) allSnags = data || [];
+    if (itemsTagPlot) {
+      // A general/block list tags each item with its own plot (the
+      // "Plot" column in render()) — order the table by plot number, not
+      // just item_no, so it reads the way the site team actually walks
+      // the block. Items with no plot tag ("Whole block"/"External /
+      // Site-wide") sort after every plot-tagged item, same convention
+      // snagging-report.html already uses.
+      allSnags.sort((a, b) => {
+        const aPlot = a.plot_id ? plotsById[a.plot_id] : null;
+        const bPlot = b.plot_id ? plotsById[b.plot_id] : null;
+        if (aPlot && bPlot) return comparePlotNumbers(aPlot, bPlot) || (a.item_no || 0) - (b.item_no || 0);
+        if (!!aPlot !== !!bPlot) return aPlot ? -1 : 1;
+        return (a.item_no || 0) - (b.item_no || 0);
+      });
+    }
     // A snag selected for bulk-assign that's since been deleted (by this
     // page or elsewhere) must not silently inflate the selection count —
     // its checkbox can no longer even render for the user to un-tick it.
