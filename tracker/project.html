@@ -3,10 +3,10 @@
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
-<script src="js/theme-init.js?v=2aa994a279"></script>
+<script src="js/theme-init.js?v=d04c344035"></script>
 <link rel="icon" type="image/svg+xml" href="favicon.svg">
 <title>Site – The Site Office</title>
-<link rel="stylesheet" href="css/app.css?v=2aa994a279">
+<link rel="stylesheet" href="css/app.css?v=d04c344035">
 </head>
 <body>
 <div id="site-header"></div>
@@ -412,9 +412,9 @@
 </div>
 
 <script type="module">
-  import { supabase } from "./js/supabase-client.js?v=2aa994a279";
-  import { prepareProjectExport, buildProjectExportPart, downloadExportBlob, describeExportProgress, exportProgressPercent, describeExportPlan, exportPartCount, isExportAbort } from "./js/project-export.js?v=2aa994a279";
-  import { requireAuth, renderHeader, getParam, escapeHtml, formatDate, formatDateTime, showError, clearError, showSavedToast, RAG_LABEL, renderProgressBlock, geocodePostcode, generateMissingPlots, EXTERNAL_WORKS_TAG, BUILD_MILESTONES, externalWorksStale, externalWorksShareSet, externalWorksSuggestions, EXTERNAL_WORKS_STALE_DAYS, historyActorName, normalisedPackageShare, monthStartISO, getProjectControlSummary, getAttentionActions, getMemberEmailMap, CONTROL_LEVEL_BADGE, ACTION_PRIORITY_LABEL, ACTION_PRIORITY_BADGE, ACTION_STATUS_LABEL, ACTION_STATUS_BADGE, ACTION_DUE_LABEL, ACTION_DUE_BADGE, isFindingOutstanding, categoriseSnag, isSnagOutstanding, getProjectPlotReadiness, getMyCommercialRole, commercialCapabilities, getMyToolboxTalkRole, toolboxTalkCapabilities, getModuleRolesCatalog, getProjectModuleRoles, setProjectModuleRole, getCommercialOwnerAccessUserIds, getActiveProgramme, listProgrammeActivities, computeProgrammeComplete, countableProgrammeActivities, describeProgrammeActivityCounting, programmeCountingNote, siteUnitsSummaryFromCounts, comparePlotNumbers } from "./js/app.js?v=2aa994a279";
+  import { supabase } from "./js/supabase-client.js?v=d04c344035";
+  import { prepareProjectExport, buildProjectExportPart, downloadExportBlob, describeExportProgress, exportProgressPercent, describeExportPlan, exportPartCount, isExportAbort } from "./js/project-export.js?v=d04c344035";
+  import { requireAuth, renderHeader, getParam, escapeHtml, formatDate, formatDateTime, showError, clearError, showSavedToast, RAG_LABEL, renderProgressBlock, geocodePostcode, generateMissingPlots, EXTERNAL_WORKS_TAG, BUILD_MILESTONES, externalWorksStale, externalWorksShareSet, externalWorksSuggestions, EXTERNAL_WORKS_STALE_DAYS, historyActorName, normalisedPackageShare, monthStartISO, getProjectControlSummary, getAttentionActions, getMemberEmailMap, CONTROL_LEVEL_BADGE, ACTION_PRIORITY_LABEL, ACTION_PRIORITY_BADGE, ACTION_STATUS_LABEL, ACTION_STATUS_BADGE, ACTION_DUE_LABEL, ACTION_DUE_BADGE, isFindingOutstanding, categoriseSnag, isSnagOutstanding, getProjectPlotReadiness, getMyCommercialRole, commercialCapabilities, getMyToolboxTalkRole, toolboxTalkCapabilities, getModuleRolesCatalog, getProjectModuleRoles, setProjectModuleRole, getCommercialOwnerAccessUserIds, getActiveProgramme, listProgrammeActivities, computeProgrammeComplete, countableProgrammeActivities, describeProgrammeActivityCounting, programmeCountingNote, siteUnitsSummaryFromCounts, comparePlotNumbers } from "./js/app.js?v=d04c344035";
 
   await requireAuth();
   const projectId = getParam("id");

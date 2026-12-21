@@ -28,6 +28,7 @@ function makeStore() {
     ],
     removedStoragePaths: [],
     failUpdateOnce: false,
+    blockUpdateOnce: false,
   };
 }
 
@@ -46,13 +47,25 @@ function hsSupabaseMock(store) {
               eq(field, value) {
                 const row = store.items.find((i) => (field === "id" ? i.id === value : i[field] === value));
                 let error = null;
+                // A silent 0-row UPDATE — RLS denied it, or the item was
+                // deleted by someone else in the meantime — PostgREST
+                // reports this as { error: null, data: [] }, never an
+                // error, so annotateItemPhoto() must check the row count
+                // itself (same guard the status/severity handlers use).
+                let blocked = false;
                 if (store.failUpdateOnce) {
                   store.failUpdateOnce = false;
                   error = { message: "network error saving item" };
+                } else if (store.blockUpdateOnce) {
+                  store.blockUpdateOnce = false;
+                  blocked = true;
                 } else if (row) {
                   Object.assign(row, updates);
                 }
-                return { error, select: async () => ({ data: error || !row ? null : [{ ...row }], error }) };
+                return {
+                  error,
+                  select: async () => (error ? { data: null, error } : { data: blocked ? [] : [{ ...row }], error: null }),
+                };
               },
             };
           },
@@ -155,6 +168,20 @@ test("hs-audit-detail.html: if the DB update fails, the orphaned new upload is r
   assert.equal(store.items.find((i) => i.id === "i1").photo_url, OLD_URL, "the old photo_url must be untouched when the DB update fails");
   const html = document.getElementById("itemRows").innerHTML;
   assert.match(html, new RegExp(OLD_URL.replace(/[/.]/g, "\\$&")));
+});
+
+test("hs-audit-detail.html: if the update affects 0 rows (RLS denial or a concurrent delete), the orphaned new upload is removed and oldUrl is left untouched", async () => {
+  const store = makeStore();
+  store.blockUpdateOnce = true;
+  const { document } = await run(store);
+  await wait(30);
+
+  fireEvent(document.querySelector('tr[data-item-id="i1"] .annotate-item-photo'), "click");
+  await wait(30);
+
+  assert.deepEqual(store.removedStoragePaths, [ANNOTATED_PATH], "a 0-row update must be treated as a failure — the orphaned new upload must be cleaned up");
+  assert.equal(store.items.find((i) => i.id === "i1").photo_url, OLD_URL, "oldUrl must be untouched when the update silently affected 0 rows");
+  assert.ok(document.getElementById("errorBox").textContent, "an error must be shown instead of a saved toast");
 });
 
 test("hs-audit-detail.html: if the upload itself fails, no DB update and no storage removal happen", async () => {

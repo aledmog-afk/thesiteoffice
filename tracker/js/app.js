@@ -1,4 +1,4 @@
-import { supabase } from "./supabase-client.js?v=2aa994a279";
+import { supabase } from "./supabase-client.js?v=d04c344035";
 
 // ─── Pagination ─────────────────────────────────────────────────
 // PostgREST (Supabase's own query layer) caps a single response at
@@ -469,9 +469,14 @@ export async function uploadPhoto(file, path) {
 // state is always the source of truth, a leftover storage object is
 // harmless, and callers already decide what to do about the error.
 export async function removeSitePhoto(path, client = supabase) {
-  if (!path) return;
+  // sitePhotoPath() strips a legacy pre-v58 public URL down to its bare
+  // storage key — without this, a row still carrying that old shape
+  // would call .remove() with the whole URL as the "key" and silently
+  // no-op, leaving the object behind forever.
+  const key = sitePhotoPath(path);
+  if (!key) return;
   try {
-    await client.storage.from("site-photos").remove([path]);
+    await client.storage.from("site-photos").remove([key]);
   } catch {}
 }
 

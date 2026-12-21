@@ -147,6 +147,28 @@ test("my-diary.html: if updateDiaryEntry fails, the orphaned new upload is remov
   assert.equal(document.getElementById("errorBox").style.display, "block");
 });
 
+test("my-diary.html: if the entry's site assignment was cleared (in another tab) between opening the annotator and saving, no upload and no DB write occur", async () => {
+  const siteEntry = { id: "d1", entry_date: "2026-11-01", project_id: PROJECT_ID, body: "Site note", photos: [{ path: OLD_PATH }] };
+  const clearedEntry = { ...siteEntry, project_id: null };
+  let fetchCount = 0;
+  const { ctx: c, calls } = ctx();
+  // annotateDiaryPhoto() re-fetches entries AFTER the annotator closes —
+  // the first call (page load, rendering the Annotate button) still
+  // sees the site-assigned entry; the second (inside the handler) sees
+  // it with project_id cleared, simulating a change made elsewhere
+  // between the button rendering and the user clicking Save.
+  c.getMyDiaryEntries = async () => { fetchCount += 1; return [fetchCount === 1 ? siteEntry : clearedEntry]; };
+  const { document } = await runPage(PAGE, extractScript(PAGE), c);
+  await wait(30);
+
+  fireEvent(document.querySelector('[data-annotate-photo="d1"]'), "click");
+  await wait(30);
+
+  assert.deepEqual(calls.filter((x) => x[0] === "uploadImage"), [], "uploadImage must never be called with a null project_id (which would upload under \"null/diary\")");
+  assert.deepEqual(calls.filter((x) => x[0] === "update"), []);
+  assert.deepEqual(calls.filter((x) => x[0] === "removeSitePhoto"), []);
+});
+
 test("my-diary.html: if the upload itself fails, no save and no removal happen", async () => {
   const siteEntry = { id: "d1", entry_date: "2026-11-01", project_id: PROJECT_ID, body: "Site note", photos: [{ path: OLD_PATH }] };
   const { ctx: c, calls } = ctx({ uploadImage: async () => { throw new Error("network down"); } });

@@ -3,10 +3,10 @@
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
-<script src="js/theme-init.js?v=2aa994a279"></script>
+<script src="js/theme-init.js?v=d04c344035"></script>
 <link rel="icon" type="image/svg+xml" href="favicon.svg">
 <title>My Diary – The Site Office</title>
-<link rel="stylesheet" href="css/app.css?v=2aa994a279">
+<link rel="stylesheet" href="css/app.css?v=d04c344035">
 </head>
 <body>
 <div id="site-header"></div>
@@ -59,9 +59,9 @@
 </div>
 
 <script type="module">
-  import { supabase } from "./js/supabase-client.js?v=2aa994a279";
-  import { requireAuth, renderHeader, escapeHtml, formatDate, showError, clearError, wireRowMenus, getMyDiaryEntries, createDiaryEntry, updateDiaryEntry, deleteDiaryEntry, uploadPhoto, compressImage, uploadImage, getSitePhotoUrl, getSitePhotoUrls, removeSitePhoto, getActionsForDiaryEntry, createAction } from "./js/app.js?v=2aa994a279";
-  import { openPhotoAnnotator } from "./js/photo-annotator.js?v=2aa994a279";
+  import { supabase } from "./js/supabase-client.js?v=d04c344035";
+  import { requireAuth, renderHeader, escapeHtml, formatDate, showError, clearError, wireRowMenus, getMyDiaryEntries, createDiaryEntry, updateDiaryEntry, deleteDiaryEntry, uploadPhoto, compressImage, uploadImage, getSitePhotoUrl, getSitePhotoUrls, removeSitePhoto, getActionsForDiaryEntry, createAction } from "./js/app.js?v=d04c344035";
+  import { openPhotoAnnotator } from "./js/photo-annotator.js?v=d04c344035";
 
   const me = await requireAuth();
   renderHeader([{ label: "Dashboard", href: "dashboard.html" }, { label: "My Diary" }]);
@@ -213,7 +213,11 @@
 
     const entries = await getMyDiaryEntries();
     const entry = entries.find((x) => x.id === entryId);
-    if (!entry) return;
+    // Re-checked here, not just at button-render time — if the site
+    // assignment was cleared in another tab between render and click,
+    // there's no project to re-upload under (uploadImage() would be
+    // called with "null/diary" as its path).
+    if (!entry || !entry.project_id) return;
 
     let newPath;
     try {

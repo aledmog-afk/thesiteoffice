@@ -3,10 +3,10 @@
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
-<script src="js/theme-init.js?v=2aa994a279"></script>
+<script src="js/theme-init.js?v=d04c344035"></script>
 <link rel="icon" type="image/svg+xml" href="favicon.svg">
 <title>H&amp;S Audit – The Site Office</title>
-<link rel="stylesheet" href="css/app.css?v=2aa994a279">
+<link rel="stylesheet" href="css/app.css?v=d04c344035">
 </head>
 <body>
 <div id="site-header"></div>
@@ -62,9 +62,9 @@
 </div>
 
 <script type="module">
-  import { supabase } from "./js/supabase-client.js?v=2aa994a279";
-  import { requireAuth, fillSitePhotoImages, renderHeader, getParam, escapeHtml, showError, clearError, showSavedToast, uploadImage, getSitePhotoUrl, removeSitePhoto, HS_STATUS_LABEL, HS_STATUS_BADGE, HS_SEVERITY_LABEL, HS_SEVERITY_BADGE, hsAuditScore } from "./js/app.js?v=2aa994a279";
-  import { openPhotoAnnotator } from "./js/photo-annotator.js?v=2aa994a279";
+  import { supabase } from "./js/supabase-client.js?v=d04c344035";
+  import { requireAuth, fillSitePhotoImages, renderHeader, getParam, escapeHtml, showError, clearError, showSavedToast, uploadImage, getSitePhotoUrl, removeSitePhoto, HS_STATUS_LABEL, HS_STATUS_BADGE, HS_SEVERITY_LABEL, HS_SEVERITY_BADGE, hsAuditScore } from "./js/app.js?v=d04c344035";
+  import { openPhotoAnnotator } from "./js/photo-annotator.js?v=d04c344035";
 
   await requireAuth();
   const auditId = getParam("id");
@@ -160,8 +160,14 @@
       return;
     }
     try {
-      const { error } = await supabase.from("hs_audit_items").update({ photo_url: newUrl }).eq("id", itemId);
+      // .select("id") + a row-count check — a 0-row UPDATE (RLS denial,
+      // or the item deleted by someone else in the meantime) otherwise
+      // returns { error: null } and falls straight through, cleaning up
+      // oldUrl and toasting success for a write that never happened.
+      // Same guard the status/severity handlers below already use.
+      const { data, error } = await supabase.from("hs_audit_items").update({ photo_url: newUrl }).eq("id", itemId).select("id");
       if (error) throw error;
+      if (!data || !data.length) throw new Error("Couldn't save the annotated photo — the update didn't take effect.");
     } catch (err) {
       await removeSitePhoto(newUrl);
       showError(errorBox, err);
