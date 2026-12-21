@@ -27,7 +27,7 @@
 
 <script type="module">
   import { supabase } from "./js/supabase-client.js?v=ecccba817c";
-  import { requireAuth, fillSitePhotoImages, renderHeader, getParam, escapeHtml, formatDate, todayISO, getOrgLogoUrl, isSnagOutstanding, SNAG_STATUS_LABEL, SNAG_STATUS_BADGE, getDrawingPinsForSnagItems, buildPinnedDrawingsHtml, getSitePhotoUrls, blockSnagLabel } from "./js/app.js?v=ecccba817c";
+  import { requireAuth, fillSitePhotoImages, renderHeader, getParam, escapeHtml, formatDate, todayISO, getOrgLogoUrl, isSnagOutstanding, SNAG_STATUS_LABEL, SNAG_STATUS_BADGE, getDrawingPinsForSnagItems, buildPinnedDrawingsHtml, getSitePhotoUrls, blockSnagLabel, comparePlotNumbers } from "./js/app.js?v=ecccba817c";
 
   await requireAuth();
   const listId = getParam("id");
@@ -83,11 +83,24 @@
 
     document.getElementById("editLink").href = `snag-list-edit.html?id=${listId}`;
 
-    const { data: snags } = await supabase
+    const { data: rawSnags } = await supabase
       .from("snag_items")
       .select("*")
       .eq("snag_list_id", listId)
       .order("item_no", { ascending: true });
+    // A block list tags each item with its own plot (the Plot column
+    // above) — order by plot number, not just item_no, so it reads the
+    // way the site team actually walks the block. Items with no plot
+    // tag ("Whole block") sort after every plot-tagged item.
+    const snags = isBlockList
+      ? (rawSnags || []).slice().sort((a, b) => {
+          const aPlot = a.plot_id ? plotNumberById[a.plot_id] : null;
+          const bPlot = b.plot_id ? plotNumberById[b.plot_id] : null;
+          if (aPlot && bPlot) return comparePlotNumbers(aPlot, bPlot) || (a.item_no || 0) - (b.item_no || 0);
+          if (!!aPlot !== !!bPlot) return aPlot ? -1 : 1;
+          return (a.item_no || 0) - (b.item_no || 0);
+        })
+      : (rawSnags || []);
 
     const openCount = (snags || []).filter(s => isSnagOutstanding(s)).length;
 
