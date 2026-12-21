@@ -14,7 +14,7 @@ import {
   planDocumentExport,
   EXPORT_MAX_TOTAL_BYTES,
   EXPORT_FOLDER_BY_TYPE,
-} from "./app.js?v=ecccba817c";
+} from "./app.js?v=2aa994a279";
 
 export const EXPORT_PART_MAX_BYTES = EXPORT_MAX_TOTAL_BYTES; // 150 MB per zip part
 export const SITE_PHOTOS_BUCKET = "site-photos";

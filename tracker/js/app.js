@@ -1,4 +1,4 @@
-import { supabase } from "./supabase-client.js?v=ecccba817c";
+import { supabase } from "./supabase-client.js?v=2aa994a279";
 
 // ─── Pagination ─────────────────────────────────────────────────
 // PostgREST (Supabase's own query layer) caps a single response at
@@ -460,6 +460,19 @@ export async function uploadPhoto(file, path) {
   });
   if (error) throw error;
   return key;
+}
+
+// Best-effort cleanup of a "site-photos" object — used when a newly
+// uploaded replacement photo's DB write fails (orphan cleanup) or when
+// an old photo's replacement row/update has safely committed (the old
+// object is no longer referenced by anything). Never throws: the DB
+// state is always the source of truth, a leftover storage object is
+// harmless, and callers already decide what to do about the error.
+export async function removeSitePhoto(path, client = supabase) {
+  if (!path) return;
+  try {
+    await client.storage.from("site-photos").remove([path]);
+  } catch {}
 }
 
 // ─── Private site-photos: references → signed URLs (v58) ──────────
@@ -1632,7 +1645,10 @@ export async function getFindingPhotos(findingId) {
 export async function addFindingPhoto(findingId, projectId, file, { description = null, plotId = null } = {}) {
   const url = await uploadImage(file, `${projectId}/inspections`);
   const { data, error } = await supabase.from("inspection_finding_photos").insert({ finding_id: findingId, project_id: projectId, photo_url: url, description, plot_id: plotId }).select().single();
-  if (error) throw error;
+  if (error) {
+    await removeSitePhoto(url);
+    throw error;
+  }
   return data;
 }
 
