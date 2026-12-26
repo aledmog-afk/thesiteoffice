@@ -3,10 +3,10 @@
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
-<script src="js/theme-init.js?v=62bf7a936f"></script>
+<script src="js/theme-init.js?v=8f85c2be5f"></script>
 <link rel="icon" type="image/svg+xml" href="favicon.svg">
 <title>Snag List – The Site Office</title>
-<link rel="stylesheet" href="css/app.css?v=62bf7a936f">
+<link rel="stylesheet" href="css/app.css?v=8f85c2be5f">
 </head>
 <body>
 <div id="site-header"></div>
@@ -198,12 +198,12 @@
 <input type="file" id="completionPhotoInput" accept="image/*" style="display:none;">
 
 <script type="module">
-  import { supabase } from "./js/supabase-client.js?v=62bf7a936f";
-  import { requireAuth, fillSitePhotoImages, renderHeader, getParam, escapeHtml, formatDate, showError, clearError, wireRowMenus, showSavedToast, uploadImage, uploadPhoto, removeSitePhoto, compressImage, todayISO, comparePlotNumbers, SNAG_PRIORITIES, SNAG_PRIORITY_LABEL, SNAG_PRIORITY_BADGE, SNAG_STATUS_LABEL, SNAG_STATUS_BADGE, SNAG_ROOMS, SNAG_TRADES, getOrgCustomTrades, addOrgCustomTrade, getOrgCustomSnagDescriptions, addOrgCustomSnagDescription, categoriseSnag, assignSnag, verifySnag, unverifySnag, completeSnagWithPhoto, closeSnagWithEvidence, submitSnagForReview, approveSnagReview, rejectSnagReview, getSnagPhotos, addSnagPhoto, deleteSnagPhoto, getSnagCompletionPhotoCounts, createActionFromSnag, ACTION_STATUS_LABEL, ACTION_STATUS_BADGE, saveFileToDevice, deviceSavePhotoFilename, deviceSaveStatusLabel, moveSnagItemsToPlot, getProjectDrawings, getSnagDrawingPin, getDrawing, createDrawingPin, DRAWING_STOREYS, getSitePhotoUrl } from "./js/app.js?v=62bf7a936f";
-  import { openPhotoAnnotator } from "./js/photo-annotator.js?v=62bf7a936f";
-  import { enqueueOfflineItem, listOfflineItems, removeOfflineItem, flushOfflineQueue, isNetworkError } from "./js/offline-queue.js?v=62bf7a936f";
+  import { supabase } from "./js/supabase-client.js?v=8f85c2be5f";
+  import { requireAuth, fillSitePhotoImages, renderHeader, getParam, escapeHtml, formatDate, showError, clearError, wireRowMenus, showSavedToast, uploadImage, uploadPhoto, removeSitePhoto, compressImage, todayISO, comparePlotNumbers, SNAG_PRIORITIES, SNAG_PRIORITY_LABEL, SNAG_PRIORITY_BADGE, SNAG_STATUS_LABEL, SNAG_STATUS_BADGE, SNAG_ROOMS, SNAG_TRADES, getOrgCustomTrades, addOrgCustomTrade, getOrgCustomSnagDescriptions, addOrgCustomSnagDescription, categoriseSnag, assignSnag, verifySnag, unverifySnag, completeSnagWithPhoto, closeSnagWithEvidence, submitSnagForReview, approveSnagReview, rejectSnagReview, getSnagPhotos, addSnagPhoto, deleteSnagPhoto, getSnagCompletionPhotoCounts, createActionFromSnag, ACTION_STATUS_LABEL, ACTION_STATUS_BADGE, saveFileToDevice, deviceSavePhotoFilename, deviceSaveStatusLabel, moveSnagItemsToPlot, getProjectDrawings, getSnagDrawingPin, getDrawing, createDrawingPin, DRAWING_STOREYS, getSitePhotoUrl } from "./js/app.js?v=8f85c2be5f";
+  import { openPhotoAnnotator } from "./js/photo-annotator.js?v=8f85c2be5f";
+  import { enqueueOfflineItem, listOfflineItems, removeOfflineItem, flushOfflineQueue, isNetworkError } from "./js/offline-queue.js?v=8f85c2be5f";
 
-  import { drawingCoversPlot, blockSnagLabel } from "./js/app.js?v=62bf7a936f";
+  import { drawingCoversPlot, blockSnagLabel } from "./js/app.js?v=8f85c2be5f";
   const currentUser = await requireAuth();
   const currentUserId = currentUser?.id || null;
   const listId = getParam("id");
@@ -442,9 +442,14 @@
   async function annotatePrimaryPhoto() {
     if (pendingOfflinePhoto) {
       // Still offline (or the upload will be retried later either way) —
-      // annotate the staged data: URL and re-stage the result, exactly
-      // as if it had just been picked. Never touches the network.
-      const annotated = await openPhotoAnnotator(pendingOfflinePhoto.dataUrl, { title: "Annotate photo" });
+      // annotate the staged photo and re-stage the result, exactly as if
+      // it had just been picked. Pass the Blob, never the data: URL:
+      // photo-annotator.js only fetch()es a string source, and data:
+      // fetches are governed by connect-src, not img-src — _headers'
+      // /tracker/* CSP allows data: for img-src only. A Blob/File source
+      // skips fetch() entirely (straight to createImageBitmap), so this
+      // never touches the network either way.
+      const annotated = await openPhotoAnnotator(pendingOfflinePhoto.blob, { title: "Annotate photo" });
       if (!annotated) return;
       try {
         await stageOfflinePhoto(annotated);
@@ -1067,6 +1072,7 @@
   // rule the online submit handler above already follows.
   async function replaySnagItem(item) {
     const { data: { user }, error: authErr } = await supabase.auth.getUser();
+    if (authErr && isNetworkError(authErr)) throw authErr; // a transient drop right after "online" fires — pause and retry, don't falsely prompt re-login
     if (authErr || !user) {
       const err = new Error("Session expired — sign in again to sync pending snags.");
       err.status = 401;
@@ -1101,7 +1107,9 @@
       if (error) throw error;
       newSnagId = data.id;
     } catch (err) {
-      if (uploadedPath) await removeSitePhoto(uploadedPath);
+      if (uploadedPath) {
+        try { await removeSitePhoto(uploadedPath); } catch { /* a second network failure during cleanup must never mask the real insert error below */ }
+      }
       throw err;
     }
 
@@ -1138,7 +1146,7 @@
     listEl.innerHTML = offlineItems.map((item) => `
       <div class="offline-banner-item">
         <span>${escapeHtml(item.payload.location || "")} — ${escapeHtml(item.payload.description || "")}${item.blobs.length ? " 📷" : ""}${item.lastError ? `<br><span style="color:var(--red);">${escapeHtml(item.lastError)}</span>` : ""}</span>
-        <button type="button" class="btn btn-outline btn-sm" data-discard-offline-id="${item.id}">Discard</button>
+        <button type="button" class="btn btn-outline btn-sm" data-discard-offline-id="${escapeHtml(item.id)}">Discard</button>
       </div>
     `).join("");
     listEl.querySelectorAll("[data-discard-offline-id]").forEach((btn) => {

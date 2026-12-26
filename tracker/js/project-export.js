@@ -10,7 +10,7 @@
 // manifest, README) is in export-planner.js. JSZip and SheetJS are the
 // self-hosted copies in js/vendor/, loaded on demand like
 // exportDocumentsZip() in app.js.
-import { fetchAllRows, sanitizeExportFilename } from "./app.js?v=62bf7a936f";
+import { fetchAllRows, sanitizeExportFilename } from "./app.js?v=8f85c2be5f";
 import {
   normaliseExportOptions,
   planProjectExport,
@@ -19,7 +19,7 @@ import {
   buildExportReadme,
   stripNeverExportColumns,
   guardFormulaText,
-} from "./export-planner.js?v=62bf7a936f";
+} from "./export-planner.js?v=8f85c2be5f";
 
 // Tables the planner reads file references from, by its data key.
 export const EXPORT_PLANNER_TABLES = {

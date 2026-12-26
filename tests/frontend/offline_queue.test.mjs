@@ -24,6 +24,15 @@ test("isNetworkError: true for a fetch/network failure", () => {
   assert.equal(isNetworkError(new Error("fetch failed")), true); // Node/undici's wording
 });
 
+test("isNetworkError: true for Supabase JS v2's AuthRetryableFetchError, even when navigator.onLine is true", () => {
+  const err = Object.assign(new Error("fetch failed"), { name: "AuthRetryableFetchError" });
+  assert.equal(isNetworkError(err), true);
+  // Must win over any status it happens to also carry — it's never a
+  // real server answer, whatever shape supabase-js gives it.
+  const withStatus = Object.assign(new Error("network error"), { name: "AuthRetryableFetchError", status: 401 });
+  assert.equal(isNetworkError(withStatus), true);
+});
+
 test("isNetworkError: true when the browser reports offline, whatever the error looks like", () => {
   const original = Object.getOwnPropertyDescriptor(globalThis, "navigator");
   Object.defineProperty(globalThis, "navigator", { value: { onLine: false }, configurable: true });

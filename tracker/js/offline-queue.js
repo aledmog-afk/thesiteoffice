@@ -77,6 +77,11 @@ function isServerAnswered(err) {
 }
 
 export function isNetworkError(err) {
+  // Supabase JS v2 wraps a dropped fetch during an auth call (getUser(),
+  // refreshSession(), ...) as this named error — never a server answer,
+  // whatever status/code it happens to also carry — so it's checked
+  // before isServerAnswered() rather than after.
+  if (err && err.name === "AuthRetryableFetchError") return true;
   if (isServerAnswered(err)) return false;
   if (typeof navigator !== "undefined" && navigator.onLine === false) return true;
   if (!err) return false;

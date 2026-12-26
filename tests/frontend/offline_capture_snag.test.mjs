@@ -49,6 +49,7 @@ function makeSupabase(store) {
       getUser: async () => {
         store.getUserCalls = (store.getUserCalls || 0) + 1;
         if (store.authFails) return { data: { user: null }, error: { message: "invalid JWT", status: 401 } };
+        if (store.authNetworkFails) return { data: { user: null }, error: { name: "AuthRetryableFetchError", message: "fetch failed" } };
         return { data: { user: { id: "u1" } }, error: null };
       },
     },
@@ -222,6 +223,7 @@ async function run(store, queue, overrides = {}) {
     getDrawing: overrides.getDrawing || (async () => null),
     createDrawingPin: overrides.createDrawingPin || (async (...args) => { store.pinCalls = store.pinCalls || []; store.pinCalls.push(args); return "pin1"; }),
     getSitePhotoUrl: overrides.getSitePhotoUrl || (async (ref) => `https://signed.example/${ref}?token=t`),
+    openPhotoAnnotator: overrides.openPhotoAnnotator || (async () => new File([new Uint8Array([9])], "annotated.jpg", { type: "image/jpeg" })),
     File: globalThis.File,
     FileReader: FakeFileReader,
     ...queue,
@@ -254,6 +256,30 @@ test("offline photo pick: compresses locally and previews via a data: URL, never
   assert.match(img.getAttribute("src"), /^data:image\/jpeg;base64,/);
   assert.doesNotMatch(img.getAttribute("src"), /^blob:/);
   assert.match(document.getElementById("photoGrid").textContent, /Queued offline/);
+});
+
+test("offline photo pick: Annotate passes the staged Blob to openPhotoAnnotator, never the data: URL string (CSP: data: is allowed for img-src only, not connect-src/fetch)", async () => {
+  const store = { snagList: plotSpecificList(), snags: [] };
+  const queue = makeFakeQueue();
+  let sourcePassed;
+  const { document, window, nav } = await run(store, queue, {
+    openPhotoAnnotator: async (source) => { sourcePassed = source; return new globalThis.File([new Uint8Array([9])], "annotated.jpg", { type: "image/jpeg" }); },
+  });
+  setOffline(nav, true);
+  document.getElementById("newSnagBtn").click();
+  await wait(10);
+
+  const input = document.getElementById("photoInput");
+  Object.defineProperty(input, "files", { value: [new globalThis.File(["bytes"], "photo.jpg", { type: "image/jpeg" })], writable: true, configurable: true });
+  input.dispatchEvent(new window.Event("change", { bubbles: true }));
+  await wait(30);
+
+  document.getElementById("annotatePrimaryPhotoBtn").click();
+  await wait(30);
+
+  assert.ok(sourcePassed, "openPhotoAnnotator must have been called");
+  assert.notEqual(typeof sourcePassed, "string", "must never pass a data: URL string — photo-annotator.js fetch()es a string source, and data: fetches are governed by connect-src, which _headers does not allow");
+  assert.ok(sourcePassed instanceof globalThis.Blob, "must pass the staged Blob/File directly");
 });
 
 test("offline new snag submit: queues to IndexedDB with the staged photo and a tapped pin, without calling getUser() or insert()", async () => {
@@ -434,4 +460,24 @@ test("sync replay failure ordering: an expired session pauses the sync, prompts 
   assert.equal(remaining.length, 1, "nothing is lost while the user signs back in");
   assert.equal(remaining[0].status, "pending", "an auth pause must never mark the item errored");
   assert.match(document.getElementById("errorBox").textContent, /sign in again/i);
+});
+
+test("sync replay failure ordering: a transient network drop in getUser() itself pauses the sync like any other network error, not a false 'session expired' prompt", async () => {
+  const store = { snagList: plotSpecificList(), snags: [], authNetworkFails: true };
+  const queue = makeFakeQueue();
+  await queue.enqueueOfflineItem({
+    kind: "snag_item", userId: "u1", projectId: "p1", targetId: "list1",
+    payload: { location: "Kitchen", description: "Crack in wall", photo_url: null, priority: "medium", due_date: null, assigned_to: null, raised_date: "2025-12-31", pendingPin: null },
+    blobs: [],
+  });
+
+  const { document } = await run(store, queue);
+  await wait(30);
+
+  assert.equal(store.insertCalls || 0, 0, "never attempts the insert without a confirmed live session");
+  assert.equal(store.uploadPhotoCalls || 0, 0);
+  const remaining = await queue.listOfflineItems({ userId: "u1" });
+  assert.equal(remaining.length, 1, "nothing is lost on a transient getUser() network drop");
+  assert.equal(remaining[0].status, "pending", "a network pause must never mark the item errored");
+  assert.doesNotMatch(document.getElementById("errorBox").textContent, /sign in again/i, "a dropped fetch is not an expired session — must not falsely prompt re-login");
 });
