@@ -281,6 +281,19 @@ textarea { resize: vertical; min-height: 5em; }
   padding: 0.8rem 1rem; border-radius: 5px; font-size: 0.85rem; margin-bottom: 1rem;
 }
 
+/* Offline Capture Stage 1: the "you're offline" / "N saved offline,
+   pending sync" banner shown near the top of a page that queues
+   captures locally (snag-list-edit.html first). */
+.offline-banner {
+  display: none; background: var(--amber-light); color: var(--amber-text);
+  padding: 0.8rem 1rem; border-radius: 5px; font-size: 0.85rem; margin-bottom: 1.2rem;
+}
+.offline-banner-item {
+  display: flex; justify-content: space-between; align-items: baseline; gap: 0.6rem;
+  padding: 0.3rem 0; border-top: 1px solid rgba(0,0,0,0.08);
+}
+.offline-banner-item:first-of-type { border-top: none; }
+
 /* ─── CARDS GRID (projects, reports) ────────────── */
 .grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(280px, 1fr)); gap: 1.2rem; }
 .tile {

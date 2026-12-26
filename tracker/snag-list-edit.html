@@ -3,10 +3,10 @@
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
-<script src="js/theme-init.js?v=d04c344035"></script>
+<script src="js/theme-init.js?v=62bf7a936f"></script>
 <link rel="icon" type="image/svg+xml" href="favicon.svg">
 <title>Snag List – The Site Office</title>
-<link rel="stylesheet" href="css/app.css?v=d04c344035">
+<link rel="stylesheet" href="css/app.css?v=62bf7a936f">
 </head>
 <body>
 <div id="site-header"></div>
@@ -22,6 +22,17 @@
       <button class="btn btn-danger btn-sm" id="deleteListBtn" style="display:none;">Delete List</button>
       <a class="btn btn-outline" id="viewLink" href="#" target="_blank">Download PDF</a>
       <button class="btn btn-amber" id="newSnagBtn">+ Add Item</button>
+    </div>
+  </div>
+
+  <!-- Offline Capture Stage 1: shown whenever the browser is offline, or
+       there are snag items saved offline for THIS list still waiting to
+       sync — see the module script's offline-queue wiring below. -->
+  <div class="offline-banner" id="offlineBanner">
+    <div id="offlineBannerSummary"></div>
+    <div id="offlineBannerList"></div>
+    <div class="btn-row" style="margin-top:0.5rem;">
+      <button type="button" class="btn btn-outline btn-sm" id="offlineSyncBtn">Sync now</button>
     </div>
   </div>
 
@@ -187,12 +198,14 @@
 <input type="file" id="completionPhotoInput" accept="image/*" style="display:none;">
 
 <script type="module">
-  import { supabase } from "./js/supabase-client.js?v=d04c344035";
-  import { requireAuth, fillSitePhotoImages, renderHeader, getParam, escapeHtml, formatDate, showError, clearError, wireRowMenus, showSavedToast, uploadImage, todayISO, comparePlotNumbers, SNAG_PRIORITIES, SNAG_PRIORITY_LABEL, SNAG_PRIORITY_BADGE, SNAG_STATUS_LABEL, SNAG_STATUS_BADGE, SNAG_ROOMS, SNAG_TRADES, getOrgCustomTrades, addOrgCustomTrade, getOrgCustomSnagDescriptions, addOrgCustomSnagDescription, categoriseSnag, assignSnag, verifySnag, unverifySnag, completeSnagWithPhoto, closeSnagWithEvidence, submitSnagForReview, approveSnagReview, rejectSnagReview, getSnagPhotos, addSnagPhoto, deleteSnagPhoto, getSnagCompletionPhotoCounts, createActionFromSnag, ACTION_STATUS_LABEL, ACTION_STATUS_BADGE, saveFileToDevice, deviceSavePhotoFilename, deviceSaveStatusLabel, moveSnagItemsToPlot, getProjectDrawings, getSnagDrawingPin, getDrawing, createDrawingPin, DRAWING_STOREYS, getSitePhotoUrl } from "./js/app.js?v=d04c344035";
-  import { openPhotoAnnotator } from "./js/photo-annotator.js?v=d04c344035";
+  import { supabase } from "./js/supabase-client.js?v=62bf7a936f";
+  import { requireAuth, fillSitePhotoImages, renderHeader, getParam, escapeHtml, formatDate, showError, clearError, wireRowMenus, showSavedToast, uploadImage, uploadPhoto, removeSitePhoto, compressImage, todayISO, comparePlotNumbers, SNAG_PRIORITIES, SNAG_PRIORITY_LABEL, SNAG_PRIORITY_BADGE, SNAG_STATUS_LABEL, SNAG_STATUS_BADGE, SNAG_ROOMS, SNAG_TRADES, getOrgCustomTrades, addOrgCustomTrade, getOrgCustomSnagDescriptions, addOrgCustomSnagDescription, categoriseSnag, assignSnag, verifySnag, unverifySnag, completeSnagWithPhoto, closeSnagWithEvidence, submitSnagForReview, approveSnagReview, rejectSnagReview, getSnagPhotos, addSnagPhoto, deleteSnagPhoto, getSnagCompletionPhotoCounts, createActionFromSnag, ACTION_STATUS_LABEL, ACTION_STATUS_BADGE, saveFileToDevice, deviceSavePhotoFilename, deviceSaveStatusLabel, moveSnagItemsToPlot, getProjectDrawings, getSnagDrawingPin, getDrawing, createDrawingPin, DRAWING_STOREYS, getSitePhotoUrl } from "./js/app.js?v=62bf7a936f";
+  import { openPhotoAnnotator } from "./js/photo-annotator.js?v=62bf7a936f";
+  import { enqueueOfflineItem, listOfflineItems, removeOfflineItem, flushOfflineQueue, isNetworkError } from "./js/offline-queue.js?v=62bf7a936f";
 
-  import { drawingCoversPlot, blockSnagLabel } from "./js/app.js?v=d04c344035";
-  await requireAuth();
+  import { drawingCoversPlot, blockSnagLabel } from "./js/app.js?v=62bf7a936f";
+  const currentUser = await requireAuth();
+  const currentUserId = currentUser?.id || null;
   const listId = getParam("id");
   if (!listId) window.location.href = "dashboard.html";
 
@@ -209,6 +222,14 @@
   // File object survives a page reload) simply has no Save to Device
   // control — an honest limitation, not a bug.
   let originalPhotoFile = null;
+  // Offline Capture Stage 1: a photo picked for a NEW item while offline
+  // (or whose upload just dropped mid-walk) — compressed locally and
+  // kept here as { blob, name, type, dataUrl } until the snag itself is
+  // either queued (blob goes into the outbox with it) or the page comes
+  // back online before Save is tapped. Never set for an existing item:
+  // offline edits to a shared snag_items row are out of scope for Stage
+  // 1 (see the submit handler below).
+  let pendingOfflinePhoto = null;
   let deviceSaveStatus = null;
   let isGeneralList = false;
   // v112: a block list (snag_lists.block_id) covers a whole block of
@@ -236,6 +257,11 @@
   let orgId = null; // resolved in init(), needed for custom-trade lookups/saves
   let customTrades = []; // org_custom_trades, merged into the Trade dropdown alongside SNAG_TRADES
   let customDescriptions = []; // org_custom_snag_descriptions, for the Description field's "Quick-add" picker
+  // Offline Capture Stage 1: this list's own queued-offline new snags
+  // (userId + listId scoped — see offline-queue.js), re-read by
+  // refreshOfflineBanner() after every enqueue/sync/discard.
+  let offlineItems = [];
+  let syncingOffline = false;
 
   const errorBox = document.getElementById("errorBox");
   const snagCard = document.getElementById("snagCard");
@@ -359,16 +385,25 @@
   // it. Re-run after every state change instead of patching the DOM in
   // place, matching this page's existing render-from-state pattern.
   function renderPhotoGrid() {
-    if (!photoUrl) { photoGrid.innerHTML = ""; return; }
+    if (!photoUrl && !pendingOfflinePhoto) { photoGrid.innerHTML = ""; return; }
     const saveHtml = originalPhotoFile ? `
       <div style="margin-top:0.4rem;">
         <button type="button" class="btn btn-outline btn-sm" id="savePhotoDeviceBtn" ${deviceSaveStatus === "saving" ? "disabled" : ""}>Save to Device</button>
         <span class="hint" id="savePhotoDeviceStatus">${escapeHtml(deviceSaveStatusLabel(deviceSaveStatus))}</span>
       </div>` : "";
-    photoGrid.innerHTML = `<div class="photo-thumb"><img data-site-photo-src="${escapeHtml(photoUrl)}" alt=""></div>
+    // Offline Capture Stage 1: a photo staged for a new item while
+    // offline has no uploaded photoUrl yet — its thumbnail is the
+    // data: URL FileReader already produced (CSP-safe; img-src has no
+    // blob: here), never a blob: object URL.
+    const queuedHint = pendingOfflinePhoto ? `<div class="hint" style="margin-top:0.3rem;">Queued offline — will upload when back online.</div>` : "";
+    const thumbImg = pendingOfflinePhoto
+      ? `<img src="${escapeHtml(pendingOfflinePhoto.dataUrl)}" alt="">`
+      : `<img data-site-photo-src="${escapeHtml(photoUrl)}" alt="">`;
+    photoGrid.innerHTML = `<div class="photo-thumb">${thumbImg}</div>
+      ${queuedHint}
       <div style="margin-top:0.4rem;"><button type="button" class="btn btn-outline btn-sm" id="annotatePrimaryPhotoBtn">Annotate</button></div>
       ${saveHtml}`;
-    fillSitePhotoImages(photoGrid);
+    if (!pendingOfflinePhoto) fillSitePhotoImages(photoGrid);
     document.getElementById("annotatePrimaryPhotoBtn").addEventListener("click", annotatePrimaryPhoto);
     if (originalPhotoFile) {
       document.getElementById("savePhotoDeviceBtn").addEventListener("click", async () => {
@@ -381,7 +416,47 @@
     }
   }
 
+  // Reads a File/Blob as a data: URL (CSP-safe preview — img-src allows
+  // data: but not blob:, and this is also exactly the shape
+  // openPhotoAnnotator() needs for an offline-staged photo, no network
+  // round-trip required for either).
+  function readFileAsDataURL(blob) {
+    return new Promise((resolve, reject) => {
+      const reader = new FileReader();
+      reader.onload = () => resolve(reader.result);
+      reader.onerror = () => reject(reader.error || new Error("Couldn't read that photo."));
+      reader.readAsDataURL(blob);
+    });
+  }
+
+  // Compresses `file` locally and stages it as this session's
+  // pendingOfflinePhoto — called both from the photoInput handler
+  // (offline, or a network drop mid-upload) and from annotating an
+  // already-staged offline photo.
+  async function stageOfflinePhoto(file) {
+    const compressed = await compressImage(file);
+    const dataUrl = await readFileAsDataURL(compressed);
+    pendingOfflinePhoto = { blob: compressed, name: file.name || "photo.jpg", type: compressed.type || "image/jpeg", dataUrl };
+  }
+
   async function annotatePrimaryPhoto() {
+    if (pendingOfflinePhoto) {
+      // Still offline (or the upload will be retried later either way) —
+      // annotate the staged data: URL and re-stage the result, exactly
+      // as if it had just been picked. Never touches the network.
+      const annotated = await openPhotoAnnotator(pendingOfflinePhoto.dataUrl, { title: "Annotate photo" });
+      if (!annotated) return;
+      try {
+        await stageOfflinePhoto(annotated);
+        originalPhotoFile = annotated;
+        deviceSaveStatus = null;
+      } catch (err) {
+        alert("Couldn't save the annotated photo: " + (err.message || String(err)));
+        return;
+      }
+      renderPhotoGrid();
+      return;
+    }
     if (!photoUrl) return;
     let signedUrl;
     try {
@@ -676,6 +751,7 @@
     document.getElementById("partyId").value = "";
     photoUrl = null;
     originalPhotoFile = null;
+    pendingOfflinePhoto = null;
     deviceSaveStatus = null;
     renderPhotoGrid();
     // A snag has to exist (a real id) before snag_photos rows can
@@ -748,6 +824,10 @@
     // this (or any prior) session — Save to Device is only ever offered
     // for a photo just uploaded in the current add/edit interaction.
     originalPhotoFile = null;
+    // Editing an existing shared snag is out of Stage 1's scope for
+    // offline capture (see the submit handler below) — never carry an
+    // offline-staged photo from an abandoned "Add Item" into an edit.
+    pendingOfflinePhoto = null;
     deviceSaveStatus = null;
     renderPhotoGrid();
     document.getElementById("extraPhotosWrap").style.display = "block";
@@ -828,18 +908,45 @@
   photoInput.addEventListener("change", async () => {
     const file = photoInput.files[0];
     if (!file) return;
+    const editingId = document.getElementById("editingId").value;
     photoInput.disabled = true;
     try {
+      // Offline Capture Stage 1: a NEW item's photo (never an edit to an
+      // existing one — out of scope, see the submit handler below) is
+      // staged locally instead of uploaded, when the browser is already
+      // offline or the upload itself drops mid-walk.
+      if (!editingId && !navigator.onLine) {
+        await stageOfflinePhoto(file);
+        originalPhotoFile = file;
+        photoUrl = null;
+        deviceSaveStatus = null;
+        renderPhotoGrid();
+        return;
+      }
       // The existing compress-then-upload pipeline is untouched — file
       // goes into uploadImage() exactly as before. `file` itself (the
       // original, uncompressed capture) is kept separately below only
       // so Save to Device can offer it later; it is never uploaded a
       // second time and never sent anywhere else.
       photoUrl = await uploadImage(file, `${snagList.project_id}/snags`);
+      pendingOfflinePhoto = null;
       originalPhotoFile = file;
       deviceSaveStatus = null;
       renderPhotoGrid();
     } catch (err) {
+      if (!editingId && isNetworkError(err)) {
+        try {
+          await stageOfflinePhoto(file);
+          originalPhotoFile = file;
+          photoUrl = null;
+          deviceSaveStatus = null;
+          renderPhotoGrid();
+          return;
+        } catch (stageErr) {
+          showError(errorBox, stageErr);
+          return;
+        }
+      }
       showError(errorBox, err);
     } finally {
       photoInput.disabled = false;
@@ -871,17 +978,25 @@
       payload.party_id = pv === "__none__" ? null : pv;
     }
     if (itemsTagPlot) payload.plot_id = document.getElementById("itemPlot").value || null;
+    // Offline Capture Stage 1: a brand-new item (never an edit to an
+    // existing shared row — that stays online-only, see the scope note
+    // on pendingOfflinePhoto above) is queued instead of saved when the
+    // browser is already offline, or when a photo is already staged
+    // offline (no point attempting an insert the photo can't back yet).
+    if (!editingId && (!navigator.onLine || pendingOfflinePhoto)) {
+      await queueNewSnagOffline(payload);
+      return;
+    }
     try {
       let newSnagId = null;
       if (editingId) {
         const { error } = await supabase.from("snag_items").update(payload).eq("id", editingId);
         if (error) throw error;
       } else {
-        const { data: { user } } = await supabase.auth.getUser();
         payload.project_id = snagList.project_id;
         payload.snag_list_id = listId;
         payload.raised_date = todayISO();
-        payload.created_by = user.id;
+        payload.created_by = currentUserId;
         const { data, error } = await supabase.from("snag_items").insert(payload).select("id").single();
         if (error) throw error;
         newSnagId = data.id;
@@ -905,9 +1020,158 @@
       snagCard.style.display = "none";
       loadSnags();
     } catch (err) {
+      // A network drop mid-submit (rather than caught earlier via
+      // !navigator.onLine) queues the same way — but only for a new
+      // item; an edit to an existing snag always just shows the error
+      // (Stage 1's scope boundary), and a real RLS/validation error for
+      // a new item must never be silently queued either.
+      if (!editingId && isNetworkError(err)) {
+        await queueNewSnagOffline(payload);
+        return;
+      }
       showError(errorBox, err);
     }
   });
+
+  // Queues a brand-new snag item (never an edit) in the offline outbox,
+  // carrying its staged photo blob (if any) and any pin tapped before
+  // Save — both are only ever placed for real once the item itself has
+  // synced (see replaySnagItem below).
+  async function queueNewSnagOffline(payload) {
+    try {
+      const pendingPin = (pendingPinCoords && selectedPinDrawing)
+        ? { pageId: selectedPinDrawing.current_page.id, drawingId: selectedPinDrawing.id, x: pendingPinCoords.x, y: pendingPinCoords.y }
+        : null;
+      await enqueueOfflineItem({
+        kind: "snag_item",
+        userId: currentUserId,
+        projectId: snagList.project_id,
+        targetId: listId,
+        payload: { ...payload, raised_date: todayISO(), pendingPin },
+        blobs: pendingOfflinePhoto ? [{ key: "primary", blob: pendingOfflinePhoto.blob, name: pendingOfflinePhoto.name, type: pendingOfflinePhoto.type }] : [],
+      });
+      pendingPinCoords = null;
+      selectedPinDrawing = null;
+      pendingOfflinePhoto = null;
+      snagCard.style.display = "none";
+      showSavedToast("Saved offline — will sync when back online.");
+      await refreshOfflineBanner();
+    } catch (err) {
+      showError(errorBox, err);
+    }
+  }
+
+  // Replays one queued snag_item: upload its staged photo (if any),
+  // insert the row, then best-effort place its pin — the exact same
+  // order and the exact same "a pin failure never undoes the snag"
+  // rule the online submit handler above already follows.
+  async function replaySnagItem(item) {
+    const { data: { user }, error: authErr } = await supabase.auth.getUser();
+    if (authErr || !user) {
+      const err = new Error("Session expired — sign in again to sync pending snags.");
+      err.status = 401;
+      throw err;
+    }
+    const primaryBlob = item.blobs.find((b) => b.key === "primary");
+    let uploadedPath = null;
+    if (primaryBlob) {
+      const file = new File([primaryBlob.blob], primaryBlob.name, { type: primaryBlob.type });
+      uploadedPath = await uploadPhoto(file, `${item.projectId}/snags`);
+    }
+    const { pendingPin, ...rest } = item.payload;
+    const insertPayload = {
+      location: rest.location,
+      trade: rest.trade,
+      description: rest.description,
+      photo_url: primaryBlob ? uploadedPath : (rest.photo_url ?? null),
+      priority: rest.priority,
+      due_date: rest.due_date,
+      assigned_to: rest.assigned_to,
+      project_id: item.projectId,
+      snag_list_id: item.targetId,
+      raised_date: rest.raised_date || todayISO(),
+      created_by: user.id,
+    };
+    if ("party_id" in rest) insertPayload.party_id = rest.party_id;
+    if ("plot_id" in rest) insertPayload.plot_id = rest.plot_id;
+
+    let newSnagId;
+    try {
+      const { data, error } = await supabase.from("snag_items").insert(insertPayload).select("id").single();
+      if (error) throw error;
+      newSnagId = data.id;
+    } catch (err) {
+      if (uploadedPath) await removeSitePhoto(uploadedPath);
+      throw err;
+    }
+
+    if (pendingPin) {
+      try {
+        await createDrawingPin(pendingPin.pageId, pendingPin.x, pendingPin.y, { snagItemId: newSnagId }, pendingPin.drawingId);
+      } catch { /* best-effort, matches the online submit handler's own pin failure handling */ }
+    }
+  }
+
+  // Re-reads this list's queued-offline items and shows/hides the
+  // banner. Tolerates IndexedDB being unavailable (private browsing
+  // quirk) — the banner just stays hidden rather than crashing the page.
+  async function refreshOfflineBanner() {
+    try {
+      offlineItems = await listOfflineItems({ userId: currentUserId, kind: "snag_item", targetId: listId });
+    } catch (err) {
+      offlineItems = [];
+      console.error(err);
+    }
+    renderOfflineBanner();
+  }
+
+  function renderOfflineBanner() {
+    const banner = document.getElementById("offlineBanner");
+    const isOffline = !navigator.onLine;
+    if (!isOffline && !offlineItems.length) { banner.style.display = "none"; return; }
+    banner.style.display = "block";
+    const parts = [];
+    if (isOffline) parts.push("You're offline.");
+    if (offlineItems.length) parts.push(`${offlineItems.length} snag${offlineItems.length === 1 ? "" : "s"} saved offline — pending sync.`);
+    document.getElementById("offlineBannerSummary").textContent = parts.join(" ");
+    const listEl = document.getElementById("offlineBannerList");
+    listEl.innerHTML = offlineItems.map((item) => `
+      <div class="offline-banner-item">
+        <span>${escapeHtml(item.payload.location || "")} — ${escapeHtml(item.payload.description || "")}${item.blobs.length ? " 📷" : ""}${item.lastError ? `<br><span style="color:var(--red);">${escapeHtml(item.lastError)}</span>` : ""}</span>
+        <button type="button" class="btn btn-outline btn-sm" data-discard-offline-id="${item.id}">Discard</button>
+      </div>
+    `).join("");
+    listEl.querySelectorAll("[data-discard-offline-id]").forEach((btn) => {
+      btn.addEventListener("click", async () => {
+        if (!confirm("Discard this offline snag? This cannot be undone.")) return;
+        await removeOfflineItem(btn.dataset.discardOfflineId);
+        await refreshOfflineBanner();
+      });
+    });
+    document.getElementById("offlineSyncBtn").disabled = syncingOffline || isOffline || !offlineItems.length;
+  }
+
+  async function syncOfflineQueue() {
+    if (syncingOffline) return;
+    syncingOffline = true;
+    renderOfflineBanner();
+    try {
+      const result = await flushOfflineQueue({ userId: currentUserId, kind: "snag_item", targetId: listId, replayItem: replaySnagItem });
+      if (result.authRequired) {
+        showError(errorBox, { message: "Session expired — sign in again to sync pending snags." });
+      } else if (result.synced) {
+        showSavedToast(`Synced ${result.synced} offline snag${result.synced === 1 ? "" : "s"}.`);
+        loadSnags();
+      }
+    } finally {
+      syncingOffline = false;
+      await refreshOfflineBanner();
+    }
+  }
+
+  document.getElementById("offlineSyncBtn").addEventListener("click", syncOfflineQueue);
+  window.addEventListener("online", () => { syncOfflineQueue(); });
+  window.addEventListener("offline", () => { renderOfflineBanner(); });
 
   // v52: raw status changes the database still allows unrestricted
   // (reopening from closed/rejected, or marking Not Applicable) — the
@@ -1436,6 +1700,12 @@
     } catch { projectDrawings = []; }
 
     loadSnags();
+
+    // Offline Capture Stage 1: pick up anything queued from an earlier
+    // offline session on this device, and sync it straight away if
+    // we're already online.
+    await refreshOfflineBanner();
+    if (navigator.onLine && offlineItems.length) syncOfflineQueue();
   }
 
   init();

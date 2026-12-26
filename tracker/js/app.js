@@ -1,4 +1,4 @@
-import { supabase } from "./supabase-client.js?v=d04c344035";
+import { supabase } from "./supabase-client.js?v=62bf7a936f";
 
 // ─── Pagination ─────────────────────────────────────────────────
 // PostgREST (Supabase's own query layer) caps a single response at
