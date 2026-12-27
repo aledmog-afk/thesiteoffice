@@ -12,9 +12,38 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import fs from "node:fs";
 import { extractScript, runPage, fireEvent, wait } from "../lib/jsdom-harness.mjs";
-import { isNetworkError, isAuthError } from "../../tracker/js/offline-queue.js";
+import * as OfflineQueueModule from "../../tracker/js/offline-queue.js";
+
+const { isNetworkError, isAuthError } = OfflineQueueModule;
 
 const FORM_HTML = new URL("../../tracker/weekly-report-form.html", import.meta.url).pathname;
+const FORM_SRC = fs.readFileSync(FORM_HTML, "utf8");
+
+// The test must bind exactly the symbols the page itself imports from
+// offline-queue.js — not every method the real module happens to
+// export — so a page import that's missing a symbol it actually uses
+// (e.g. forgetting updateOfflineItem) fails this test with the same
+// ReferenceError a browser would throw, instead of passing silently
+// because jsdom-harness.mjs's own fallback defaults quietly cover the gap.
+const OFFLINE_QUEUE_IMPORT_MATCH = FORM_SRC.match(/import\s*\{([^}]+)\}\s*from\s*["']\.\/js\/offline-queue\.js/);
+assert.ok(OFFLINE_QUEUE_IMPORT_MATCH, "offline-queue.js import not found in weekly-report-form.html");
+const OFFLINE_QUEUE_IMPORTS = OFFLINE_QUEUE_IMPORT_MATCH[1].split(",").map((s) => s.trim()).filter(Boolean);
+const OFFLINE_QUEUE_EXPORTS = Object.keys(OfflineQueueModule);
+
+// Binds exactly what the page imports; every other real export of
+// offline-queue.js is bound to a throwing stub so it overrides (rather
+// than quietly coexists with) jsdom-harness.mjs's own default for that
+// name — a symbol the page never imported must behave as undefined,
+// not as whatever the harness happens to stub it as.
+function offlineQueueBindings(queue) {
+  const bindings = {};
+  for (const name of OFFLINE_QUEUE_EXPORTS) {
+    bindings[name] = OFFLINE_QUEUE_IMPORTS.includes(name)
+      ? queue[name]
+      : () => { throw new ReferenceError(`${name} is not defined`); };
+  }
+  return bindings;
+}
 
 const APP_JS = fs.readFileSync(new URL("../../tracker/js/app.js", import.meta.url).pathname, "utf8");
 function extractConst(name) {
@@ -216,7 +245,7 @@ async function runForm(store = {}, queue, overrides = {}) {
     openPhotoAnnotator: overrides.openPhotoAnnotator || (async () => new globalThis.File([new Uint8Array([9])], "annotated.jpg", { type: "image/jpeg" })),
     File: globalThis.File,
     FileReader: FakeFileReader,
-    ...queue,
+    ...offlineQueueBindings(queue),
   });
   result.nav = nav;
   return result;
@@ -276,6 +305,9 @@ test("weekly-report-form.html: clicking Annotate on a queued offline photo passe
   assert.ok(sourcePassed, "openPhotoAnnotator must have been called");
   assert.notEqual(typeof sourcePassed, "string", "must never pass a data: URL string — photo-annotator.js fetch()es a string source, which connect-src does not allow for data:");
   assert.ok(sourcePassed instanceof globalThis.Blob);
+
+  const [queuedItem] = await queue.listOfflineItems({ userId: "u1", kind: "weekly_report_photo" });
+  assert.equal(queuedItem.blobs[0].blob.size, 1, "the annotated blob (1 byte) must actually be written back via updateOfflineItem, replacing the original (5-byte) blob — not just passed to openPhotoAnnotator and discarded");
 });
 
 test("weekly-report-form.html: syncing queued photos uploads them via uploadPhoto, appends them to photos, and clears them from IndexedDB", async () => {
@@ -332,6 +364,73 @@ test("weekly-report-form.html: a network error while saving online also saves a 
 
   const drafts = await queue.listOfflineItems({ userId: "u1", kind: "weekly_report_draft" });
   assert.equal(drafts.length, 1, "a network drop mid-save must still leave a local backup, not nothing");
+});
+
+test("weekly-report-form.html: an AuthRetryableFetchError from supabase.auth.getUser() during submit saves the offline draft instead of throwing a TypeError", async () => {
+  // Supabase JS v2 resolves auth.getUser() with { data: { user: null },
+  // error: AuthRetryableFetchError } on a dropped connection — it never
+  // rejects. Destructuring `user.id` off that result without checking
+  // `error` first throws "Cannot read properties of null (reading
+  // 'id')", which isNetworkError() doesn't recognise, so the draft
+  // backup used to be skipped entirely.
+  const store = { reportId: "r1", existingReport: existingReport(), authNetworkFails: true };
+  const queue = makeFakeQueue();
+  const { document } = await runForm(store, queue);
+  await wait(30);
+  document.getElementById("weekStarting").value = "2026-09-07";
+  document.getElementById("weekEnding").value = "2026-09-11";
+
+  fireEvent(document.getElementById("reportForm"), "submit");
+  await wait(40);
+
+  const drafts = await queue.listOfflineItems({ userId: "u1", kind: "weekly_report_draft" });
+  assert.equal(drafts.length, 1, "a network drop while confirming the session must still back up the draft, not throw a TypeError");
+  assert.doesNotMatch(document.getElementById("errorBox").textContent, /Cannot read propert/i);
+});
+
+test("weekly-report-form.html: a queued photo that fails to upload during pre-submit flush blocks the save instead of silently omitting it", async () => {
+  const store = { reportId: "r1", existingReport: existingReport() };
+  const queue = makeFakeQueue();
+  await queue.enqueueOfflineItem({
+    kind: "weekly_report_photo", userId: "u1", projectId: "p1", targetId: "p1:r1",
+    payload: { filename: "a.jpg", plot_area: "", plot_id: null, category: "", compliance_status: "", caption: "" },
+    blobs: [{ key: "photo", blob: new globalThis.File(["bytes"], "a.jpg", { type: "image/jpeg" }), name: "a.jpg", type: "image/jpeg" }],
+  });
+  const { document } = await runForm(store, queue, {
+    uploadPhoto: async () => { throw new Error("permission denied"); },
+  });
+  await wait(30);
+
+  fireEvent(document.getElementById("reportForm"), "submit");
+  await wait(40);
+
+  assert.match(document.getElementById("errorBox").textContent, /review them in the offline photos list/i, "the user must be told to deal with the failed photo, not have it silently dropped");
+  assert.equal(document.getElementById("saveBtn").disabled, false, "the save button must be re-enabled so the user can retry");
+  const remaining = await queue.listOfflineItems({ userId: "u1", kind: "weekly_report_photo" });
+  assert.equal(remaining.length, 1, "the failed photo must stay queued so the user can retry or discard it, never silently vanish");
+});
+
+test("weekly-report-form.html: a network drop mid pre-submit photo flush also backs up the form text as a local draft", async () => {
+  const store = { reportId: "r1", existingReport: existingReport() };
+  const queue = makeFakeQueue();
+  await queue.enqueueOfflineItem({
+    kind: "weekly_report_photo", userId: "u1", projectId: "p1", targetId: "p1:r1",
+    payload: { filename: "a.jpg", plot_area: "", plot_id: null, category: "", compliance_status: "", caption: "" },
+    blobs: [{ key: "photo", blob: new globalThis.File(["bytes"], "a.jpg", { type: "image/jpeg" }), name: "a.jpg", type: "image/jpeg" }],
+  });
+  const { document } = await runForm(store, queue, {
+    uploadPhoto: async () => { throw new TypeError("Failed to fetch"); },
+  });
+  await wait(30);
+  document.getElementById("otherComments").value = "Text typed before the drop";
+
+  fireEvent(document.getElementById("reportForm"), "submit");
+  await wait(40);
+
+  assert.match(document.getElementById("errorBox").textContent, /check your connection/i);
+  const drafts = await queue.listOfflineItems({ userId: "u1", kind: "weekly_report_draft" });
+  assert.equal(drafts.length, 1, "a network drop mid pre-submit flush must still back up the form text locally, in case the tab closes before retrying");
+  assert.equal(drafts[0].payload.other_comments, "Text typed before the drop");
 });
 
 test("weekly-report-form.html: a real server/RLS/validation error on save shows errorBox and does NOT save an offline draft", async () => {

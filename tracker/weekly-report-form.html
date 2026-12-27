@@ -175,7 +175,7 @@
   import { supabase } from "./js/supabase-client.js?v=8f85c2be5f";
   import { requireAuth, fillSitePhotoImages, renderHeader, getParam, escapeHtml, formatDate, showError, clearError, showSavedToast, mondayOf, uploadImage, uploadPhoto, removeSitePhoto, compressImage, getSitePhotoUrl, todayISO, mountItemListEditor, mountTableEditor, formatGBP, toLocalISODate, WEATHER_CONDITIONS, fetchWeatherConditions, londonTodayISO, comparePlotNumbers, normalisePlotToken, syncGateStatusFromMilestones, EXTERNAL_WORKS_TAG, PHOTO_COMPLIANCE_STATUS, RESOURCE_ADEQUACY, RESOURCE_ADEQUACY_BADGE, RISK_IMPACT_LEVELS, RISK_IMPACT_BADGE, RISK_OWNER_SUGGESTIONS, STATUTORY_MILESTONE_TYPES, STATUTORY_OUTCOMES, STATUTORY_OUTCOME_BADGE, getWeeklyReportPosition, isWeeklyReportEarlyWarningsCalculated, buildEarlyWarningNotes, isWeeklyReportProgrammeRevisionsCalculated, generateProgrammeChangesPdfBlob, isWeeklyReportLocked, reviseWeeklyReport, WEEKLY_REPORT_STATUS_LABEL, WEEKLY_REPORT_STATUS_BADGE, CONTROL_LEVEL_BADGE, FINDING_SEVERITY_LABEL, saveFileToDevice, deviceSavePhotoFilename, deviceSaveStatusLabel, getRfiLinksForWeeklyReport, attachReportCommercialNotes, getUnattachedDiaryEntries, getWeeklyReportDiaryEntries, attachDiaryEntryToReport, updateAttachedDiaryEntry, removeAttachedDiaryEntry, getActiveProgramme, listProgrammeActivities } from "./js/app.js?v=8f85c2be5f";
   import { openPhotoAnnotator } from "./js/photo-annotator.js?v=8f85c2be5f";
-  import { enqueueOfflineItem, listOfflineItems, removeOfflineItem, flushOfflineQueue, isNetworkError } from "./js/offline-queue.js?v=8f85c2be5f";
+  import { enqueueOfflineItem, listOfflineItems, removeOfflineItem, updateOfflineItem, flushOfflineQueue, isNetworkError } from "./js/offline-queue.js?v=8f85c2be5f";
 
   const currentUser = await requireAuth();
   const currentUserId = currentUser?.id || null;
@@ -1382,7 +1382,14 @@
     const result = await flushOfflineQueue({ userId: currentUserId, kind: "weekly_report_photo", targetId: draftTargetId, replayItem: replayWeeklyReportPhoto });
     await refreshWeeklyReportOfflineBanner();
     if (result.authRequired) return { ok: false, message: "Session expired — sign in again to sync the queued photos before saving." };
-    if (result.pending) return { ok: false, message: "Couldn't sync the queued photos — check your connection and try again." };
+    if (result.pending || result.errored) {
+      // A network drop mid-flush still leaves unsynced text behind the
+      // report form — back it up locally so it isn't lost if the tab
+      // closes before the user retries.
+      if (result.pending) await saveWeeklyReportDraftOffline();
+      if (result.pending) return { ok: false, message: "Couldn't sync the queued photos — check your connection and try again." };
+      return { ok: false, message: "One or more queued photos failed to upload — review them in the offline photos list before saving again." };
+    }
     return { ok: true };
   }
 
@@ -1629,7 +1636,9 @@
   });
 
   async function submitWeeklyReport() {
-    const { data: { user } } = await supabase.auth.getUser();
+    const { data: { user }, error: authErr } = await supabase.auth.getUser();
+    if (authErr) throw authErr;
+    if (!user) { const err = new Error("Session expired — please sign in again."); err.status = 401; throw err; }
     const payload = {
       project_id: projectId,
       week_starting: document.getElementById("weekStarting").value,

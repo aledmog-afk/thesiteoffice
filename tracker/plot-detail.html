@@ -731,7 +731,7 @@
     input.disabled = false;
     input.value = "";
     document.getElementById("plotPhotoCaption").value = "";
-    await loadPlotPhotosTimeline();
+    if (results.some((r) => r.ok && !r.offline)) await loadPlotPhotosTimeline();
   });
 
   // ─── Offline Capture Stage 2: pending plot photo sync ────────────
