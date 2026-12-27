@@ -6,6 +6,7 @@
 import fs from "node:fs";
 import vm from "node:vm";
 import { JSDOM } from "jsdom";
+import { isNetworkError as REAL_IS_NETWORK_ERROR } from "../../tracker/js/offline-queue.js";
 
 // Extracts a page's module script body, with its `import { ... } from`
 // line(s) removed — the caller provides equivalent bindings via `context`.
@@ -102,6 +103,23 @@ export async function runPage(htmlPath, scriptSrc, context = {}) {
     // v112: the real blockSnagLabel() ("Flats 14-19 (Plots 14–19)") —
     // every page that shows a block snag list calls it directly.
     blockSnagLabel: DEFAULT_BLOCK_SNAG_LABEL,
+    // Offline Capture Stage 1: vm.createContext()'s fresh realm has no
+    // Web API globals at all — snag-list-edit.html's offline-queue
+    // wiring reads bare `navigator.onLine` unconditionally on every
+    // load (to decide whether to show the offline banner), so every
+    // pre-existing test of that page needs a default here, exactly
+    // like every other default above. "online, nothing queued" keeps
+    // every test written before this feature existed passing without
+    // having to know about it; a test exercising offline capture
+    // itself overrides `navigator` and the offline-queue.js bindings
+    // below via its own context (see tests/frontend/offline_capture_snag.test.mjs).
+    navigator: { onLine: true },
+    isNetworkError: REAL_IS_NETWORK_ERROR, // pure, no IndexedDB — safe to use for real
+    listOfflineItems: async () => [],
+    enqueueOfflineItem: async (record) => ({ id: "offline-default", status: "pending", lastError: null, blobs: [], payload: {}, createdAt: new Date().toISOString(), ...record }),
+    removeOfflineItem: async () => {},
+    updateOfflineItem: async () => null,
+    flushOfflineQueue: async () => ({ synced: 0, errored: 0, pending: 0, authRequired: false }),
     ...context,
   };
   const ctx = vm.createContext(fullContext);
