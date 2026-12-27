@@ -54,6 +54,19 @@
 
   <div class="card">
     <div id="errorBox" class="error-box"></div>
+    <div class="offline-banner" id="reportOfflineBanner">
+      <div id="reportOfflineSummary"></div>
+      <div id="reportOfflinePhotoList"></div>
+      <div class="btn-row" style="margin-top:0.5rem; flex-wrap:wrap;">
+        <button type="button" class="btn btn-outline btn-sm" id="reportOfflineSyncPhotosBtn">Sync photos</button>
+      </div>
+      <div id="reportOfflineDraftActions" style="display:none; margin-top:0.5rem;">
+        <div class="btn-row">
+          <button type="button" class="btn btn-outline btn-sm" id="reportOfflineRestoreDraftBtn">Restore offline draft</button>
+          <button type="button" class="btn btn-outline btn-sm" id="reportOfflineDiscardDraftBtn">Discard draft</button>
+        </div>
+      </div>
+    </div>
     <form id="reportForm">
       <fieldset id="formFieldset" style="border:none; padding:0; margin:0;">
       <div class="form-grid">
@@ -160,15 +173,27 @@
 
 <script type="module">
   import { supabase } from "./js/supabase-client.js?v=8f85c2be5f";
-  import { requireAuth, fillSitePhotoImages, renderHeader, getParam, escapeHtml, formatDate, showError, clearError, mondayOf, uploadImage, getSitePhotoUrl, todayISO, mountItemListEditor, mountTableEditor, formatGBP, toLocalISODate, WEATHER_CONDITIONS, fetchWeatherConditions, londonTodayISO, comparePlotNumbers, normalisePlotToken, syncGateStatusFromMilestones, EXTERNAL_WORKS_TAG, PHOTO_COMPLIANCE_STATUS, RESOURCE_ADEQUACY, RESOURCE_ADEQUACY_BADGE, RISK_IMPACT_LEVELS, RISK_IMPACT_BADGE, RISK_OWNER_SUGGESTIONS, STATUTORY_MILESTONE_TYPES, STATUTORY_OUTCOMES, STATUTORY_OUTCOME_BADGE, getWeeklyReportPosition, isWeeklyReportEarlyWarningsCalculated, buildEarlyWarningNotes, isWeeklyReportProgrammeRevisionsCalculated, generateProgrammeChangesPdfBlob, isWeeklyReportLocked, reviseWeeklyReport, WEEKLY_REPORT_STATUS_LABEL, WEEKLY_REPORT_STATUS_BADGE, CONTROL_LEVEL_BADGE, FINDING_SEVERITY_LABEL, saveFileToDevice, deviceSavePhotoFilename, deviceSaveStatusLabel, getRfiLinksForWeeklyReport, attachReportCommercialNotes, getUnattachedDiaryEntries, getWeeklyReportDiaryEntries, attachDiaryEntryToReport, updateAttachedDiaryEntry, removeAttachedDiaryEntry, getActiveProgramme, listProgrammeActivities } from "./js/app.js?v=8f85c2be5f";
+  import { requireAuth, fillSitePhotoImages, renderHeader, getParam, escapeHtml, formatDate, showError, clearError, showSavedToast, mondayOf, uploadImage, uploadPhoto, removeSitePhoto, compressImage, getSitePhotoUrl, todayISO, mountItemListEditor, mountTableEditor, formatGBP, toLocalISODate, WEATHER_CONDITIONS, fetchWeatherConditions, londonTodayISO, comparePlotNumbers, normalisePlotToken, syncGateStatusFromMilestones, EXTERNAL_WORKS_TAG, PHOTO_COMPLIANCE_STATUS, RESOURCE_ADEQUACY, RESOURCE_ADEQUACY_BADGE, RISK_IMPACT_LEVELS, RISK_IMPACT_BADGE, RISK_OWNER_SUGGESTIONS, STATUTORY_MILESTONE_TYPES, STATUTORY_OUTCOMES, STATUTORY_OUTCOME_BADGE, getWeeklyReportPosition, isWeeklyReportEarlyWarningsCalculated, buildEarlyWarningNotes, isWeeklyReportProgrammeRevisionsCalculated, generateProgrammeChangesPdfBlob, isWeeklyReportLocked, reviseWeeklyReport, WEEKLY_REPORT_STATUS_LABEL, WEEKLY_REPORT_STATUS_BADGE, CONTROL_LEVEL_BADGE, FINDING_SEVERITY_LABEL, saveFileToDevice, deviceSavePhotoFilename, deviceSaveStatusLabel, getRfiLinksForWeeklyReport, attachReportCommercialNotes, getUnattachedDiaryEntries, getWeeklyReportDiaryEntries, attachDiaryEntryToReport, updateAttachedDiaryEntry, removeAttachedDiaryEntry, getActiveProgramme, listProgrammeActivities } from "./js/app.js?v=8f85c2be5f";
   import { openPhotoAnnotator } from "./js/photo-annotator.js?v=8f85c2be5f";
+  import { enqueueOfflineItem, listOfflineItems, removeOfflineItem, flushOfflineQueue, isNetworkError } from "./js/offline-queue.js?v=8f85c2be5f";
 
-  await requireAuth();
+  const currentUser = await requireAuth();
+  const currentUserId = currentUser?.id || null;
   const projectId = getParam("project");
   const reportId = getParam("id");
   if (!projectId) window.location.href = "dashboard.html";
+  // Offline Capture Stage 2: a stable key for this not-yet-saved-to-server
+  // report, scoped per project + report (or "new" before its first save)
+  // so offline items never cross between reports or leak across projects.
+  const draftTargetId = `${projectId}:${reportId || "new"}`;
 
   let existingReport = null; // the full row, once loaded — null for a brand-new report
+  // Offline Capture Stage 2.
+  let offlineReportPhotoItems = [];
+  let offlineReportPhotoPreviews = new Map(); // item.id -> data: URL
+  let offlineReportDraftItem = null; // the single weekly_report_draft item for this report, or null
+  let syncingReportPhotos = false;
+  function isReportLocked() { return !!(existingReport && isWeeklyReportLocked(existingReport)); }
   let currentPosition = null; // the last-generated (or last-saved) system position
   // v98: the report's own saved early_warning_notes (empty for a
   // brand-new report, or one saved before this existed) and whatever
@@ -1176,20 +1201,47 @@
     renderPhotos();
   }
 
+  // Offline Capture Stage 2: queue a report photo not yet reachable from
+  // the server (either picked while offline, or an in-flight upload just
+  // dropped) for later sync via offline-queue.js — the same reusable
+  // outbox shipped for snagging in Stage 1 and plot photos above.
+  async function queueReportPhotoOffline(file) {
+    const compressed = await compressImage(file);
+    await enqueueOfflineItem({
+      kind: "weekly_report_photo", userId: currentUserId, projectId, targetId: draftTargetId,
+      payload: { filename: file.name || "photo.jpg", plot_area: "", plot_id: null, category: "", compliance_status: "", caption: "" },
+      blobs: [{ key: "photo", blob: compressed, name: file.name || "photo.jpg", type: compressed.type || "image/jpeg" }],
+    });
+    await refreshWeeklyReportOfflineBanner();
+  }
+
   photoInput.addEventListener("change", async () => {
     const files = Array.from(photoInput.files);
     photoInput.disabled = true;
     try {
       for (const file of files) {
-        // The existing compress-then-upload pipeline is untouched —
-        // `file` goes into uploadImage() exactly as before. Each file
-        // is kept separately (matched 1:1 to the photo it produced) so
-        // Save to Device can later offer that exact original, never a
-        // second upload and never the compressed copy.
-        const url = await uploadImage(file, `${projectId}/reports`);
-        const photo = { url, plot_area: "", plot_id: null, category: "", compliance_status: "", caption: "", snag_item_id: null, snag_list_id: null };
-        photoDeviceState.set(photo, { file, status: null });
-        photos.push(photo);
+        if (!isReportLocked() && !navigator.onLine) {
+          await queueReportPhotoOffline(file);
+          continue;
+        }
+        try {
+          // The existing compress-then-upload pipeline is untouched —
+          // `file` goes into uploadImage() exactly as before. Each file
+          // is kept separately (matched 1:1 to the photo it produced) so
+          // Save to Device can later offer that exact original, never a
+          // second upload and never the compressed copy.
+          const url = await uploadImage(file, `${projectId}/reports`);
+          const photo = { url, plot_area: "", plot_id: null, category: "", compliance_status: "", caption: "", snag_item_id: null, snag_list_id: null };
+          photoDeviceState.set(photo, { file, status: null });
+          photos.push(photo);
+        } catch (err) {
+          // A locked report never queues offline — Stage 2 is for
+          // editable reports only (see isReportLocked() elsewhere).
+          if (isReportLocked() || !isNetworkError(err)) throw err;
+          // A network drop, not a real server/RLS/validation error —
+          // queue the photo for later sync instead of showing it failed.
+          await queueReportPhotoOffline(file);
+        }
       }
       renderPhotos();
     } catch (err) {
@@ -1200,6 +1252,224 @@
       photoInput.disabled = false;
     }
   });
+
+  // ─── Offline Capture Stage 2: pending report photo sync ──────────
+  function readFileAsDataURL(blob) {
+    return new Promise((resolve, reject) => {
+      const reader = new FileReader();
+      reader.onload = () => resolve(reader.result);
+      reader.onerror = () => reject(reader.error || new Error("Couldn't read the photo."));
+      reader.readAsDataURL(blob);
+    });
+  }
+
+  async function replayWeeklyReportPhoto(item) {
+    const { data: { user }, error: authErr } = await supabase.auth.getUser();
+    if (authErr && isNetworkError(authErr)) throw authErr; // a transient drop right after "online" fires — pause and retry, don't falsely prompt re-login
+    if (authErr || !user) {
+      const err = new Error("Session expired — sign in again to sync pending report photos.");
+      err.status = 401;
+      throw err;
+    }
+    const blobEntry = item.blobs.find((b) => b.key === "photo");
+    const file = new File([blobEntry.blob], blobEntry.name, { type: blobEntry.type });
+    const url = await uploadPhoto(file, `${item.projectId}/reports`);
+    photos.push({
+      url, plot_area: item.payload.plot_area || "", plot_id: item.payload.plot_id || null,
+      category: item.payload.category || "", compliance_status: item.payload.compliance_status || "",
+      caption: item.payload.caption || "", snag_item_id: null, snag_list_id: null,
+    });
+  }
+
+  async function refreshWeeklyReportOfflineBanner() {
+    try {
+      offlineReportPhotoItems = await listOfflineItems({ userId: currentUserId, kind: "weekly_report_photo", targetId: draftTargetId });
+    } catch (err) {
+      console.error(err);
+      offlineReportPhotoItems = [];
+    }
+    const previews = new Map();
+    for (const item of offlineReportPhotoItems) {
+      const blobEntry = item.blobs.find((b) => b.key === "photo");
+      if (!blobEntry) continue;
+      try { previews.set(item.id, await readFileAsDataURL(blobEntry.blob)); } catch { /* preview is best-effort */ }
+    }
+    offlineReportPhotoPreviews = previews;
+    try {
+      const drafts = await listOfflineItems({ userId: currentUserId, kind: "weekly_report_draft", targetId: draftTargetId });
+      offlineReportDraftItem = drafts[0] || null;
+    } catch (err) {
+      console.error(err);
+      offlineReportDraftItem = null;
+    }
+    renderWeeklyReportOfflineBanner();
+  }
+
+  async function annotateOfflineReportPhoto(itemId) {
+    const item = offlineReportPhotoItems.find((i) => i.id === itemId);
+    const blobEntry = item?.blobs.find((b) => b.key === "photo");
+    if (!blobEntry) return;
+    // Blob-direct, never the data: URL preview string — photo-annotator.js
+    // fetch()es a string source, and data: fetches are governed by
+    // connect-src, which _headers does not allow for /tracker/*.
+    const annotated = await openPhotoAnnotator(blobEntry.blob, { title: "Annotate photo" });
+    if (!annotated) return;
+    await updateOfflineItem(itemId, { blobs: [{ key: "photo", blob: annotated, name: blobEntry.name, type: annotated.type || "image/jpeg" }] });
+    await refreshWeeklyReportOfflineBanner();
+  }
+
+  function renderWeeklyReportOfflineBanner() {
+    const banner = document.getElementById("reportOfflineBanner");
+    const isOffline = !navigator.onLine;
+    if (!isOffline && !offlineReportPhotoItems.length && !offlineReportDraftItem) { banner.style.display = "none"; return; }
+    banner.style.display = "block";
+    const parts = [];
+    if (isOffline) parts.push("You're offline.");
+    if (offlineReportPhotoItems.length) parts.push(`${offlineReportPhotoItems.length} photo${offlineReportPhotoItems.length === 1 ? "" : "s"} saved offline — pending sync.`);
+    if (offlineReportDraftItem) parts.push("An offline draft of this report is saved on this device.");
+    document.getElementById("reportOfflineSummary").textContent = parts.join(" ");
+
+    document.getElementById("reportOfflineDraftActions").style.display = offlineReportDraftItem ? "block" : "none";
+
+    const listEl = document.getElementById("reportOfflinePhotoList");
+    listEl.innerHTML = offlineReportPhotoItems.map((item) => `
+      <div class="offline-banner-item">
+        <img src="${escapeHtml(offlineReportPhotoPreviews.get(item.id) || "")}" alt="" style="width:44px;height:44px;object-fit:cover;border-radius:4px;flex:none;">
+        <span style="flex:1;">${escapeHtml(item.payload.filename || "photo.jpg")}${item.lastError ? `<br><span style="color:var(--red);">${escapeHtml(item.lastError)}</span>` : ""}</span>
+        <button type="button" class="btn btn-outline btn-sm" data-annotate-offline-photo="${escapeHtml(item.id)}">Annotate</button>
+        <button type="button" class="btn btn-outline btn-sm" data-discard-offline-photo="${escapeHtml(item.id)}">Discard</button>
+      </div>
+    `).join("");
+    listEl.querySelectorAll("[data-annotate-offline-photo]").forEach((btn) => {
+      btn.addEventListener("click", () => annotateOfflineReportPhoto(btn.dataset.annotateOfflinePhoto));
+    });
+    listEl.querySelectorAll("[data-discard-offline-photo]").forEach((btn) => {
+      btn.addEventListener("click", async () => {
+        if (!confirm("Discard this offline photo? This cannot be undone.")) return;
+        await removeOfflineItem(btn.dataset.discardOfflinePhoto);
+        await refreshWeeklyReportOfflineBanner();
+      });
+    });
+    document.getElementById("reportOfflineSyncPhotosBtn").disabled = syncingReportPhotos || isOffline || !offlineReportPhotoItems.length;
+  }
+
+  async function syncQueuedReportPhotos() {
+    if (syncingReportPhotos) return;
+    syncingReportPhotos = true;
+    renderWeeklyReportOfflineBanner();
+    try {
+      const result = await flushOfflineQueue({ userId: currentUserId, kind: "weekly_report_photo", targetId: draftTargetId, replayItem: replayWeeklyReportPhoto });
+      if (result.authRequired) {
+        showError(errorBox, { message: "Session expired — sign in again to sync pending report photos." });
+      } else if (result.synced) {
+        renderPhotos();
+      }
+    } finally {
+      syncingReportPhotos = false;
+      await refreshWeeklyReportOfflineBanner();
+    }
+  }
+
+  // Flushes any still-queued report photos into `photos` before the
+  // report itself saves, so a photo picked offline earlier in the same
+  // session is never silently left out of what gets written to the
+  // server. Stops (without saving) on an expired session or a network
+  // drop — the report is saved either fully, with its photos, or not at
+  // all, never partially.
+  async function flushQueuedReportPhotosBeforeSubmit() {
+    const queued = await listOfflineItems({ userId: currentUserId, kind: "weekly_report_photo", targetId: draftTargetId });
+    if (!queued.length) return { ok: true };
+    const result = await flushOfflineQueue({ userId: currentUserId, kind: "weekly_report_photo", targetId: draftTargetId, replayItem: replayWeeklyReportPhoto });
+    await refreshWeeklyReportOfflineBanner();
+    if (result.authRequired) return { ok: false, message: "Session expired — sign in again to sync the queued photos before saving." };
+    if (result.pending) return { ok: false, message: "Couldn't sync the queued photos — check your connection and try again." };
+    return { ok: true };
+  }
+
+  // ─── Offline Capture Stage 2: safe local draft backup ────────────
+  function captureWeeklyReportDraftState() {
+    return {
+      week_starting: document.getElementById("weekStarting").value,
+      week_ending: document.getElementById("weekEnding").value,
+      prepared_by: document.getElementById("preparedBy").value,
+      programme_status: document.getElementById("programmeStatus").value,
+      weather: document.getElementById("weather").value,
+      weather_days: weatherTracker.getDays(),
+      progress_items: progressEditor.getItems(),
+      programme_comments: document.getElementById("programmeComments").value,
+      health_safety_notes: document.getElementById("healthSafety").value,
+      site_housekeeping: document.getElementById("siteHousekeeping").value,
+      drawings_received: document.getElementById("drawingsReceived").value,
+      visitors: document.getElementById("visitors").value,
+      other_comments: document.getElementById("otherComments").value,
+      next_week_items: nextWeekEditor.getItems(),
+      commercial_items: commercialEditor.getItems(),
+      labour_records: labourEditor.getRows(),
+      risk_items: riskEditor.getRows(),
+      statutory_milestones: statutoryEditor.getRows(),
+      photos,
+      pendingEarlyWarningNotes,
+    };
+  }
+
+  function restoreWeeklyReportDraftState(state) {
+    document.getElementById("weekStarting").value = state.week_starting || "";
+    document.getElementById("weekEnding").value = state.week_ending || "";
+    document.getElementById("preparedBy").value = state.prepared_by || "";
+    document.getElementById("programmeStatus").value = state.programme_status || "on-track";
+    document.getElementById("weather").value = state.weather || "";
+    weatherTracker.setWeek(state.week_starting || todayISO(), state.weather_days || []);
+    document.getElementById("programmeComments").value = state.programme_comments || "";
+    document.getElementById("healthSafety").value = state.health_safety_notes || "";
+    document.getElementById("siteHousekeeping").value = state.site_housekeeping || "";
+    document.getElementById("drawingsReceived").value = state.drawings_received || "";
+    document.getElementById("visitors").value = state.visitors || "";
+    document.getElementById("otherComments").value = state.other_comments || "";
+    progressEditor = mountItemListEditor(document.getElementById("progressItems"), state.progress_items || [], () => {}, { withPercent: true, withMilestone: true, withVerification: true, plotOptions });
+    nextWeekEditor = mountItemListEditor(document.getElementById("nextWeekItems"), state.next_week_items || [], () => {}, { withPercent: true, withMilestone: true, plotOptions });
+    commercialEditor = mountCommercialEditor(document.getElementById("commercialItems"), state.commercial_items || []);
+    labourEditor = mountTableEditor(document.getElementById("labourItems"), state.labour_records || [], () => {}, { columns: labourColumns });
+    riskEditor = mountTableEditor(document.getElementById("riskItems"), state.risk_items || [], () => {}, { columns: riskColumns });
+    statutoryEditor = mountTableEditor(document.getElementById("statutoryItems"), state.statutory_milestones || [], () => {}, { columns: statutoryColumns });
+    photos = Array.isArray(state.photos) ? state.photos : [];
+    pendingEarlyWarningNotes = state.pendingEarlyWarningNotes || {};
+    renderPhotos();
+  }
+
+  async function saveWeeklyReportDraftOffline() {
+    try {
+      const existingDrafts = await listOfflineItems({ userId: currentUserId, kind: "weekly_report_draft", targetId: draftTargetId });
+      for (const d of existingDrafts) await removeOfflineItem(d.id); // at most one draft per report
+      await enqueueOfflineItem({
+        kind: "weekly_report_draft", userId: currentUserId, projectId, targetId: draftTargetId,
+        payload: captureWeeklyReportDraftState(), blobs: [],
+      });
+      showSavedToast("Draft saved offline on this device — submit again once you're back online.");
+    } catch (err) {
+      showError(errorBox, err);
+    } finally {
+      document.getElementById("saveBtn").disabled = false;
+      await refreshWeeklyReportOfflineBanner();
+    }
+  }
+
+  document.getElementById("reportOfflineSyncPhotosBtn").addEventListener("click", syncQueuedReportPhotos);
+  document.getElementById("reportOfflineRestoreDraftBtn").addEventListener("click", () => {
+    if (!offlineReportDraftItem) return;
+    if (!confirm("Restore the offline draft? This will replace what's currently in the form.")) return;
+    restoreWeeklyReportDraftState(offlineReportDraftItem.payload);
+  });
+  document.getElementById("reportOfflineDiscardDraftBtn").addEventListener("click", async () => {
+    if (!offlineReportDraftItem) return;
+    if (!confirm("Discard the offline draft? This cannot be undone.")) return;
+    await removeOfflineItem(offlineReportDraftItem.id);
+    await refreshWeeklyReportOfflineBanner();
+  });
+  window.addEventListener("online", () => {
+    if (!isReportLocked()) syncQueuedReportPhotos();
+    renderWeeklyReportOfflineBanner();
+  });
+  window.addEventListener("offline", () => { renderWeeklyReportOfflineBanner(); });
 
   let siteProject = null;
 
@@ -1316,10 +1586,49 @@
     await loadDiarySection();
   }
 
+  // Offline Capture Stage 2: best-effort — the report is already saved
+  // (online, just now) either way, so a failure here never blocks that.
+  async function clearWeeklyReportDraftOffline() {
+    try {
+      const drafts = await listOfflineItems({ userId: currentUserId, kind: "weekly_report_draft", targetId: draftTargetId });
+      for (const d of drafts) await removeOfflineItem(d.id);
+    } catch {}
+  }
+
   document.getElementById("reportForm").addEventListener("submit", async (e) => {
     e.preventDefault();
     clearError(errorBox);
     captureEarlyWarningEdits();
+
+    const locked = isReportLocked();
+    if (!locked && !navigator.onLine) {
+      document.getElementById("saveBtn").disabled = true;
+      await saveWeeklyReportDraftOffline();
+      return;
+    }
+
+    document.getElementById("saveBtn").disabled = true;
+    try {
+      if (!locked) {
+        const flush = await flushQueuedReportPhotosBeforeSubmit();
+        if (!flush.ok) {
+          showError(errorBox, { message: flush.message });
+          document.getElementById("saveBtn").disabled = false;
+          return;
+        }
+      }
+      await submitWeeklyReport();
+    } catch (err) {
+      if (!locked && isNetworkError(err)) {
+        await saveWeeklyReportDraftOffline();
+        return;
+      }
+      showError(errorBox, err);
+      document.getElementById("saveBtn").disabled = false;
+    }
+  });
+
+  async function submitWeeklyReport() {
     const { data: { user } } = await supabase.auth.getUser();
     const payload = {
       project_id: projectId,
@@ -1356,42 +1665,42 @@
         user.id
       ),
     };
-    document.getElementById("saveBtn").disabled = true;
-    try {
-      let finalReportId = reportId;
-      if (reportId) {
-        const { error } = await supabase.from("weekly_reports").update(payload).eq("id", reportId);
-        if (error) throw error;
-      } else {
-        payload.created_by = user.id;
-        const { data, error } = await supabase.from("weekly_reports").insert(payload).select().single();
-        if (error) throw error;
-        finalReportId = data.id;
-      }
-
-      const syncedItems = await syncCommercialItems(commercialEditor.getItems(), finalReportId, user.id);
-      const { error: commercialSaveError } = await supabase.from("weekly_reports").update({ commercial_items: syncedItems }).eq("id", finalReportId);
-      if (commercialSaveError) throw commercialSaveError;
-
-      await syncActionRequiredSnags(photos, user.id);
-      const { error: photosSaveError } = await supabase.from("weekly_reports").update({ photos }).eq("id", finalReportId);
-      if (photosSaveError) throw photosSaveError;
-
-      // Non-fatal — the report itself is already saved either way. Moves
-      // a tagged house plot's gate to Under Review once every milestone
-      // that makes it up hits 100%; never touches approval.
-      try {
-        await syncGateStatusFromMilestones(projectId, progressEditor.getItems());
-      } catch { /* best-effort */ }
-
-      window.location.href = `weekly-report-view.html?id=${finalReportId}`;
-    } catch (err) {
-      showError(errorBox, err);
-      document.getElementById("saveBtn").disabled = false;
+    let finalReportId = reportId;
+    if (reportId) {
+      const { error } = await supabase.from("weekly_reports").update(payload).eq("id", reportId);
+      if (error) throw error;
+    } else {
+      payload.created_by = user.id;
+      const { data, error } = await supabase.from("weekly_reports").insert(payload).select().single();
+      if (error) throw error;
+      finalReportId = data.id;
     }
-  });
 
-  initHeader().then(loadExisting);
+    const syncedItems = await syncCommercialItems(commercialEditor.getItems(), finalReportId, user.id);
+    const { error: commercialSaveError } = await supabase.from("weekly_reports").update({ commercial_items: syncedItems }).eq("id", finalReportId);
+    if (commercialSaveError) throw commercialSaveError;
+
+    await syncActionRequiredSnags(photos, user.id);
+    const { error: photosSaveError } = await supabase.from("weekly_reports").update({ photos }).eq("id", finalReportId);
+    if (photosSaveError) throw photosSaveError;
+
+    // Non-fatal — the report itself is already saved either way. Moves
+    // a tagged house plot's gate to Under Review once every milestone
+    // that makes it up hits 100%; never touches approval.
+    try {
+      await syncGateStatusFromMilestones(projectId, progressEditor.getItems());
+    } catch { /* best-effort */ }
+
+    await clearWeeklyReportDraftOffline();
+    window.location.href = `weekly-report-view.html?id=${finalReportId}`;
+  }
+
+  async function initOfflineCapture() {
+    await refreshWeeklyReportOfflineBanner();
+    if (!isReportLocked() && navigator.onLine) syncQueuedReportPhotos();
+  }
+
+  initHeader().then(loadExisting).then(initOfflineCapture);
 </script>
 </body>
 </html>
