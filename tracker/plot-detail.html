@@ -110,6 +110,13 @@
   <h3 class="display-font" style="font-size:1.1rem; margin-bottom:1rem;">Plot Photos</h3>
   <div class="card" id="plotPhotosCard" style="margin-bottom:2.5rem;">
     <p class="hint" style="margin-bottom:0.6rem;">Photos uploaded directly here, plus weekly report, snag and inspection photos already tagged to this plot — newest first.</p>
+    <div class="offline-banner" id="plotPhotoOfflineBanner">
+      <div id="plotPhotoOfflineSummary"></div>
+      <div id="plotPhotoOfflineList"></div>
+      <div class="btn-row" style="margin-top:0.5rem;">
+        <button type="button" class="btn btn-outline btn-sm" id="plotPhotoOfflineSyncBtn">Sync now</button>
+      </div>
+    </div>
     <div id="plotPhotosUploadWrap" style="display:none; margin-bottom:1rem; padding-bottom:1rem; border-bottom:1px solid var(--rule);">
       <div id="plotPhotosHandoverWarning" class="hint" style="display:none; color:var(--red); font-weight:600; margin-bottom:0.6rem;"></div>
       <div class="form-grid" style="align-items:end;">
@@ -220,10 +227,12 @@
 
 <script type="module">
   import { supabase } from "./js/supabase-client.js?v=8f85c2be5f";
-  import { requireAuth, fillSitePhotoImages, renderHeader, getParam, escapeHtml, showError, clearError, showSavedToast, uploadImage, getSitePhotoUrl, plotProgressMode, PLOT_STAGE_SOURCE_LABEL, formatDate, formatDateTime, historyActorName, getPlotHandoverReadiness, PLOT_READINESS_LABEL, PLOT_READINESS_BADGE, RFI_STATUS_BADGE, SNAG_STATUS_LABEL, SNAG_STATUS_BADGE, confirmPlotHandover, getPlotHandoverConfirmation, requestPlotHandoverShare, revokePlotHandoverShare, getPlotHandoverShares, buildPlotHandoverShareUrl, PLOT_HANDOVER_SHARE_STATUS_LABEL, PLOT_HANDOVER_SHARE_STATUS_BADGE, generatePlotHandoverPdfBlob, saveFileToDevice, deviceSaveStatusLabel } from "./js/app.js?v=8f85c2be5f";
+  import { requireAuth, fillSitePhotoImages, renderHeader, getParam, escapeHtml, showError, clearError, showSavedToast, uploadImage, uploadPhoto, removeSitePhoto, compressImage, getSitePhotoUrl, plotProgressMode, PLOT_STAGE_SOURCE_LABEL, formatDate, formatDateTime, historyActorName, getPlotHandoverReadiness, PLOT_READINESS_LABEL, PLOT_READINESS_BADGE, RFI_STATUS_BADGE, SNAG_STATUS_LABEL, SNAG_STATUS_BADGE, confirmPlotHandover, getPlotHandoverConfirmation, requestPlotHandoverShare, revokePlotHandoverShare, getPlotHandoverShares, buildPlotHandoverShareUrl, PLOT_HANDOVER_SHARE_STATUS_LABEL, PLOT_HANDOVER_SHARE_STATUS_BADGE, generatePlotHandoverPdfBlob, saveFileToDevice, deviceSaveStatusLabel } from "./js/app.js?v=8f85c2be5f";
   import { openPhotoAnnotator } from "./js/photo-annotator.js?v=8f85c2be5f";
+  import { enqueueOfflineItem, listOfflineItems, removeOfflineItem, flushOfflineQueue, isNetworkError } from "./js/offline-queue.js?v=8f85c2be5f";
 
-  await requireAuth();
+  const currentUser = await requireAuth();
+  const currentUserId = currentUser?.id || null;
   const plotId = getParam("id");
   if (!plotId) window.location.href = "dashboard.html";
 
@@ -402,6 +411,9 @@
   // listed, not a distinct source.
   let plotPhotoEntries = [];
   let plotPhotoFilter = "all";
+  // Offline Capture Stage 2: queued plot_photo items pending sync.
+  let offlinePlotPhotoItems = [];
+  let syncingOfflinePlotPhotos = false;
   let isPlotPhotosEditor = false;
   const PLOT_PHOTO_STAGE_LABEL = { build: "During build", handover: "Handover" };
   const PLOT_PHOTO_FILTERS = [["all", "All"], ["direct", "Direct"], ["weekly", "Weekly Report"], ["snag", "Snags"], ["inspection", "Inspections"]];
@@ -650,6 +662,20 @@
     }
   }
 
+  // Offline Capture Stage 2: queue a photo not yet reachable from the
+  // server (either picked while offline, or an in-flight upload/insert
+  // just dropped) for later sync via offline-queue.js — the same
+  // reusable outbox shipped for snagging in Stage 1.
+  async function queuePlotPhotoOffline(file, { stage, caption, takenOn }) {
+    const compressed = await compressImage(file);
+    await enqueueOfflineItem({
+      kind: "plot_photo", userId: currentUserId, projectId: plot.project_id, targetId: plotId,
+      payload: { stage, caption, taken_on: takenOn, filename: file.name || "photo.jpg" },
+      blobs: [{ key: "photo", blob: compressed, name: file.name || "photo.jpg", type: compressed.type || "image/jpeg" }],
+    });
+    await refreshPlotPhotoOfflineBanner();
+  }
+
   document.getElementById("plotPhotoFileInput").addEventListener("change", async () => {
     const input = document.getElementById("plotPhotoFileInput");
     const files = Array.from(input.files);
@@ -661,6 +687,15 @@
     input.disabled = true;
     const results = [];
     for (const file of files) {
+      if (!navigator.onLine) {
+        try {
+          await queuePlotPhotoOffline(file, { stage, caption, takenOn });
+          results.push({ name: file.name, ok: true, offline: true });
+        } catch (err) {
+          results.push({ name: file.name, ok: false, message: err.message || String(err) });
+        }
+        continue;
+      }
       statusEl.innerHTML = `<div class="hint">Uploading ${escapeHtml(file.name)}…</div>`;
       let path = null;
       try {
@@ -671,18 +706,115 @@
         if (error) throw error;
         results.push({ name: file.name, ok: true });
       } catch (err) {
-        if (path) {
-          try { await supabase.storage.from("site-photos").remove([path]); } catch {}
+        if (!isNetworkError(err)) {
+          if (path) {
+            try { await supabase.storage.from("site-photos").remove([path]); } catch {}
+          }
+          results.push({ name: file.name, ok: false, message: err.message || String(err) });
+          continue;
         }
-        results.push({ name: file.name, ok: false, message: err.message || String(err) });
+        // A network drop, not a real server/RLS/validation error — clean
+        // up any already-uploaded orphan and queue the photo for later
+        // sync instead of showing it as failed.
+        if (path) {
+          try { await removeSitePhoto(path); } catch {}
+        }
+        try {
+          await queuePlotPhotoOffline(file, { stage, caption, takenOn });
+          results.push({ name: file.name, ok: true, offline: true });
+        } catch (queueErr) {
+          results.push({ name: file.name, ok: false, message: queueErr.message || String(queueErr) });
+        }
       }
     }
-    statusEl.innerHTML = results.map((r) => `<div class="${r.ok ? "hint" : "error-box"}" ${r.ok ? "" : 'style="display:block;"'}>${escapeHtml(r.name)}: ${r.ok ? "Uploaded" : "Failed — " + escapeHtml(r.message)}</div>`).join("");
+    statusEl.innerHTML = results.map((r) => `<div class="${r.ok ? "hint" : "error-box"}" ${r.ok ? "" : 'style="display:block;"'}>${escapeHtml(r.name)}: ${r.ok ? (r.offline ? "Saved offline — pending sync" : "Uploaded") : "Failed — " + escapeHtml(r.message)}</div>`).join("");
     input.disabled = false;
     input.value = "";
     document.getElementById("plotPhotoCaption").value = "";
-    await loadPlotPhotosTimeline();
+    if (results.some((r) => r.ok && !r.offline)) await loadPlotPhotosTimeline();
   });
+
+  // ─── Offline Capture Stage 2: pending plot photo sync ────────────
+  async function replayPlotPhoto(item) {
+    const { data: { user }, error: authErr } = await supabase.auth.getUser();
+    if (authErr && isNetworkError(authErr)) throw authErr; // a transient drop right after "online" fires — pause and retry, don't falsely prompt re-login
+    if (authErr || !user) {
+      const err = new Error("Session expired — sign in again to sync pending plot photos.");
+      err.status = 401;
+      throw err;
+    }
+    const photoBlob = item.blobs.find((b) => b.key === "photo");
+    const file = new File([photoBlob.blob], photoBlob.name, { type: photoBlob.type });
+    const uploadedPath = await uploadPhoto(file, `${item.projectId}/plot-photos/${item.targetId}`);
+    try {
+      const { error } = await supabase.from("plot_photos").insert({
+        project_id: item.projectId, plot_id: item.targetId, bucket: "site-photos", path: uploadedPath,
+        caption: item.payload.caption ?? null, taken_on: item.payload.taken_on, stage: item.payload.stage,
+      });
+      if (error) throw error;
+    } catch (err) {
+      try { await removeSitePhoto(uploadedPath); } catch {}
+      throw err;
+    }
+  }
+
+  async function refreshPlotPhotoOfflineBanner() {
+    try {
+      offlinePlotPhotoItems = await listOfflineItems({ userId: currentUserId, kind: "plot_photo", targetId: plotId });
+    } catch (err) {
+      console.error(err);
+      offlinePlotPhotoItems = [];
+    }
+    renderPlotPhotoOfflineBanner();
+  }
+
+  function renderPlotPhotoOfflineBanner() {
+    const banner = document.getElementById("plotPhotoOfflineBanner");
+    const isOffline = !navigator.onLine;
+    if (!isOffline && !offlinePlotPhotoItems.length) { banner.style.display = "none"; return; }
+    banner.style.display = "block";
+    const parts = [];
+    if (isOffline) parts.push("You're offline.");
+    if (offlinePlotPhotoItems.length) parts.push(`${offlinePlotPhotoItems.length} photo${offlinePlotPhotoItems.length === 1 ? "" : "s"} saved offline — pending sync.`);
+    document.getElementById("plotPhotoOfflineSummary").textContent = parts.join(" ");
+    const listEl = document.getElementById("plotPhotoOfflineList");
+    listEl.innerHTML = offlinePlotPhotoItems.map((item) => `
+      <div class="offline-banner-item">
+        <span>${escapeHtml(item.payload.filename || "photo.jpg")} — ${item.payload.stage === "handover" ? "Handover" : "During build"}${item.payload.caption ? " — " + escapeHtml(item.payload.caption) : ""}${item.lastError ? `<br><span style="color:var(--red);">${escapeHtml(item.lastError)}</span>` : ""}</span>
+        <button type="button" class="btn btn-outline btn-sm" data-discard-offline-plot-photo="${escapeHtml(item.id)}">Discard</button>
+      </div>
+    `).join("");
+    listEl.querySelectorAll("[data-discard-offline-plot-photo]").forEach((btn) => {
+      btn.addEventListener("click", async () => {
+        if (!confirm("Discard this offline photo? This cannot be undone.")) return;
+        await removeOfflineItem(btn.dataset.discardOfflinePlotPhoto);
+        await refreshPlotPhotoOfflineBanner();
+      });
+    });
+    document.getElementById("plotPhotoOfflineSyncBtn").disabled = syncingOfflinePlotPhotos || isOffline || !offlinePlotPhotoItems.length;
+  }
+
+  async function syncPlotPhotosOffline() {
+    if (syncingOfflinePlotPhotos) return;
+    syncingOfflinePlotPhotos = true;
+    renderPlotPhotoOfflineBanner();
+    try {
+      const result = await flushOfflineQueue({ userId: currentUserId, kind: "plot_photo", targetId: plotId, replayItem: replayPlotPhoto });
+      if (result.authRequired) {
+        showError(errorBox, { message: "Session expired — sign in again to sync pending plot photos." });
+      } else if (result.synced) {
+        showSavedToast(`Synced ${result.synced} offline plot photo${result.synced === 1 ? "" : "s"}.`);
+        await loadPlotPhotosTimeline();
+      }
+    } finally {
+      syncingOfflinePlotPhotos = false;
+      await refreshPlotPhotoOfflineBanner();
+    }
+  }
+
+  document.getElementById("plotPhotoOfflineSyncBtn").addEventListener("click", syncPlotPhotosOffline);
+  window.addEventListener("online", () => { syncPlotPhotosOffline(); });
+  window.addEventListener("offline", () => { renderPlotPhotoOfflineBanner(); });
 
   // ─── Quality Gates ──────────────────────────────────────────────
   const gateStatusBadge = { not_started: "badge-grey", in_progress: "badge-blue", under_review: "badge-amber", approved: "badge-green", not_applicable: "badge-grey" };
@@ -1465,6 +1597,8 @@
     isPlotPhotosEditor = role === "owner" || role === "collaborator";
     renderPlotPhotosUploadUI();
     loadPlotPhotosTimeline();
+    await refreshPlotPhotoOfflineBanner();
+    if (navigator.onLine && offlinePlotPhotoItems.length) syncPlotPhotosOffline();
   }
 
   init();
