@@ -3,10 +3,10 @@
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
-<script src="js/theme-init.js?v=8f85c2be5f"></script>
+<script src="js/theme-init.js?v=ded2fa770e"></script>
 <link rel="icon" type="image/svg+xml" href="favicon.svg">
 <title>Snag List – The Site Office</title>
-<link rel="stylesheet" href="css/app.css?v=8f85c2be5f">
+<link rel="stylesheet" href="css/app.css?v=ded2fa770e">
 </head>
 <body>
 <div id="site-header"></div>
@@ -198,12 +198,12 @@
 <input type="file" id="completionPhotoInput" accept="image/*" style="display:none;">
 
 <script type="module">
-  import { supabase } from "./js/supabase-client.js?v=8f85c2be5f";
-  import { requireAuth, fillSitePhotoImages, renderHeader, getParam, escapeHtml, formatDate, showError, clearError, wireRowMenus, showSavedToast, uploadImage, uploadPhoto, removeSitePhoto, compressImage, todayISO, comparePlotNumbers, SNAG_PRIORITIES, SNAG_PRIORITY_LABEL, SNAG_PRIORITY_BADGE, SNAG_STATUS_LABEL, SNAG_STATUS_BADGE, SNAG_ROOMS, SNAG_TRADES, getOrgCustomTrades, addOrgCustomTrade, getOrgCustomSnagDescriptions, addOrgCustomSnagDescription, categoriseSnag, assignSnag, verifySnag, unverifySnag, completeSnagWithPhoto, closeSnagWithEvidence, submitSnagForReview, approveSnagReview, rejectSnagReview, getSnagPhotos, addSnagPhoto, deleteSnagPhoto, getSnagCompletionPhotoCounts, createActionFromSnag, ACTION_STATUS_LABEL, ACTION_STATUS_BADGE, saveFileToDevice, deviceSavePhotoFilename, deviceSaveStatusLabel, moveSnagItemsToPlot, getProjectDrawings, getSnagDrawingPin, getDrawing, createDrawingPin, DRAWING_STOREYS, getSitePhotoUrl } from "./js/app.js?v=8f85c2be5f";
-  import { openPhotoAnnotator } from "./js/photo-annotator.js?v=8f85c2be5f";
-  import { enqueueOfflineItem, listOfflineItems, removeOfflineItem, flushOfflineQueue, isNetworkError } from "./js/offline-queue.js?v=8f85c2be5f";
+  import { supabase } from "./js/supabase-client.js?v=ded2fa770e";
+  import { requireAuth, fillSitePhotoImages, renderHeader, getParam, escapeHtml, formatDate, showError, clearError, wireRowMenus, showSavedToast, uploadImage, uploadPhoto, removeSitePhoto, compressImage, todayISO, comparePlotNumbers, SNAG_PRIORITIES, SNAG_PRIORITY_LABEL, SNAG_PRIORITY_BADGE, SNAG_STATUS_LABEL, SNAG_STATUS_BADGE, SNAG_ROOMS, SNAG_TRADES, getOrgCustomTrades, addOrgCustomTrade, getOrgCustomSnagDescriptions, addOrgCustomSnagDescription, categoriseSnag, assignSnag, verifySnag, unverifySnag, completeSnagWithPhoto, closeSnagWithEvidence, submitSnagForReview, approveSnagReview, rejectSnagReview, getSnagPhotos, addSnagPhoto, deleteSnagPhoto, getSnagCompletionPhotoCounts, createActionFromSnag, ACTION_STATUS_LABEL, ACTION_STATUS_BADGE, saveFileToDevice, deviceSavePhotoFilename, deviceSaveStatusLabel, moveSnagItemsToPlot, getProjectDrawings, getSnagDrawingPin, getDrawing, createDrawingPin, DRAWING_STOREYS, getSitePhotoUrl } from "./js/app.js?v=ded2fa770e";
+  import { openPhotoAnnotator } from "./js/photo-annotator.js?v=ded2fa770e";
+  import { enqueueOfflineItem, listOfflineItems, removeOfflineItem, flushOfflineQueue, isNetworkError } from "./js/offline-queue.js?v=ded2fa770e";
 
-  import { drawingCoversPlot, blockSnagLabel } from "./js/app.js?v=8f85c2be5f";
+  import { drawingCoversPlot, blockSnagLabel } from "./js/app.js?v=ded2fa770e";
   const currentUser = await requireAuth();
   const currentUserId = currentUser?.id || null;
   const listId = getParam("id");

@@ -42,6 +42,13 @@ function extractFn(name) {
   return m[0].replace(/^export /, "");
 }
 
+// The real isProgrammeInstructionRow() (audit batch 1) — the picker now
+// filters out instruction/legend rows using it, so Layer 3's context
+// must supply it too, the same "extract the real function" convention
+// this file already uses for mountItemListEditor and
+// syncNextWeekFromProgress above.
+const isProgrammeInstructionRow = new Function(`${extractFn("isProgrammeInstructionRow")}\nreturn isProgrammeInstructionRow;`)();
+
 // ─── Layer 1: mountItemListEditor() for real ─────────────────────
 const escapeHtmlSrc = `function escapeHtml(str) { return String(str ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c])); }`;
 const EDITOR_SCOPE = `
@@ -210,6 +217,7 @@ async function runForm({ activeProgramme = null, activities = [] } = {}) {
     attachDiaryEntryToReport: async () => ({}), updateAttachedDiaryEntry: async () => ({}), removeAttachedDiaryEntry: async () => {},
     getActiveProgramme: async () => activeProgramme,
     listProgrammeActivities: async () => activities,
+    isProgrammeInstructionRow,
   });
   return { ...result, added };
 }
@@ -289,4 +297,21 @@ test("weekly-report-form.html: an activity with no plot tagged adds an item with
   fireEvent(picker, "change");
   await wait(10);
   assert.equal(added[0].plot, "");
+});
+
+// ─── Audit batch 1: instruction/legend rows never offered ────────
+test("weekly-report-form.html: an imported instruction/legend row (title starting with an arrow glyph) is never offered on either picker", async () => {
+  const { document } = await runForm({
+    activeProgramme: { id: "prog1", project_id: "p1", status: "active" },
+    activities: [
+      sampleActivity(),
+      sampleActivity({ id: "act-legend", title: '← edit to re-check status. Rows marked "Gantt bar" were read off the chart (the PDF table only listed some rows) – % complete / variance not shown for those.', status: "not_started" }),
+    ],
+  });
+  await wait(30);
+  const progressOptions = document.getElementById("progressActivityPicker").innerHTML;
+  const nextWeekOptions = document.getElementById("nextWeekActivityPicker").innerHTML;
+  assert.match(progressOptions, /Roof Covering/);
+  assert.ok(!progressOptions.includes("edit to re-check status"), "an instruction/legend row must never be offered as a progress activity");
+  assert.ok(!nextWeekOptions.includes("edit to re-check status"), "an instruction/legend row must never be offered as a next-week activity");
 });

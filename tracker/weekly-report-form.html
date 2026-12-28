@@ -3,10 +3,10 @@
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
-<script src="js/theme-init.js?v=8f85c2be5f"></script>
+<script src="js/theme-init.js?v=ded2fa770e"></script>
 <link rel="icon" type="image/svg+xml" href="favicon.svg">
 <title>Weekly Report – The Site Office</title>
-<link rel="stylesheet" href="css/app.css?v=8f85c2be5f">
+<link rel="stylesheet" href="css/app.css?v=ded2fa770e">
 <style>
   /* Locked (approved/issued) report: the fieldset is already disabled,
      but the edit/delete controls are hidden outright rather than left
@@ -172,10 +172,10 @@
 </div>
 
 <script type="module">
-  import { supabase } from "./js/supabase-client.js?v=8f85c2be5f";
-  import { requireAuth, fillSitePhotoImages, renderHeader, getParam, escapeHtml, formatDate, showError, clearError, showSavedToast, mondayOf, uploadImage, uploadPhoto, removeSitePhoto, compressImage, getSitePhotoUrl, todayISO, mountItemListEditor, mountTableEditor, formatGBP, toLocalISODate, WEATHER_CONDITIONS, fetchWeatherConditions, londonTodayISO, comparePlotNumbers, normalisePlotToken, syncGateStatusFromMilestones, EXTERNAL_WORKS_TAG, PHOTO_COMPLIANCE_STATUS, RESOURCE_ADEQUACY, RESOURCE_ADEQUACY_BADGE, RISK_IMPACT_LEVELS, RISK_IMPACT_BADGE, RISK_OWNER_SUGGESTIONS, STATUTORY_MILESTONE_TYPES, STATUTORY_OUTCOMES, STATUTORY_OUTCOME_BADGE, getWeeklyReportPosition, isWeeklyReportEarlyWarningsCalculated, buildEarlyWarningNotes, isWeeklyReportProgrammeRevisionsCalculated, generateProgrammeChangesPdfBlob, isWeeklyReportLocked, reviseWeeklyReport, WEEKLY_REPORT_STATUS_LABEL, WEEKLY_REPORT_STATUS_BADGE, CONTROL_LEVEL_BADGE, FINDING_SEVERITY_LABEL, saveFileToDevice, deviceSavePhotoFilename, deviceSaveStatusLabel, getRfiLinksForWeeklyReport, attachReportCommercialNotes, getUnattachedDiaryEntries, getWeeklyReportDiaryEntries, attachDiaryEntryToReport, updateAttachedDiaryEntry, removeAttachedDiaryEntry, getActiveProgramme, listProgrammeActivities } from "./js/app.js?v=8f85c2be5f";
-  import { openPhotoAnnotator } from "./js/photo-annotator.js?v=8f85c2be5f";
-  import { enqueueOfflineItem, listOfflineItems, removeOfflineItem, updateOfflineItem, flushOfflineQueue, isNetworkError } from "./js/offline-queue.js?v=8f85c2be5f";
+  import { supabase } from "./js/supabase-client.js?v=ded2fa770e";
+  import { requireAuth, fillSitePhotoImages, renderHeader, getParam, escapeHtml, formatDate, showError, clearError, showSavedToast, mondayOf, uploadImage, uploadPhoto, removeSitePhoto, compressImage, getSitePhotoUrl, todayISO, mountItemListEditor, mountTableEditor, formatGBP, toLocalISODate, WEATHER_CONDITIONS, fetchWeatherConditions, londonTodayISO, comparePlotNumbers, normalisePlotToken, syncGateStatusFromMilestones, EXTERNAL_WORKS_TAG, PHOTO_COMPLIANCE_STATUS, RESOURCE_ADEQUACY, RESOURCE_ADEQUACY_BADGE, RISK_IMPACT_LEVELS, RISK_IMPACT_BADGE, RISK_OWNER_SUGGESTIONS, STATUTORY_MILESTONE_TYPES, STATUTORY_OUTCOMES, STATUTORY_OUTCOME_BADGE, getWeeklyReportPosition, isWeeklyReportEarlyWarningsCalculated, buildEarlyWarningNotes, isWeeklyReportProgrammeRevisionsCalculated, generateProgrammeChangesPdfBlob, isWeeklyReportLocked, reviseWeeklyReport, WEEKLY_REPORT_STATUS_LABEL, WEEKLY_REPORT_STATUS_BADGE, CONTROL_LEVEL_BADGE, FINDING_SEVERITY_LABEL, saveFileToDevice, deviceSavePhotoFilename, deviceSaveStatusLabel, getRfiLinksForWeeklyReport, attachReportCommercialNotes, getUnattachedDiaryEntries, getWeeklyReportDiaryEntries, attachDiaryEntryToReport, updateAttachedDiaryEntry, removeAttachedDiaryEntry, getActiveProgramme, listProgrammeActivities, isProgrammeInstructionRow, controlStatusReasonDetail, weeklyReportPositionCaveats } from "./js/app.js?v=ded2fa770e";
+  import { openPhotoAnnotator } from "./js/photo-annotator.js?v=ded2fa770e";
+  import { enqueueOfflineItem, listOfflineItems, removeOfflineItem, updateOfflineItem, flushOfflineQueue, isNetworkError } from "./js/offline-queue.js?v=ded2fa770e";
 
   const currentUser = await requireAuth();
   const currentUserId = currentUser?.id || null;
@@ -362,6 +362,7 @@
       ...activity.findingsResolved.map((f) => `<li>Finding resolved: ${escapeHtml(f.title)}</li>`),
       ...activity.inspectionsCompleted.map((i) => `<li>Inspection completed: <a href="inspection-detail.html?id=${i.id}">${escapeHtml(i.title)}</a></li>`),
     ];
+    const positionCaveats = exceptions.status.level === "on_track" ? weeklyReportPositionCaveats(position) : [];
 
     document.getElementById("positionBody").innerHTML = `
       ${earlyWarningsHtml(position)}
@@ -369,7 +370,8 @@
       ${programmeSignalHtml(programmeSummary, position.period)}
       <div style="margin-bottom:1rem;">
         <span class="badge ${CONTROL_LEVEL_BADGE[exceptions.status.level] || "badge-grey"}">${exceptions.status.label}</span>
-        <span style="margin-left:0.5rem;">${escapeHtml(exceptions.status.reason)}</span>
+        <span style="margin-left:0.5rem;">${escapeHtml(controlStatusReasonDetail(exceptions.status))}</span>
+        ${positionCaveats.length ? `<p class="hint">Actions, snags and H&amp;S only — also open: ${escapeHtml(positionCaveats.join(", "))}.</p>` : ""}
       </div>
 
       <div style="margin-bottom:1rem;">
@@ -577,7 +579,7 @@
   // complete/cancelled).
   const activeProgramme = await getActiveProgramme(projectId);
   const programmeActivityOptions = activeProgramme
-    ? (await listProgrammeActivities(activeProgramme.id)).filter((a) => a.status !== "complete" && a.status !== "cancelled")
+    ? (await listProgrammeActivities(activeProgramme.id)).filter((a) => a.status !== "complete" && a.status !== "cancelled" && !isProgrammeInstructionRow(a.title))
     : [];
   if (programmeActivityOptions.length) {
     const activityOptionsHtml = programmeActivityOptions.map((a) => {

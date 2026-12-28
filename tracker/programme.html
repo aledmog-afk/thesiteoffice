@@ -3,10 +3,10 @@
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
-<script src="js/theme-init.js?v=8f85c2be5f"></script>
+<script src="js/theme-init.js?v=ded2fa770e"></script>
 <link rel="icon" type="image/svg+xml" href="favicon.svg">
 <title>Programme – The Site Office</title>
-<link rel="stylesheet" href="css/app.css?v=8f85c2be5f">
+<link rel="stylesheet" href="css/app.css?v=ded2fa770e">
 </head>
 <body>
 <div id="site-header"></div>
@@ -156,8 +156,8 @@
 </div>
 
 <script type="module">
-  import { supabase } from "./js/supabase-client.js?v=8f85c2be5f";
-  import { requireAuth, renderHeader, getParam, escapeHtml, formatDate, formatDateTime, todayISO, showError, clearError, wireRowMenus, PROGRAMME_STATUS_LABEL, PROGRAMME_STATUS_BADGE, ACTIVITY_STATUSES, ACTIVITY_STATUS_LABEL, ACTIVITY_STATUS_BADGE, listProgrammes, createProgramme, activateProgramme, archiveProgramme, listProgrammeActivities, createProgrammeActivity, updateProgrammeActivity, deleteProgrammeActivity, validateProgrammeActivityDates, categoriseProgrammeActivity, PROGRAMME_VARIANCE_LABEL, PROGRAMME_VARIANCE_BADGE, createActionFromProgrammeActivity, buildProgrammeActionContext, ACTION_PRIORITIES, ACTION_PRIORITY_LABEL, computeProgrammeComplete, countableProgrammeActivities, describeProgrammeActivityCounting, programmeCountingNote, listProgrammeImportRuns, generateProgrammeChangesPdfBlob, saveFileToDevice, deviceSaveStatusLabel } from "./js/app.js?v=8f85c2be5f";
+  import { supabase } from "./js/supabase-client.js?v=ded2fa770e";
+  import { requireAuth, renderHeader, getParam, escapeHtml, formatDate, formatDateTime, todayISO, showError, clearError, wireRowMenus, PROGRAMME_STATUS_LABEL, PROGRAMME_STATUS_BADGE, ACTIVITY_STATUSES, ACTIVITY_STATUS_LABEL, ACTIVITY_STATUS_BADGE, listProgrammes, createProgramme, activateProgramme, archiveProgramme, listProgrammeActivities, createProgrammeActivity, updateProgrammeActivity, deleteProgrammeActivity, validateProgrammeActivityDates, categoriseProgrammeActivity, PROGRAMME_VARIANCE_LABEL, PROGRAMME_VARIANCE_BADGE, createActionFromProgrammeActivity, buildProgrammeActionContext, ACTION_PRIORITIES, ACTION_PRIORITY_LABEL, computeProgrammeComplete, countableProgrammeActivities, describeProgrammeActivityCounting, programmeCountingNote, listProgrammeImportRuns, generateProgrammeChangesPdfBlob, saveFileToDevice, deviceSaveStatusLabel } from "./js/app.js?v=ded2fa770e";
 
   await requireAuth();
   const projectId = getParam("project");
@@ -456,7 +456,7 @@
     const counted = countableProgrammeActivities(activities);
     const completeCount = counted.filter((a) => a.status === "complete").length;
     const countingNote = programmeCountingNote(describeProgrammeActivityCounting(activities));
-    summaryEl.textContent = `Programme complete: ${pct.toFixed(0)}% (${completeCount} of ${counted.length} counted activities)${countingNote}`;
+    summaryEl.textContent = `Programme complete: ${pct.toFixed(0)}% — duration-weighted, includes part-finished activities (${completeCount} of ${counted.length} counted activities fully complete)${countingNote}`;
     summaryEl.style.display = "block";
   }
 

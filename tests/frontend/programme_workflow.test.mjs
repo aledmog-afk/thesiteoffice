@@ -634,7 +634,7 @@ test("programme.html: the 'Programme complete' summary shows the duration-weight
   await wait(30);
   const summary = document.getElementById("programmeCompleteSummary");
   assert.equal(summary.style.display, "block");
-  assert.match(summary.textContent, /Programme complete: 40% \(0 of 1 counted activities\)/);
+  assert.match(summary.textContent, /Programme complete: 40% — duration-weighted, includes part-finished activities \(0 of 1 counted activities fully complete\)/);
 });
 
 // v99: the displayed total is now "counted activities" — not cancelled,
@@ -655,7 +655,7 @@ test("programme.html: the summary excludes cancelled activities from BOTH the we
   // planned duration), so the weighted figure is a plain average of
   // 100% and 50% — 75% — with the cancelled activity contributing to
   // neither side of that fraction, nor to the "of N counted" total.
-  assert.match(summary.textContent, /Programme complete: 75% \(1 of 2 counted activities\)/);
+  assert.match(summary.textContent, /Programme complete: 75% — duration-weighted, includes part-finished activities \(1 of 2 counted activities fully complete\)/);
 });
 
 test("programme.html: an activity ticked exclude_from_progress is left out of the weighted percent AND the counted total, the same as a cancelled one", async () => {
@@ -667,7 +667,7 @@ test("programme.html: an activity ticked exclude_from_progress is left out of th
   });
   await wait(30);
   const summary = document.getElementById("programmeCompleteSummary");
-  assert.match(summary.textContent, /Programme complete: 100% \(1 of 1 counted activities\)/, "the excluded header row's huge span must drag down neither the percent nor the counted denominator");
+  assert.match(summary.textContent, /Programme complete: 100% — duration-weighted, includes part-finished activities \(1 of 1 counted activities fully complete\)/, "the excluded header row's huge span must drag down neither the percent nor the counted denominator");
 });
 
 test("programme.html: with no programme at all, the summary stays hidden", async () => {
@@ -963,7 +963,7 @@ test("programme.html: the Programme complete summary line and its 'counted activ
   });
   await wait(30);
   const summary = document.getElementById("programmeCompleteSummary").textContent;
-  assert.match(summary, /\(0 of 1 counted activities\)/, "only Groundworks (1 activity) must be counted — the summary row must not inflate the denominator");
+  assert.match(summary, /\(0 of 1 counted activities fully complete\)/, "only Groundworks (1 activity) must be counted — the summary row must not inflate the denominator");
 });
 
 // Review fix on PR2: this summary line used to re-derive the "counted"
@@ -979,7 +979,7 @@ test("programme.html: the Programme complete summary line shows the same shared 
   });
   await wait(30);
   const summary = document.getElementById("programmeCompleteSummary").textContent;
-  assert.match(summary, /\(0 of 1 counted activities\) — 1 of 2 counted \(1 not counted: auto-excluded or unticked in "Counts\?"\)/);
+  assert.match(summary, /\(0 of 1 counted activities fully complete\) — 1 of 2 counted \(1 not counted: auto-excluded or unticked in "Counts\?"\)/);
 });
 
 // ─── Activity list columns: Start added, Owner removed (v101) ─────

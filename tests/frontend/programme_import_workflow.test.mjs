@@ -65,6 +65,7 @@ const scopeSrc = `
   ${excelEpochMatch[0]}
   ${extractPrivateFn("formatCalendarDateUTC")}
   ${extractFn("parseImportDate")}
+  ${extractFn("isProgrammeInstructionRow")}
   ${extractFn("validateImportRow")}
   ${extractConst("PROGRAMME_IMPORT_OWNED_FIELDS")}
   ${extractConst("IMPORT_MAX_FILE_BYTES")}
@@ -397,6 +398,27 @@ test("buildImportReconciliation: an invalid row (e.g. missing title) is reported
   assert.equal(recon.invalid.length, 1);
   assert.equal(recon.invalid[0].index, 0);
   assert.ok(recon.invalid[0].errors.length > 0);
+});
+
+// Audit batch 1: an imported instruction/legend row (e.g. a Gantt
+// chart's own annotation row, prefixed with an arrow glyph) must land
+// in `invalid` with its specific skip message — never in toCreate, so
+// it's never written to the database — while leaving ordinary rows in
+// the same batch completely unaffected.
+test("buildImportReconciliation: an instruction/legend row is skipped (invalid, with the skip message) and absent from toCreate/toUpdate/unchanged; ordinary rows in the same batch are unaffected", () => {
+  const instructionTitle = '← edit to re-check status. Rows marked "Gantt bar" were read off the chart (the PDF table only listed some rows) – % complete / variance not shown for those.';
+  const recon = buildImportReconciliation([
+    row({ external_id: "A-1", title: "Groundworks" }),
+    row({ title: instructionTitle }),
+  ], []);
+  assert.equal(recon.toCreate.length, 1);
+  assert.equal(recon.toCreate[0].fields.title, "Groundworks");
+  assert.equal(recon.toUpdate.length, 0);
+  assert.equal(recon.unchanged.length, 0);
+  assert.equal(recon.invalid.length, 1);
+  assert.equal(recon.invalid[0].index, 1);
+  assert.ok(recon.invalid[0].errors.some((e) => /Instruction\/legend row, not a programme activity/.test(e)));
+  assert.ok(!recon.toCreate.some((c) => c.fields.title === instructionTitle));
 });
 
 // v101: percent_complete and is_summary are now also legitimate keys

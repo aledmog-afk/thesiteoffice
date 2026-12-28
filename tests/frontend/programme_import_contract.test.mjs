@@ -44,15 +44,16 @@ const scopeSrc = `
   ${excelEpochMatch[0]}
   ${extractPrivateFn("formatCalendarDateUTC")}
   ${extractFn("parseImportDate")}
+  ${extractFn("isProgrammeInstructionRow")}
   ${extractFn("validateImportRow")}
   ${extractFn("matchImportRowToActivity")}
   ${extractConst("PROGRAMME_IMPORT_COLUMNS")}
   ${extractConst("PROGRAMME_IMPORT_OWNED_FIELDS")}
   ${extractConst("PROGRAMME_APP_OWNED_FIELDS")}
   ${extractFn("planProgrammeImport")}
-  return { parseImportDate, validateImportRow, matchImportRowToActivity, planProgrammeImport, PROGRAMME_IMPORT_COLUMNS, PROGRAMME_IMPORT_OWNED_FIELDS, PROGRAMME_APP_OWNED_FIELDS };
+  return { parseImportDate, isProgrammeInstructionRow, validateImportRow, matchImportRowToActivity, planProgrammeImport, PROGRAMME_IMPORT_COLUMNS, PROGRAMME_IMPORT_OWNED_FIELDS, PROGRAMME_APP_OWNED_FIELDS };
 `;
-const { parseImportDate, validateImportRow, matchImportRowToActivity, planProgrammeImport, PROGRAMME_IMPORT_COLUMNS, PROGRAMME_IMPORT_OWNED_FIELDS, PROGRAMME_APP_OWNED_FIELDS } = new Function(scopeSrc)();
+const { parseImportDate, isProgrammeInstructionRow, validateImportRow, matchImportRowToActivity, planProgrammeImport, PROGRAMME_IMPORT_COLUMNS, PROGRAMME_IMPORT_OWNED_FIELDS, PROGRAMME_APP_OWNED_FIELDS } = new Function(scopeSrc)();
 
 // ─── parseImportDate ──────────────────────────────────────────────
 
@@ -135,6 +136,37 @@ test("parseImportDate: rejects other malformed shapes", () => {
 });
 
 // ─── validateImportRow ────────────────────────────────────────────
+
+// ─── isProgrammeInstructionRow (Audit batch 1) ───────────────────
+test("isProgrammeInstructionRow: true for the exact live Red Dragon instruction/legend row", () => {
+  assert.equal(isProgrammeInstructionRow('← edit to re-check status. Rows marked "Gantt bar" were read off the chart (the PDF table only listed some rows) – % complete / variance not shown for those.'), true);
+});
+
+test("isProgrammeInstructionRow: true for a title starting with the other arrow glyph (→)", () => {
+  assert.equal(isProgrammeInstructionRow("→ see tab 2 for the full breakdown"), true);
+});
+
+test("isProgrammeInstructionRow: false for an ordinary, long, en-dash-containing activity title", () => {
+  assert.equal(isProgrammeInstructionRow("Plot 03 (B7) - Studwalls / containment smoke tape intumecent & MF track (ceiling height)"), false);
+  assert.equal(isProgrammeInstructionRow("1st Fix – Electrical – Block A"), false);
+});
+
+test("isProgrammeInstructionRow: false for an empty or null title — that's validateImportRow's own 'Title is required' concern, not this one", () => {
+  assert.equal(isProgrammeInstructionRow(""), false);
+  assert.equal(isProgrammeInstructionRow(null), false);
+  assert.equal(isProgrammeInstructionRow(undefined), false);
+});
+
+test("validateImportRow: an instruction/legend row is rejected with a specific, non-alarming skip message, distinct from a genuine validation error", () => {
+  const result = validateImportRow({ title: '← edit to re-check status. Rows marked "Gantt bar" were read off the chart (the PDF table only listed some rows) – % complete / variance not shown for those.' });
+  assert.equal(result.valid, false);
+  assert.ok(result.errors.some((e) => /Instruction\/legend row, not a programme activity/.test(e)));
+});
+
+test("validateImportRow: an ordinary row with a long title, no dates, and an en dash is NOT mistaken for an instruction row", () => {
+  const result = validateImportRow({ title: "Plot 03 (B7) - Studwalls / containment smoke tape intumecent & MF track (ceiling height)" });
+  assert.equal(result.valid, true);
+});
 
 test("validateImportRow: a valid row passes and returns a clean activity object", () => {
   const result = validateImportRow({ title: "Groundworks", external_id: "EXT-01", planned_start: "2026-01-01", planned_finish: "2026-01-15" });

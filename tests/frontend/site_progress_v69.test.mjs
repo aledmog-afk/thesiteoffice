@@ -257,7 +257,7 @@ test("Site Details: with an active programme, 'Programme complete' renders the w
   // inclusion ratio (how many of all activities count at all) — see
   // the "123 of 152 counted" test below for that one, only shown when
   // something's genuinely excluded (neither activity here is).
-  assert.match(el.textContent, /Programme complete: 75% \(1 of 2 counted activities complete\)/);
+  assert.match(el.textContent, /Programme complete: 75% — duration-weighted, includes part-finished activities \(1 of 2 counted activities complete\)/);
   assert.doesNotMatch(el.textContent, /excluded/, "nothing is cancelled/excluded/summary here, so no exclusion note");
   assert.match(document.getElementById("progressDisplay").innerHTML, /38\.4/, "the stored Actual Progress figure stays exactly as before");
 });
@@ -279,7 +279,7 @@ test("Site Details: 'Programme complete' also explains the inclusion ratio when 
   });
   await wait(40);
   const el = document.getElementById("programmeCompleteDisplay");
-  assert.match(el.textContent, /Programme complete: 100% \(1 of 1 counted activities complete\) — 1 of 3 counted \(2 not counted: auto-excluded or unticked in "Counts\?"\)/);
+  assert.match(el.textContent, /Programme complete: 100% — duration-weighted, includes part-finished activities \(1 of 1 counted activities complete\) — 1 of 3 counted \(2 not counted: auto-excluded or unticked in "Counts\?"\)/);
 });
 
 test("Site Details: the Programme tile's own activity count is scoped to the ACTIVE programme, not every activity across every programme ever", async () => {

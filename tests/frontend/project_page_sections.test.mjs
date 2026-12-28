@@ -169,7 +169,7 @@ test("project.html: loads without throwing, and mutes/unmutes the Programme tile
   assert.equal(withActivitiesWindow.__err, undefined, "the page must not throw when there IS an active programme with real activities");
   assert.equal(withActivitiesDoc.getElementById("programmeActivitiesCount").textContent, "2");
   assert.equal(withActivitiesDoc.getElementById("programmeTile").classList.contains("tile-empty"), false, "a programme with real activities must not read as empty");
-  assert.match(withActivitiesDoc.getElementById("programmeCompleteDisplay").textContent, /Programme complete: 75% \(1 of 2 counted activities complete\)/);
+  assert.match(withActivitiesDoc.getElementById("programmeCompleteDisplay").textContent, /Programme complete: 75% — duration-weighted, includes part-finished activities \(1 of 2 counted activities complete\)/);
 });
 
 // Review fix (PR3): Dayworks & Variations and Toolbox Talks used to

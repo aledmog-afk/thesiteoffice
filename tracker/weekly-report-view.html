@@ -3,10 +3,10 @@
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
-<script src="js/theme-init.js?v=8f85c2be5f"></script>
+<script src="js/theme-init.js?v=ded2fa770e"></script>
 <link rel="icon" type="image/svg+xml" href="favicon.svg">
 <title>Weekly Report – The Site Office</title>
-<link rel="stylesheet" href="css/app.css?v=8f85c2be5f">
+<link rel="stylesheet" href="css/app.css?v=ded2fa770e">
 </head>
 <body>
 <div id="site-header"></div>
@@ -28,8 +28,8 @@
 </div>
 
 <script type="module">
-  import { supabase } from "./js/supabase-client.js?v=8f85c2be5f";
-  import { requireAuth, fillSitePhotoImages, renderHeader, getParam, escapeHtml, formatDate, getOrgLogoUrl, formatGBP, showError, clearError, PHOTO_COMPLIANCE_BADGE, RESOURCE_ADEQUACY_BADGE, RISK_IMPACT_BADGE, STATUTORY_OUTCOME_BADGE, WEEKLY_REPORT_STATUS_LABEL, WEEKLY_REPORT_STATUS_BADGE, weeklyReportProgrammeStatusLabel, validWeeklyReportStatusTransitions, isWeeklyReportLocked, reviewWeeklyReport, approveWeeklyReport, issueWeeklyReport, reviseWeeklyReport, CONTROL_LEVEL_BADGE, getRfiLinksForWeeklyReport, normalisePlotToken, attachReportCommercialNotes, getWeeklyReportDiaryEntries, isWeeklyReportEarlyWarningsCalculated, isWeeklyReportProgrammeRevisionsCalculated, generateProgrammeChangesPdfBlob, saveFileToDevice, deviceSaveStatusLabel } from "./js/app.js?v=8f85c2be5f";
+  import { supabase } from "./js/supabase-client.js?v=ded2fa770e";
+  import { requireAuth, fillSitePhotoImages, renderHeader, getParam, escapeHtml, formatDate, getOrgLogoUrl, formatGBP, showError, clearError, PHOTO_COMPLIANCE_BADGE, RESOURCE_ADEQUACY_BADGE, RISK_IMPACT_BADGE, STATUTORY_OUTCOME_BADGE, WEEKLY_REPORT_STATUS_LABEL, WEEKLY_REPORT_STATUS_BADGE, weeklyReportProgrammeStatusLabel, validWeeklyReportStatusTransitions, isWeeklyReportLocked, reviewWeeklyReport, approveWeeklyReport, issueWeeklyReport, reviseWeeklyReport, CONTROL_LEVEL_BADGE, getRfiLinksForWeeklyReport, normalisePlotToken, attachReportCommercialNotes, getWeeklyReportDiaryEntries, isWeeklyReportEarlyWarningsCalculated, isWeeklyReportProgrammeRevisionsCalculated, generateProgrammeChangesPdfBlob, saveFileToDevice, deviceSaveStatusLabel, controlStatusReasonDetail, weeklyReportPositionCaveats } from "./js/app.js?v=ded2fa770e";
 
   await requireAuth();
   const reportId = getParam("id");
@@ -349,9 +349,11 @@
       ...activity.findingsResolved.map((f) => `<li>Finding resolved: ${escapeHtml(f.title)}</li>`),
       ...activity.inspectionsCompleted.map((i) => `<li>Inspection completed: ${escapeHtml(i.title)}</li>`),
     ];
+    const caveats = exceptions.status.level === "on_track" ? weeklyReportPositionCaveats(position) : [];
     return `<div class="doc-section">
       <h3>System Position</h3>
-      <p><span class="badge ${CONTROL_LEVEL_BADGE[exceptions.status.level] || "badge-grey"}">${exceptions.status.label}</span> ${escapeHtml(exceptions.status.reason)}</p>
+      <p><span class="badge ${CONTROL_LEVEL_BADGE[exceptions.status.level] || "badge-grey"}">${exceptions.status.label}</span> ${escapeHtml(controlStatusReasonDetail(exceptions.status))}</p>
+      ${caveats.length ? `<p class="hint">Actions, snags and H&amp;S only — also open: ${escapeHtml(caveats.join(", "))}.</p>` : ""}
       <p><strong>What changed this period:</strong></p>
       ${activityLines.length ? `<ul class="body-list">${activityLines.join("")}</ul>` : `<p class="hint">No recorded Actions/Snags/Inspections activity in this period.</p>`}
       <p class="hint">
@@ -405,6 +407,12 @@
     // to a form that can't be saved. Revise (above) is the one way back
     // to an editable draft, and it re-runs this function to bring Edit back.
     document.getElementById("editLink").style.display = isWeeklyReportLocked(r) ? "none" : "";
+    // Audit batch 1 (4b): "Email to Contractor" only makes sense once
+    // a report has actually been issued — a draft/reviewed/approved
+    // report has nothing final to send yet. Revise/Issue already call
+    // this function on every transition, so the link naturally shows
+    // and hides itself as the report moves through its lifecycle.
+    document.getElementById("emailLink").style.display = r.status === "issued" ? "" : "none";
   }
 
   async function transitionStatus(fn) {
