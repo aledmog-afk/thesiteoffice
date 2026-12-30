@@ -1,4 +1,4 @@
-import { supabase } from "./supabase-client.js?v=8f85c2be5f";
+import { supabase } from "./supabase-client.js?v=ded2fa770e";
 
 // ─── Pagination ─────────────────────────────────────────────────
 // PostgREST (Supabase's own query layer) caps a single response at
@@ -2322,6 +2322,24 @@ export function computeControlStatus(counts) {
   return counts.openActions > 0
     ? { level: "on_track", label: "On Track", reason: `On track — ${counts.openActions} open action${counts.openActions === 1 ? "" : "s"}, no exceptions.` }
     : { level: "on_track", label: "On Track", reason: "On track — no open actions." };
+}
+
+// Audit batch 1 (4c): a control status's own `reason` already repeats
+// its `label` ("Watch — 2 due today." under a badge that already
+// reads "Watch") — fine on its own, but duplicated verbatim wherever
+// a page shows both together. Display-only: strips that leading
+// "<label> — " (case-insensitive, so "On Track"/"On track" both
+// match) and returns the rest; the stored reason string itself, and
+// computeControlStatus() that produces it, are never touched — an
+// issued report's frozen reason must read exactly as before anywhere
+// this isn't used.
+export function controlStatusReasonDetail(status) {
+  const label = status?.label || "";
+  const reason = status?.reason || "";
+  if (!label) return reason;
+  const escapedLabel = label.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+  const prefix = reason.match(new RegExp(`^${escapedLabel}\\s*—\\s*`, "i"));
+  return prefix ? reason.slice(prefix[0].length) : reason;
 }
 
 export const CONTROL_LEVEL_BADGE = { attention: "badge-red", watch: "badge-amber", on_track: "badge-green", restricted: "badge-grey" };
@@ -5188,6 +5206,31 @@ export async function getWeeklyReportPosition(projectId, period, currentReport =
   };
 }
 
+// Audit batch 1 (4e): a report's own "On Track" badge is genuinely
+// correct for what it measures (Actions, Snags and H&S only — by
+// design, see computeControlStatus()/computeReportExceptions() above)
+// but can read as a false all-clear when the SAME saved position also
+// shows overdue programme activities/milestones, material forecast
+// delay, or an unlinked open high-severity inspection finding — none
+// of which feed into that status on purpose. Display-only and pure:
+// built entirely from the already-saved position, never recomputes or
+// changes computeControlStatus(), computeReportExceptions(), or the
+// stored system_position itself — so it fixes an already-issued
+// report's rendering too, without rewriting its frozen record.
+// Returns [] when the position has no such exceptions.
+export function weeklyReportPositionCaveats(position) {
+  const caveats = [];
+  const overdueActivities = position?.programmeSummary?.overdueProgrammeActivities || 0;
+  if (overdueActivities > 0) caveats.push(`${overdueActivities} overdue programme activit${overdueActivities === 1 ? "y" : "ies"}`);
+  const overdueMilestones = position?.programmeSummary?.overdueProgrammeMilestones || 0;
+  if (overdueMilestones > 0) caveats.push(`${overdueMilestones} overdue programme milestone${overdueMilestones === 1 ? "" : "s"}`);
+  const materialForecastLate = position?.programmeSummary?.materialForecastLateProgrammeActivities || 0;
+  if (materialForecastLate > 0) caveats.push(`${materialForecastLate} programme activit${materialForecastLate === 1 ? "y" : "ies"} forecast materially late`);
+  const unlinkedHighFindings = (position?.inspectionsSummary?.highSeverityFindings || []).filter((f) => !f.action_id).length;
+  if (unlinkedHighFindings > 0) caveats.push(`${unlinkedHighFindings} open high-severity inspection finding${unlinkedHighFindings === 1 ? "" : "s"}`);
+  return caveats;
+}
+
 // ─── Report lifecycle (Draft -> Reviewed -> Approved -> Issued) ──
 // Server-side triggers (sql/schema.sql, v33) are the real authority —
 // these are thin wrappers, plus a client-side mirror of the valid-
@@ -5980,6 +6023,20 @@ export function parseImportDate(value) {
   return { ok: false };
 }
 
+// A programme import's "Rows that will be skipped" list (brief section
+// 2) needs to tell a genuine activity apart from an instruction/legend
+// row some exported programmes carry — e.g. a Gantt chart's own
+// annotation row explaining how to read a column, prefixed with an
+// arrow glyph by convention. Deliberately narrow: only a leading arrow
+// glyph disqualifies a row — a missing date, a long title, or a title
+// that merely contains words like "note" or "Gantt bar" must never be
+// mistaken for this (real activity titles can be up to ~90 characters
+// and contain en dashes).
+export function isProgrammeInstructionRow(title) {
+  const trimmed = typeof title === "string" ? title.trim() : "";
+  return trimmed.startsWith("←") || trimmed.startsWith("→");
+}
+
 // Validates ONE parsed spreadsheet row against the import contract.
 // Returns { valid: true, activity: {...} } with a clean, ready-to-
 // insert/update field set, or { valid: false, errors: [...] } with
@@ -5994,6 +6051,7 @@ export function validateImportRow(row) {
   const errors = [];
   const title = typeof row.title === "string" ? row.title.trim() : "";
   if (!title) errors.push("Title is required.");
+  if (isProgrammeInstructionRow(title)) errors.push("Instruction/legend row, not a programme activity — skipped.");
 
   const plannedStart = parseImportDate(row.planned_start);
   if (!plannedStart.ok) errors.push(`Invalid planned_start: "${row.planned_start}".`);

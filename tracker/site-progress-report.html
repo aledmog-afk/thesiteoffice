@@ -3,10 +3,10 @@
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
-<script src="js/theme-init.js?v=8f85c2be5f"></script>
+<script src="js/theme-init.js?v=ded2fa770e"></script>
 <link rel="icon" type="image/svg+xml" href="favicon.svg">
 <title>Site Progress Report – The Site Office</title>
-<link rel="stylesheet" href="css/app.css?v=8f85c2be5f">
+<link rel="stylesheet" href="css/app.css?v=ded2fa770e">
 <style>
   /* v104: chart/grid pieces this report needs that app.css's shared
      .doc/.badge/.table-wrap classes don't already cover — mirrors
@@ -51,8 +51,8 @@
 </div>
 
 <script type="module">
-  import { supabase } from "./js/supabase-client.js?v=8f85c2be5f";
-  import { requireAuth, renderHeader, getParam, escapeHtml, formatDate, todayISO, showError, clearError, comparePlotNumbers, fetchAllRows, PROGRESS_STAGES, PLOT_READINESS_LABEL, PLOT_READINESS_BADGE, STATUTORY_OUTCOME_BADGE, getProjectPlotReadiness, getActiveProgramme, listProgrammeActivities, computeProgrammeComplete } from "./js/app.js?v=8f85c2be5f";
+  import { supabase } from "./js/supabase-client.js?v=ded2fa770e";
+  import { requireAuth, renderHeader, getParam, escapeHtml, formatDate, todayISO, showError, clearError, comparePlotNumbers, fetchAllRows, PROGRESS_STAGES, PLOT_READINESS_LABEL, PLOT_READINESS_BADGE, STATUTORY_OUTCOME_BADGE, getProjectPlotReadiness, getActiveProgramme, listProgrammeActivities, computeProgrammeComplete, ACTIVITY_STATUS_LABEL } from "./js/app.js?v=ded2fa770e";
 
   await requireAuth();
   const projectId = getParam("id");
@@ -219,27 +219,35 @@
   // look up the right stage cell; a block's own row uses its
   // block_milestones rows (shell stages only) via the exact same
   // combined map a plot's row reads its internal_milestones rows
-  // from, so there's one cell renderer for both, not two.
-  function gridCellHtml(entity, plainLabel, stage, byEntityStage) {
+  // from, so there's one cell renderer for both, not two. A block
+  // only ever has block_milestones rows for its 14 shell stages — a
+  // missing row on a BLOCK row is N/A (every other column genuinely
+  // doesn't apply to a block itself, tracked per flat instead), while
+  // a missing row on a plot/flat row stays "no data" (it may simply
+  // not have been recorded yet).
+  function gridCellHtml(entity, plainLabel, stage, byEntityStage, isBlock) {
     const m = byEntityStage.get(entity.id)?.get(stage.key);
-    if (!m) return `<td class="cell-status cell-nodata" data-plot="${escapeHtml(plainLabel)}" data-stage="${stage.key}" title="${escapeHtml(stage.name)}: no data"></td>`;
+    if (!m) {
+      if (isBlock) return `<td class="cell-status cell-na" data-plot="${escapeHtml(plainLabel)}" data-stage="${stage.key}" title="${escapeHtml(stage.name)}: N/A">N/A</td>`;
+      return `<td class="cell-status cell-nodata" data-plot="${escapeHtml(plainLabel)}" data-stage="${stage.key}" title="${escapeHtml(stage.name)}: no data"></td>`;
+    }
     const bucket = milestoneBucket(m);
     const symbol = { complete: "✓", in_progress: "•", not_started: "", na: "N/A" }[bucket];
     const statusLabel = { complete: "Complete", in_progress: "In Progress", not_started: "Not Started", na: "N/A" }[bucket];
     return `<td class="cell-status cell-${bucket}" data-plot="${escapeHtml(plainLabel)}" data-stage="${stage.key}" title="${escapeHtml(stage.name)}: ${statusLabel}">${symbol}</td>`;
   }
 
-  function gridRowHtml(entity, displayHtml, plainLabel, byEntityStage, rowClass = "") {
-    return `<tr class="${rowClass}"><td class="plot-name-col">${displayHtml}</td>${PROGRESS_STAGES.map((s) => gridCellHtml(entity, plainLabel, s, byEntityStage)).join("")}</tr>`;
+  function gridRowHtml(entity, displayHtml, plainLabel, byEntityStage, visibleStages, rowClass = "", isBlock = false) {
+    return `<tr class="${rowClass}"><td class="plot-name-col">${displayHtml}</td>${visibleStages.map((s) => gridCellHtml(entity, plainLabel, s, byEntityStage, isBlock)).join("")}</tr>`;
   }
 
-  function plotGridHtml(standalone, blockGroups, byEntityStage) {
+  function plotGridHtml(standalone, blockGroups, byEntityStage, visibleStages) {
     if (!standalone.length && !blockGroups.length) return `<div class="empty"><p>No plots or blocks recorded for this site yet.</p></div>`;
-    const headerCells = PROGRESS_STAGES.map((s) => `<th class="stage-col">${escapeHtml(s.name)}</th>`).join("");
-    const standaloneRows = standalone.map((p) => gridRowHtml(p, escapeHtml(p.plot_number), p.plot_number, byEntityStage)).join("");
+    const headerCells = visibleStages.map((s) => `<th class="stage-col">${escapeHtml(s.name)}</th>`).join("");
+    const standaloneRows = standalone.map((p) => gridRowHtml(p, escapeHtml(p.plot_number), p.plot_number, byEntityStage, visibleStages)).join("");
     const blockRows = blockGroups.map((g) => `
-      ${gridRowHtml(g.block, `${escapeHtml(g.block.block_name)} <span class="hint">(Block, ${g.block.progress_pct ?? 0}%)</span>`, g.block.block_name, byEntityStage, "block-group-row")}
-      ${g.flats.map((p) => gridRowHtml(p, escapeHtml(p.plot_number), p.plot_number, byEntityStage)).join("")}
+      ${gridRowHtml(g.block, `${escapeHtml(g.block.block_name)} <span class="hint">(Block, ${g.block.progress_pct ?? 0}%)</span>`, g.block.block_name, byEntityStage, visibleStages, "block-group-row", true)}
+      ${g.flats.map((p) => gridRowHtml(p, escapeHtml(p.plot_number), p.plot_number, byEntityStage, visibleStages)).join("")}
     `).join("");
     return `
       <div class="table-wrap">
@@ -372,7 +380,7 @@
               <td>${escapeHtml(a.title)}</td>
               <td>${planned ? formatDate(planned) : "—"}</td>
               <td>${actualOrForecast ? formatDate(actualOrForecast) : "—"}</td>
-              <td>${escapeHtml(a.status)}</td>
+              <td>${escapeHtml(ACTIVITY_STATUS_LABEL[a.status] || a.status)}</td>
               <td>${late ? `<span class="badge badge-red">Late</span>` : ""}</td>
             </tr>
           `;
@@ -431,6 +439,16 @@
     const { standalone, blockGroups } = buildPlotGroups(plotList, blockList);
     const byEntityStage = milestonesByEntityStage(milestones, blockMilestones);
     const stageBars = buildStageBars(milestones, blockMilestones);
+    // The grid's own columns must match what the Build Stages bars
+    // actually show — a stage with zero applicable rows anywhere on
+    // this site (e.g. Site Set-Up on a site with no such rows) is
+    // left out of the bars, so it must be left out of the grid too,
+    // rather than showing an all-N/A column nobody asked to see. A
+    // site with plots/blocks but genuinely no stage rows yet falls
+    // back to every stage, so the grid still has columns to show.
+    const visibleStageKeys = new Set(stageBars.filter((b) => b.total > 0).map((b) => b.key));
+    const visibleStages = PROGRESS_STAGES.filter((s) => visibleStageKeys.has(s.key));
+    const gridStages = visibleStages.length ? visibleStages : PROGRESS_STAGES;
     const gateCounts = buildGateCounts(gates);
     const readinessCounts = buildReadinessCounts(readinessRows);
     const statutoryRows = flattenStatutoryMilestones(reports);
@@ -474,7 +492,7 @@
 
       <div class="doc-section">
         <h3>Plot / Block Grid</h3>
-        ${stagesBlockedForViewer ? `<div class="empty"><p>Detailed stage progress is only visible to project editors (owners and collaborators).</p></div>` : plotGridHtml(standalone, blockGroups, byEntityStage)}
+        ${stagesBlockedForViewer ? `<div class="empty"><p>Detailed stage progress is only visible to project editors (owners and collaborators).</p></div>` : plotGridHtml(standalone, blockGroups, byEntityStage, gridStages)}
       </div>
 
       <div class="doc-section">
@@ -484,7 +502,7 @@
 
       <div class="doc-section">
         <h3>Handover Readiness</h3>
-        ${readinessHtml(readinessCounts, isEditor, plotList.filter((p) => !p.block_id).length > 0)}
+        ${readinessHtml(readinessCounts, isEditor, plotList.length > 0)}
       </div>
 
       <div class="doc-section">

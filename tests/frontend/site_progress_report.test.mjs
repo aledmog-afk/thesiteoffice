@@ -31,6 +31,7 @@ const PROGRESS_STAGES = extractConst("PROGRESS_STAGES");
 const PLOT_READINESS_LABEL = extractConst("PLOT_READINESS_LABEL");
 const PLOT_READINESS_BADGE = extractConst("PLOT_READINESS_BADGE");
 const STATUTORY_OUTCOME_BADGE = extractConst("STATUTORY_OUTCOME_BADGE");
+const ACTIVITY_STATUS_LABEL = extractConst("ACTIVITY_STATUS_LABEL");
 const comparePlotNumbers = extractFn("comparePlotNumbers");
 // The real pagination helper, not a stub — exercises the actual
 // .range()-looping logic against the mock's own range() below.
@@ -73,7 +74,7 @@ function supabaseMockFor({ project, plots, blocks, milestones, blockMilestones, 
   };
 }
 
-async function runReportPage({ project = { id: "p1", name: "Test Site", actual_progress_pct: 40, contract_ref: "REF-1" }, plots = [], blocks = [], milestones = [], blockMilestones = [], gates = [], reports = [], snapshots = [], role = "owner" } = {}) {
+async function runReportPage({ project = { id: "p1", name: "Test Site", actual_progress_pct: 40, contract_ref: "REF-1" }, plots = [], blocks = [], milestones = [], blockMilestones = [], gates = [], reports = [], snapshots = [], role = "owner", extra = {} } = {}) {
   const supabase = supabaseMockFor({ project, plots, blocks, milestones, blockMilestones, gates, reports, snapshots, role });
   return runPage(PAGE_HTML, extractScript(PAGE_HTML), {
     __url: "https://example.com/site-progress-report.html?id=p1",
@@ -92,10 +93,12 @@ async function runReportPage({ project = { id: "p1", name: "Test Site", actual_p
     PLOT_READINESS_LABEL,
     PLOT_READINESS_BADGE,
     STATUTORY_OUTCOME_BADGE,
+    ACTIVITY_STATUS_LABEL,
     getProjectPlotReadiness: async () => [],
     getActiveProgramme: async () => null,
     listProgrammeActivities: async () => [],
     computeProgrammeComplete: () => null,
+    ...extra,
   });
 }
 
@@ -178,21 +181,74 @@ test("site-progress-report.html: a site with more than 1,000 internal_milestones
   assert.equal(gridCell(document, "Plot 40", "st_groundworks").className, "cell-status cell-not_started");
 });
 
-test("site-progress-report.html: the plot grid shows the real status per plot/stage cell, including an N/A cell", async () => {
-  const plots = [plot("pl1", "Plot 1")];
+test("site-progress-report.html: the plot grid shows the real status per plot/stage cell", async () => {
+  // Plot 2's own st_handover row is what makes that column VISIBLE at
+  // all (audit batch 1: a column with zero applicable rows anywhere
+  // is omitted — see the "grid columns" tests below) — Plot 1 still
+  // genuinely has no row of its own for it, which is the case this
+  // test actually checks: a visible column, one plot with no row in it.
+  const plots = [plot("pl1", "Plot 1"), plot("pl2", "Plot 2")];
   const milestones = [
     milestone("pl1", "st_groundworks", 100),
     milestone("pl1", "st_1fix_gas", 0, { applicable: false }),
+    milestone("pl2", "st_handover", 50),
   ];
   const { document } = await runReportPage({ plots, milestones });
   await wait(30);
 
   assert.equal(gridCell(document, "Plot 1", "st_groundworks").className, "cell-status cell-complete");
-  assert.equal(gridCell(document, "Plot 1", "st_1fix_gas").className, "cell-status cell-na");
   // A stage this fixture never gave Plot 1 a row for at all (not even
   // an N/A one) must render as "no data", never silently as "not
   // started" — those mean different things.
   assert.equal(gridCell(document, "Plot 1", "st_handover").className, "cell-status cell-nodata");
+});
+
+// ─── Audit batch 1: grid columns match the visible Build Stages bars ──
+
+test("site-progress-report.html: a stage with zero applicable rows anywhere on this site (N/A for every plot) is omitted from the grid entirely, matching the Build Stages bars", async () => {
+  const plots = [plot("pl1", "Plot 1"), plot("pl2", "Plot 2")];
+  const milestones = [
+    milestone("pl1", "st_groundworks", 100),
+    milestone("pl2", "st_groundworks", 50),
+    // Every plot marks 1st Fix Gas not applicable — same shape as
+    // Red Dragon (flats) plus the block's own shell row.
+    milestone("pl1", "st_1fix_gas", 0, { applicable: false }),
+    milestone("pl2", "st_1fix_gas", 0, { applicable: false }),
+  ];
+  const { document } = await runReportPage({ plots, milestones });
+  await wait(30);
+
+  assert.equal(document.querySelector('th.stage-col[data-stage="st_1fix_gas"]'), null, "the header for a stage with zero applicable rows must not render");
+  assert.equal(gridCell(document, "Plot 1", "st_1fix_gas"), null, "nor must its cells, for any plot");
+  assert.ok(document.querySelector('td.cell-status[data-plot="Plot 1"][data-stage="st_groundworks"]'), "a stage that DOES have applicable rows must still render normally");
+});
+
+test("site-progress-report.html: a site with plots but genuinely no stage rows yet falls back to showing every stage, so the grid still has columns", async () => {
+  const { document } = await runReportPage({ plots: [plot("pl1", "Plot 1")], milestones: [] });
+  await wait(30);
+  assert.ok(gridCell(document, "Plot 1", "st_groundworks"), "falls back to the full PROGRESS_STAGES list rather than rendering a grid with no columns at all");
+});
+
+// ─── Audit batch 1: a block row with no block_milestones row is N/A, never blank ──
+
+test("site-progress-report.html: a block row's own missing stage cell (no block_milestones row at all) renders N/A, not a blank 'no data' cell", async () => {
+  const blocks = [{ id: "b1", block_name: "Block A", progress_pct: 20 }];
+  const plots = [plot("f1", "Flat 1", { blockId: "b1" })];
+  // The block has a row for st_groundworks (one of its 14 shell
+  // stages) but none at all for st_kitchen (a flat-only stage never
+  // tracked on the block itself).
+  const blockMilestones = [blockMilestone("b1", "st_groundworks", 100)];
+  const milestones = [milestone("f1", "st_kitchen", 40)];
+  const { document } = await runReportPage({ plots, blocks, milestones, blockMilestones });
+  await wait(30);
+
+  const blockCell = gridCell(document, "Block A", "st_kitchen");
+  assert.ok(blockCell, "the column must still render — the flat below has a real row for it");
+  assert.equal(blockCell.className, "cell-status cell-na");
+  assert.equal(blockCell.textContent, "N/A");
+  // The flat's own row for the same stage is unaffected — still its
+  // real status, not N/A.
+  assert.equal(gridCell(document, "Flat 1", "st_kitchen").className, "cell-status cell-in_progress");
 });
 
 test("site-progress-report.html: a site with no plots or blocks shows a clear empty state, never an empty grid rendered as if it had data", async () => {
@@ -256,6 +312,21 @@ test("site-progress-report.html: a mixed site (standalone plots AND a block) sho
   assert.ok(gridCell(document, "Flat 1", "st_kitchen"), "the block's flat must also be present, in the same grid");
 });
 
+// ─── Audit batch 1: Handover readiness on an all-flats (block-only) site ──
+
+test("site-progress-report.html: Handover readiness shows real counts for a block-only site (every plot has a block_id) instead of 'No plots recorded for this site yet'", async () => {
+  const blocks = [{ id: "b1", block_name: "Block A", progress_pct: 50 }];
+  const plots = [plot("f1", "Flat 1", { blockId: "b1" }), plot("f2", "Flat 2", { blockId: "b1" })];
+  const { document } = await runReportPage({
+    plots, blocks,
+    extra: { getProjectPlotReadiness: async () => [{ plot_id: "f1", readiness: { status: "ready" } }, { plot_id: "f2", readiness: { status: "not_ready" } }] },
+  });
+  await wait(30);
+  const section = [...document.querySelectorAll(".doc-section")].find((s) => s.querySelector("h3")?.textContent === "Handover Readiness");
+  assert.doesNotMatch(section.textContent, /No plots recorded for this site yet/, "a site made only of flats in blocks must not be treated as having no plots");
+  assert.ok(section.querySelector("table"), "the real readiness counts table must render");
+});
+
 // ─── Non-editor (snagging-only) viewer ────────────────────────────────
 
 test("site-progress-report.html: a snagging-only viewer sees an 'editors only' notice for stage data, never a misleading 'no progress recorded' empty state", async () => {
@@ -284,6 +355,21 @@ test("site-progress-report.html: quality gate counts are grouped by gate title, 
   const section = [...document.querySelectorAll(".doc-section")].find((s) => s.querySelector("h3")?.textContent === "Quality Gates");
   assert.match(section.textContent, /Substructure & Drainage/);
   assert.match(section.textContent, /1 \/ 2/, "1 approved of 2 — the not_applicable row must be excluded from the total");
+});
+
+// ─── Audit batch 1: Key Programme Milestones status label ────────────
+
+test("site-progress-report.html: a programme milestone's status cell shows the real label ('Not Started'), never the raw stored value", async () => {
+  const activities = [
+    { id: "a1", title: "Foundations Complete", is_milestone: true, status: "not_started", planned_finish: "2026-01-10" },
+  ];
+  const { document } = await runReportPage({
+    extra: { getActiveProgramme: async () => ({ id: "prog1" }), listProgrammeActivities: async () => activities },
+  });
+  await wait(30);
+  const section = [...document.querySelectorAll(".doc-section")].find((s) => s.querySelector("h3")?.textContent === "Key Programme Milestones");
+  assert.match(section.textContent, /Not Started/);
+  assert.doesNotMatch(section.textContent, /not_started/, "the raw stored status string must never leak into the rendered label");
 });
 
 // ─── Progress Over Time (v105) ───────────────────────────────────────

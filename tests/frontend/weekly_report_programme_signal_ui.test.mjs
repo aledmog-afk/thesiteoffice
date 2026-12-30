@@ -19,9 +19,18 @@ function extractConst(name) {
   assert.ok(m, `${name} not found in app.js`);
   return new Function(`${m[0].replace(/^export /, "")} return ${name};`)();
 }
+function extractFn(name) {
+  const m = APP_JS.match(new RegExp(`export (?:async )?function ${name}\\([\\s\\S]*?\\n\\}`));
+  assert.ok(m, `${name} not found in app.js`);
+  return new Function(`${m[0].replace(/^export /, "")}\nreturn ${name};`)();
+}
 const WEEKLY_REPORT_STATUS_LABEL = extractConst("WEEKLY_REPORT_STATUS_LABEL");
 const WEEKLY_REPORT_STATUS_BADGE = extractConst("WEEKLY_REPORT_STATUS_BADGE");
 const CONTROL_LEVEL_BADGE = extractConst("CONTROL_LEVEL_BADGE");
+// Audit batch 1 (4c/4e) — real functions, since both pages call them
+// unconditionally wherever a saved System Position is rendered.
+const controlStatusReasonDetail = extractFn("controlStatusReasonDetail");
+const weeklyReportPositionCaveats = extractFn("weeklyReportPositionCaveats");
 
 function isWeeklyReportLocked(report) { return report.status === "approved" || report.status === "issued"; }
 function validWeeklyReportStatusTransitions(status) {
@@ -115,7 +124,7 @@ async function runForm({ reportId = null, existingReport = null, getWeeklyReport
     getWeeklyReportPosition: getWeeklyReportPosition || (async () => samplePositionWithProgramme(activeProgrammeSummary())),
     isWeeklyReportLocked,
     reviseWeeklyReport: async (id) => ({ ...existingReport, status: "draft" }),
-    WEEKLY_REPORT_STATUS_LABEL, WEEKLY_REPORT_STATUS_BADGE, CONTROL_LEVEL_BADGE,
+    WEEKLY_REPORT_STATUS_LABEL, WEEKLY_REPORT_STATUS_BADGE, CONTROL_LEVEL_BADGE, controlStatusReasonDetail, weeklyReportPositionCaveats,
     FINDING_SEVERITY_LABEL: { critical: "Critical" },
   });
 }
@@ -221,7 +230,7 @@ async function runView(report) {
     approveWeeklyReport: async () => ({ ...report, status: "approved" }),
     issueWeeklyReport: async () => ({ ...report, status: "issued" }),
     reviseWeeklyReport: async () => ({ ...report, status: "draft" }),
-    CONTROL_LEVEL_BADGE,
+    CONTROL_LEVEL_BADGE, controlStatusReasonDetail, weeklyReportPositionCaveats,
   });
 }
 

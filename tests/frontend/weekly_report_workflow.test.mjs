@@ -24,9 +24,18 @@ function extractConst(name) {
   assert.ok(m, `${name} not found in app.js`);
   return new Function(`${m[0].replace(/^export /, "")} return ${name};`)();
 }
+function extractFn(name) {
+  const m = APP_JS.match(new RegExp(`export (?:async )?function ${name}\\([\\s\\S]*?\\n\\}`));
+  assert.ok(m, `${name} not found in app.js`);
+  return new Function(`${m[0].replace(/^export /, "")}\nreturn ${name};`)();
+}
 const WEEKLY_REPORT_STATUS_LABEL = extractConst("WEEKLY_REPORT_STATUS_LABEL");
 const WEEKLY_REPORT_STATUS_BADGE = extractConst("WEEKLY_REPORT_STATUS_BADGE");
 const CONTROL_LEVEL_BADGE = extractConst("CONTROL_LEVEL_BADGE");
+// Audit batch 1 (4c/4e) — both pages now call these unconditionally
+// wherever they render a saved System Position.
+const controlStatusReasonDetail = extractFn("controlStatusReasonDetail");
+const weeklyReportPositionCaveats = extractFn("weeklyReportPositionCaveats");
 
 function isWeeklyReportLocked(report) { return report.status === "approved" || report.status === "issued"; }
 function validWeeklyReportStatusTransitions(status) {
@@ -115,7 +124,7 @@ async function runForm({ reportId = null, existingReport = null, getWeeklyReport
     getWeeklyReportPosition: getWeeklyReportPosition || (async () => samplePosition()),
     isWeeklyReportLocked,
     reviseWeeklyReport: reviseWeeklyReport || (async (id) => ({ ...existingReport, status: "draft" })),
-    WEEKLY_REPORT_STATUS_LABEL, WEEKLY_REPORT_STATUS_BADGE, CONTROL_LEVEL_BADGE,
+    WEEKLY_REPORT_STATUS_LABEL, WEEKLY_REPORT_STATUS_BADGE, CONTROL_LEVEL_BADGE, controlStatusReasonDetail, weeklyReportPositionCaveats,
     FINDING_SEVERITY_LABEL: { critical: "Critical" },
     ...extra,
   });
@@ -163,6 +172,38 @@ test("weekly-report-form.html: generating a position passes the CURRENT form sta
   assert.equal(receivedCurrentReport.programme_status, "behind");
   assert.deepEqual(receivedCurrentReport.labour_records, [{ trade: "Groundworkers", headcount: 8 }]);
   assert.ok(Array.isArray(receivedCurrentReport.weather_days), "weather_days comes straight from the real mountWeatherTracker(), not a mock");
+});
+
+// ─── Audit batch 1 (4c/4e): System Position badge/reason dedupe + caveats ──
+test("weekly-report-form.html: the System Position badge and its reason text never duplicate the same word (no 'Watch Watch')", async () => {
+  const position = { ...samplePosition(), exceptions: { counts: {}, status: { level: "watch", label: "Watch", reason: "Watch — 2 due today." } } };
+  const { document } = await runForm({ getWeeklyReportPosition: async () => position });
+  await wait(30);
+  const body = document.getElementById("positionBody").textContent;
+  assert.match(body, /Watch/);
+  assert.match(body, /2 due today/);
+  assert.doesNotMatch(body, /Watch\s*Watch/i, "the label must never be repeated at the start of the reason text next to the badge");
+});
+
+test("weekly-report-form.html: an 'On Track' position with real overdue programme activities and an unlinked high-severity finding shows a caveat line naming them", async () => {
+  const position = {
+    ...samplePosition(),
+    exceptions: { counts: {}, status: { level: "on_track", label: "On Track", reason: "On track — no open actions." } },
+    programmeSummary: { hasActiveProgramme: true, programmeName: "Main Programme", overdueProgrammeActivities: 2, overdueProgrammeMilestones: 0, materialForecastLateProgrammeActivities: 0, totalActivities: 10, forecastLateProgrammeActivities: 0, forecastLateProgrammeMilestones: 0, completedLateProgrammeActivities: 0, upcomingProgrammeActivities: 0 },
+    inspectionsSummary: { openFindings: [], criticalFindings: [], highSeverityFindings: [{ id: "f1", action_id: null }] },
+  };
+  const { document } = await runForm({ getWeeklyReportPosition: async () => position, extra: { formatDate: (d) => d || "" } });
+  await wait(30);
+  const body = document.getElementById("positionBody").textContent;
+  assert.match(body, /also open:/);
+  assert.match(body, /2 overdue programme activities/);
+  assert.match(body, /1 open high-severity inspection finding/);
+});
+
+test("weekly-report-form.html: an 'On Track' position with no such exceptions shows no caveat line", async () => {
+  const { document } = await runForm({ getWeeklyReportPosition: async () => ({ ...samplePosition(), exceptions: { counts: {}, status: { level: "on_track", label: "On Track", reason: "On track — no open actions." } } }) });
+  await wait(30);
+  assert.doesNotMatch(document.getElementById("positionBody").textContent, /also open:/);
 });
 
 test("weekly-report-form.html: the Early Warnings section lists each warning returned by getWeeklyReportPosition", async () => {
@@ -516,7 +557,7 @@ async function runView(report, { reviewWeeklyReport, approveWeeklyReport, issueW
     approveWeeklyReport: approveWeeklyReport || (async () => ({ ...report, status: "approved" })),
     issueWeeklyReport: issueWeeklyReport || (async () => ({ ...report, status: "issued" })),
     reviseWeeklyReport: reviseWeeklyReport || (async () => ({ ...report, status: "draft" })),
-    CONTROL_LEVEL_BADGE,
+    CONTROL_LEVEL_BADGE, controlStatusReasonDetail, weeklyReportPositionCaveats,
     ...extra,
   });
 }
@@ -569,6 +610,35 @@ test("weekly-report-view.html: Issue hides Edit straight away, and Revise brings
   assert.notEqual(document.getElementById("editLink").style.display, "none", "Revise reopens it, so Edit comes back");
 });
 
+// Audit batch 1 (4b): "Email to Contractor" only makes sense once a
+// report is actually issued — a draft/reviewed/approved report has
+// nothing final to send yet.
+test("weekly-report-view.html: 'Email to Contractor' is hidden for every status except issued", async () => {
+  for (const status of ["draft", "reviewed", "approved"]) {
+    const r = { id: "r1", week_starting: "2026-09-07", week_ending: "2026-09-11", status, programme_status: "on-track", projects: SAMPLE_PROJECT };
+    const { document } = await runView(r);
+    await wait(30);
+    assert.equal(document.getElementById("emailLink").style.display, "none", `emailLink must be hidden for status=${status}`);
+  }
+  const issued = { id: "r1", week_starting: "2026-09-07", week_ending: "2026-09-11", status: "issued", programme_status: "on-track", projects: SAMPLE_PROJECT };
+  const { document } = await runView(issued);
+  await wait(30);
+  assert.notEqual(document.getElementById("emailLink").style.display, "none", "emailLink must show once the report is issued");
+});
+
+test("weekly-report-view.html: Issuing a report reveals 'Email to Contractor', and Revise hides it again", async () => {
+  const approved = { id: "r1", week_starting: "2026-09-07", week_ending: "2026-09-11", status: "approved", programme_status: "on-track", projects: SAMPLE_PROJECT };
+  const { document } = await runView(approved, { issueWeeklyReport: async () => ({ ...approved, status: "issued" }), reviseWeeklyReport: async () => ({ ...approved, status: "draft" }) });
+  await wait(30);
+  assert.equal(document.getElementById("emailLink").style.display, "none");
+  fireEvent(document.getElementById("issueBtn"), "click");
+  await wait(30);
+  assert.notEqual(document.getElementById("emailLink").style.display, "none", "issuing reveals it");
+  fireEvent(document.getElementById("reviseBtn"), "click");
+  await wait(30);
+  assert.equal(document.getElementById("emailLink").style.display, "none", "Revise (back to draft) hides it again");
+});
+
 test("weekly-report-view.html: the status badge and doc both reflect the real report status", async () => {
   const issued = { id: "r1", week_starting: "2026-09-07", week_ending: "2026-09-11", status: "issued", programme_status: "on-track", projects: SAMPLE_PROJECT, system_position: samplePosition() };
   const { document } = await runView(issued);
@@ -596,6 +666,64 @@ test("weekly-report-view.html: an ISSUED report keeps the old 'On track' wording
   await wait(30);
   assert.match(document.getElementById("doc").innerHTML, />On track</);
   assert.doesNotMatch(document.getElementById("doc").innerHTML, /On Programme/);
+});
+
+// ─── Audit batch 1 (4c): System Position badge/reason dedupe ─────
+test("weekly-report-view.html: the System Position badge and its reason text never duplicate the same word (no 'Watch Watch')", async () => {
+  const position = { ...samplePosition(), exceptions: { counts: {}, status: { level: "watch", label: "Watch", reason: "Watch — 2 due today." } } };
+  const r = { id: "r1", week_starting: "2026-09-07", week_ending: "2026-09-11", status: "issued", programme_status: "on-track", projects: SAMPLE_PROJECT, system_position: position };
+  const { document } = await runView(r);
+  await wait(30);
+  const section = [...document.querySelectorAll(".doc-section")].find((s) => s.querySelector("h3")?.textContent === "System Position");
+  assert.match(section.textContent, /Watch/);
+  assert.match(section.textContent, /2 due today/);
+  assert.doesNotMatch(section.textContent, /Watch\s*Watch/i, "the label must never be repeated at the start of the reason text next to the badge");
+});
+
+// ─── Audit batch 1 (4e): "On Track" caveats for exceptions it never counts ──
+test("weekly-report-view.html: an 'On Track' position with real overdue programme activities/milestones and an unlinked high-severity finding shows a caveat line naming them", async () => {
+  const position = {
+    ...samplePosition(),
+    exceptions: { counts: {}, status: { level: "on_track", label: "On Track", reason: "On track — no open actions." } },
+    programmeSummary: { hasActiveProgramme: true, programmeName: "Main Programme", overdueProgrammeActivities: 2, overdueProgrammeMilestones: 1, materialForecastLateProgrammeActivities: 1, totalActivities: 10, forecastLateProgrammeActivities: 0, forecastLateProgrammeMilestones: 0, completedLateProgrammeActivities: 0, upcomingProgrammeActivities: 0 },
+    inspectionsSummary: { openFindings: [], criticalFindings: [], highSeverityFindings: [{ id: "f1", action_id: null }, { id: "f2", action_id: "a1" }] },
+  };
+  const r = { id: "r1", week_starting: "2026-09-07", week_ending: "2026-09-11", status: "issued", programme_status: "on-track", projects: SAMPLE_PROJECT, system_position: position };
+  const { document } = await runView(r);
+  await wait(30);
+  const section = [...document.querySelectorAll(".doc-section")].find((s) => s.querySelector("h3")?.textContent === "System Position");
+  assert.match(section.textContent, /On Track/);
+  assert.match(section.textContent, /2 overdue programme activities/);
+  assert.match(section.textContent, /1 overdue programme milestone/);
+  assert.match(section.textContent, /1 programme activity forecast materially late/);
+  assert.match(section.textContent, /1 open high-severity inspection finding/, "only the finding with no action_id counts");
+});
+
+test("weekly-report-view.html: an 'On Track' position with genuinely no such exceptions shows no caveat line", async () => {
+  const position = {
+    ...samplePosition(),
+    exceptions: { counts: {}, status: { level: "on_track", label: "On Track", reason: "On track — no open actions." } },
+    programmeSummary: { hasActiveProgramme: true, programmeName: "Main Programme", overdueProgrammeActivities: 0, overdueProgrammeMilestones: 0, materialForecastLateProgrammeActivities: 0, totalActivities: 10, forecastLateProgrammeActivities: 0, forecastLateProgrammeMilestones: 0, completedLateProgrammeActivities: 0, upcomingProgrammeActivities: 0 },
+    inspectionsSummary: { openFindings: [], criticalFindings: [], highSeverityFindings: [] },
+  };
+  const r = { id: "r1", week_starting: "2026-09-07", week_ending: "2026-09-11", status: "issued", programme_status: "on-track", projects: SAMPLE_PROJECT, system_position: position };
+  const { document } = await runView(r);
+  await wait(30);
+  const section = [...document.querySelectorAll(".doc-section")].find((s) => s.querySelector("h3")?.textContent === "System Position");
+  assert.doesNotMatch(section.textContent, /also open:/);
+});
+
+test("weekly-report-view.html: an 'Attention' position's overdue programme activities are never shown as an extra caveat line (already reflected in the real status)", async () => {
+  const position = {
+    ...samplePosition(),
+    exceptions: { counts: {}, status: { level: "attention", label: "Attention", reason: "Attention — 1 overdue action." } },
+    programmeSummary: { hasActiveProgramme: true, programmeName: "Main Programme", overdueProgrammeActivities: 3, overdueProgrammeMilestones: 0, materialForecastLateProgrammeActivities: 0, totalActivities: 10, forecastLateProgrammeActivities: 0, forecastLateProgrammeMilestones: 0, completedLateProgrammeActivities: 0, upcomingProgrammeActivities: 0 },
+  };
+  const r = { id: "r1", week_starting: "2026-09-07", week_ending: "2026-09-11", status: "issued", programme_status: "on-track", projects: SAMPLE_PROJECT, system_position: position };
+  const { document } = await runView(r);
+  await wait(30);
+  const section = [...document.querySelectorAll(".doc-section")].find((s) => s.querySelector("h3")?.textContent === "System Position");
+  assert.doesNotMatch(section.textContent, /also open:/, "the caveat line is only for a badge that otherwise looks all-clear");
 });
 
 // ─── Early warnings (v97) — frozen snapshot, read-only ───────────

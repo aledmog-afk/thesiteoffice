@@ -51,9 +51,18 @@ function extractConst(name) {
   assert.ok(m, `${name} not found in app.js`);
   return new Function(`${m[0].replace(/^export /, "")} return ${name};`)();
 }
+function extractFn(name) {
+  const m = APP_JS.match(new RegExp(`export (?:async )?function ${name}\\([\\s\\S]*?\\n\\}`));
+  assert.ok(m, `${name} not found in app.js`);
+  return new Function(`${m[0].replace(/^export /, "")}\nreturn ${name};`)();
+}
 const WEEKLY_REPORT_STATUS_LABEL = extractConst("WEEKLY_REPORT_STATUS_LABEL");
 const WEEKLY_REPORT_STATUS_BADGE = extractConst("WEEKLY_REPORT_STATUS_BADGE");
 const CONTROL_LEVEL_BADGE = extractConst("CONTROL_LEVEL_BADGE");
+// Audit batch 1 (4c/4e) — real functions, since both pages call them
+// unconditionally wherever a saved System Position is rendered.
+const controlStatusReasonDetail = extractFn("controlStatusReasonDetail");
+const weeklyReportPositionCaveats = extractFn("weeklyReportPositionCaveats");
 
 const SAMPLE_PROJECT = { id: "p1", name: "Test Site", org_id: "org1" };
 
@@ -240,7 +249,7 @@ async function runForm(store = {}, queue, overrides = {}) {
     STATUTORY_MILESTONE_TYPES: [], STATUTORY_OUTCOMES: [], STATUTORY_OUTCOME_BADGE: {},
     getWeeklyReportPosition: overrides.getWeeklyReportPosition || (async () => samplePosition()),
     reviseWeeklyReport: overrides.reviseWeeklyReport || (async () => ({ ...report, status: "draft" })),
-    WEEKLY_REPORT_STATUS_LABEL, WEEKLY_REPORT_STATUS_BADGE, CONTROL_LEVEL_BADGE,
+    WEEKLY_REPORT_STATUS_LABEL, WEEKLY_REPORT_STATUS_BADGE, CONTROL_LEVEL_BADGE, controlStatusReasonDetail, weeklyReportPositionCaveats,
     FINDING_SEVERITY_LABEL: { critical: "Critical" },
     openPhotoAnnotator: overrides.openPhotoAnnotator || (async () => new globalThis.File([new Uint8Array([9])], "annotated.jpg", { type: "image/jpeg" })),
     File: globalThis.File,

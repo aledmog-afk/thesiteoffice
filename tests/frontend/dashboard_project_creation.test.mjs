@@ -108,7 +108,7 @@ test("dashboard.html: a site with an active programme shows 'Programme complete'
   ];
   const { document } = await run(makeSupabase({ projects: [project], programmes, programmeActivities }));
   await wait(20);
-  assert.match(document.getElementById("grid").innerHTML, /Programme complete: 75% \(1 of 2 counted activities\)/);
+  assert.match(document.getElementById("grid").innerHTML, /Programme complete: 75% — duration-weighted, includes part-finished activities \(1 of 2 counted activities fully complete\)/);
 });
 
 // Review fix on PR2: dashboard.html used to re-derive the "counted"
@@ -128,7 +128,7 @@ test("dashboard.html: a tile with an excluded activity shows the same shared 'no
   ];
   const { document } = await run(makeSupabase({ projects: [project], programmes, programmeActivities }));
   await wait(20);
-  assert.match(document.getElementById("grid").innerHTML, /Programme complete: 75% \(1 of 2 counted activities\) — 2 of 3 counted \(1 not counted: auto-excluded or unticked in "Counts\?"\)/);
+  assert.match(document.getElementById("grid").innerHTML, /Programme complete: 75% — duration-weighted, includes part-finished activities \(1 of 2 counted activities fully complete\) — 2 of 3 counted \(1 not counted: auto-excluded or unticked in "Counts\?"\)/);
 });
 
 test("dashboard.html: a site with no active programme shows no 'Programme complete' figure on its tile", async () => {
@@ -169,7 +169,7 @@ test("dashboard.html: more than 1,000 programme_activities and snag_items rows a
   await wait(20);
 
   const html = document.getElementById("grid").innerHTML;
-  assert.match(html, /Programme complete: 17% \(200 of 1200 counted activities\)/,
+  assert.match(html, /Programme complete: 17% — duration-weighted, includes part-finished activities \(200 of 1200 counted activities fully complete\)/,
     "every one of the 1,200 activities must be counted — a 1,000-row cap would report 0% (0 of 1000)");
   assert.match(html, /<strong>200<\/strong>\s*open snags/,
     "every one of the 200 open snags (rows 1001-1200) must be counted — a 1,000-row cap would report 0");
